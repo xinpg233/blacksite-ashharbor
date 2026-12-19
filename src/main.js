@@ -1469,12 +1469,11 @@ function killEntity(e, isHead = false, opts = {}) {
   const weaponId = opts.weaponId || combat.weaponId || 'k50';
   addFeed({ killer: '你', victim: spec.cn || '敌人', weaponId, weaponName: opts.weaponName, headshot: !!isHead, special: !!opts.special, cls: 'mine' });
   if (gameState === 'playing') showKillEmblem(tier, !!isHead);
-  audio.killConfirm(tier, !!isHead);
-  // 当前波最后一个敌人被击杀的瞬间：接原来的四连“邦邦邦邦”波次清除音（五杀音只在五杀时用，不用于波次清空）
-  if (gameState === 'playing' && combat.waveState === 'active' && enemies.getAlive() === 0 && combat.waveClearCue !== combat.wave) {
-    combat.waveClearCue = combat.wave;
-    audio.waveClear(0.18);
-  }
+  // v45：每波最后一个敌人被击倒的瞬间，直接触发《无畏契约》官方 5th/6th 五杀确认音（降半八度、带同调钟声与深混响）；
+  // 不再是自制四连“邦邦邦邦”，也不再额外叠播第二个波次音；非最后一杀按 1~4 杀原版确认音逐级递进。
+  const waveLast = gameState === 'playing' && combat.waveState === 'active' && enemies.getAlive() === 0 && combat.waveClearCue !== combat.wave;
+  if (waveLast) combat.waveClearCue = combat.wave;
+  audio.killConfirm(waveLast ? 5 : Math.min(4, tier), !!isHead);
   addXP((spec.xp || 0) + Math.floor(Math.max(0, combat.wave - 1) * 1.5));
   if (combat.perks.lifesteal > 0) heal(3 * combat.perks.lifesteal, false);
 }
@@ -1898,7 +1897,7 @@ function bindSettingsUI() {
   // 个人配置档案按钮
   $('btnCfgExport').addEventListener('click', () => {
     $('cfgIo').classList.remove('hidden'); $('cfgIoTitle').textContent = '导出配置档案';
-    const code = exportSettingsCode(settings, 44), ta = $('cfgIoText'); ta.value = code; ta.select();
+    const code = exportSettingsCode(settings, 45), ta = $('cfgIoText'); ta.value = code; ta.select();
     setCfgMsg('配置码已生成，正在复制…', true);
     copyCfgText(code).then(copied => setCfgMsg(copied ? '配置码已生成并复制，可粘贴到其他设备导入' : '配置码已生成，点「复制配置码」或「下载 JSON」保存', true));
     audio.mech('ui');
@@ -1910,14 +1909,14 @@ function bindSettingsUI() {
   });
   $('btnCfgClose').addEventListener('click', () => { $('cfgIo').classList.add('hidden'); });
   $('btnCfgCopy').addEventListener('click', () => {
-    const ta = $('cfgIoText'); if (!ta.value.trim()) { ta.value = exportSettingsCode(settings, 44); }
+    const ta = $('cfgIoText'); if (!ta.value.trim()) { ta.value = exportSettingsCode(settings, 45); }
     copyCfgText(ta.value).then(ok => setCfgMsg(ok ? '已复制到剪贴板' : '复制失败，请长按 / 手动全选复制', ok));
   });
   $('btnCfgDownload').addEventListener('click', () => {
     try {
-      const blob = new Blob([exportSettingsJson(settings, 44)], { type: 'application/json' });
+      const blob = new Blob([exportSettingsJson(settings, 45)], { type: 'application/json' });
       const d = new Date(), p = (n) => String(n).padStart(2, '0');
-      const name = `blacksite-profile-BUILD44-${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}.json`;
+      const name = `blacksite-profile-BUILD45-${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}.json`;
       const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name;
       document.body.appendChild(a); a.click(); a.remove();
       setTimeout(() => URL.revokeObjectURL(a.href), 4000);

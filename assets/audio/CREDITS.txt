@@ -1,4 +1,4 @@
-BLACKSITE audio credits (build 44)
+BLACKSITE audio credits (build 45)
 
 1) Weapon fire samples (pistol_1/2, smg_1/2, rifle_1/2, shotgun_1/2, sniper_1/2, enemy_1/2)
 Built from extracted Counter-Strike: Global Offensive weapon fire WAV files (Valve Corporation),
@@ -173,3 +173,34 @@ Rebuilt in _audio_work/build_kill_tiers_v44.py:
     (byte-identical to the v41/v42 backup, 0.72 s); it plays only when the last enemy of a wave
     is killed, and is no longer tied to the five-kill cue.
   - audioVer bumped to 44; profiles export as BS44-.
+
+
+13) Build 45 kill confirm / wave-last official five-kill cue / unified bell + deep hall reverb
+Rebuilt in _audio_work/build_kill_tiers_v45.py:
+  - Pitch baseline: EVERY VALORANT kill feedback layer is now the ORIGINAL recording shifted
+    down by HALF AN OCTAVE (-6 semitones, rubberband pitch=2^(-0.5), tempo preserved), replacing
+    the build-44 full-octave (-12) shift. Tiers 1-4 use the official 1st/2nd/3rd/4th kill
+    audio (valorant-1st-kill-sound.mp3 ... valorant-4th-kill-sound.mp3).
+  - Tier 5 / wave-last: kill_5.mp3 is now the OFFICIAL VALORANT 5th/6th kill sound
+    (valorant-5th-6th-kill-sound.mp3 from the public VALORANT sound archive), also shifted -6
+    semitones. The game plays it immediately when the last enemy of a wave dies (main.js
+    killEntity -> audio.killConfirm(5)). The earlier self-made four-hit "bang-bang-bang-bang"
+    cue (sfx_waveclear.mp3) and the build-44 "4th kill +1 semitone" construction are removed
+    from the game entirely.
+  - Bell tail: the same de-headed Old Church Bell / TollBell CC0 recordings, but now transposed
+    DOWN to the same target tonality as the official kill audio at -6 semitones (all downward,
+    no upward +2/+3 offsets): tiers 1-5 use -3 / -2 / -10 / -10 / -3 semitones (C# -> Bb, B,
+    D#/Eb, D#/Eb, Bb, matching the main cue of each tier after its half-octave drop). The bell
+    is layered onto the same stereo track behind the main cue (RMS 0.060-0.074).
+  - Reverb: a shared hall convolution reverb (cathedral_ir.mp3, 2.6 s impulse response, 32 ms
+    pre-delay, 150 Hz-6.2 kHz band-limited, stereo, wet RMS = 0.72 x dry RMS, about -2.9 dB, a noticeably deep hall wash)
+    is baked over the combined main+bell dry bus of every tier, then soft-limited and normalized.
+    Tiers durations: 2.78 / 2.86 / 2.94 / 3.04 / 5.45 s (longer tails from the deeper reverb).
+  - audioVer bumped to 45; profiles now export as BS45-.
+
+14) Voices / bell CC0 sources (unchanged)
+  - Old Church Bell (no noise) by igroglaz: https://freesound.org/people/igroglaz/sounds/633208/
+  - TollBell.wav by daytripper: https://freesound.org/people/daytripper/sounds/73678/
+  - VALORANT default kill banner cues 1st-4th: https://instantsbutton.com/sound/valorant-1st-kill-sound
+    (and -2nd-/-3rd-/-4th-); official 5th/6th cue:
+    https://sounds.onlinesoundboard.com/kr/valorant-5th%2C-6th-kill-sound.mp3

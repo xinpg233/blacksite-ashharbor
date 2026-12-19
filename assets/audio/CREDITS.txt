@@ -1,4 +1,4 @@
-BLACKSITE audio credits (build 33)
+BLACKSITE audio credits (build 37)
 
 1) Weapon fire samples (pistol_1/2, smg_1/2, rifle_1/2, shotgun_1/2, sniper_1/2, enemy_1/2)
 Built from extracted Counter-Strike: Global Offensive weapon fire WAV files (Valve Corporation),
@@ -35,3 +35,21 @@ transients and a longer synthesized room tail (0.90s -> 1.62s); no third-party a
 Raw layer mixing, saturation, reverb and loudness normalization are done by that local script.
 
 Footsteps (step_1..6) remain from the earlier public-domain foley set.
+
+4) Build 37 kill confirm tiers (kill_1.mp3 .. kill_5.mp3) — replaces the build 34 cello tiers
+Built from real Freesound samples (all Creative Commons CC0 1.0, no attribution required):
+  - "Kill Sound/Impact" by MadPanCake (inspired by Battlefield 1 metallic/bassy kill impact)
+    https://freesound.org/people/MadPanCake/sounds/660768/  (preview 660768)
+  - "High pitched kill impact" by MadPanCake (high metal / low impact layer)
+    https://freesound.org/people/MadPanCake/sounds/567850/  (preview 567850)
+  - "Headshot sound" by MadPanCake (critical hit transient; kept in downloads as headshot_hq.mp3)
+    https://freesound.org/people/MadPanCake/sounds/660769/  (preview 660769)
+  - "FragSound Gong" by obstgegenrechz (original custom fragsound for the FPS game Warsow)
+    https://freesound.org/people/obstgegenrechz/sounds/267980/  (preview 267980)
+  - "Hitmarker Sound Effect" by User391915396 (crisp attack layer)
+    https://freesound.org/people/User391915396/sounds/570335/  (preview 570335)
+Processing (_audio_work/build_kill_tiers_v37.py): each kill tier is the CC0 kill-impact sample progressively
+pitched up (+0 to +6.5 semitones) and layered with the high kill impact, Warsow frag gong and hitmarker
+for the higher tiers (0.56s / 0.70s / 0.92s / 1.18s / 1.58s). Overall RMS is matched across tiers so
+the escalation comes from pitch, gong layers and stereo width rather than louder volume; soft limiting
+keeps peaks controlled. Raw source previews remain in _audio_work/downloads_v37/.

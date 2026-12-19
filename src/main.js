@@ -1415,8 +1415,13 @@ function ensureKillEmblem() {
 }
 function buildKbStars(tier) {
   const n = Math.max(1, Math.min(5, tier));
+  const R = 72; // 徽章半径 66px 外再留 6px，星标沿圆环外侧等角分布并随轨道公转
   let s = '';
-  for (let i = 0; i < n; i++) s += `<i class="kb-star" style="--i:${i}"></i>`;
+  for (let i = 0; i < n; i++) {
+    const a = -Math.PI / 2 + (i * Math.PI * 2) / n;
+    const x = Math.cos(a) * R, y = Math.sin(a) * R;
+    s += `<i class="kb-star" style="--i:${i};--ox:${x.toFixed(1)}px;--oy:${y.toFixed(1)}px"></i>`;
+  }
   return s;
 }
 // 兼容旧签名 showKillEmblem(true/false) 与新签名 showKillEmblem(streak, headshot)
@@ -1431,7 +1436,11 @@ function showKillEmblem(streakOrHead, maybeHead) {
   el.classList.add('t' + tier); if (headshot) el.classList.add('head');
   if (el._kbTier !== tier) {
     el._kbTier = tier;
-    if (el._kbOrbit) el._kbOrbit.innerHTML = buildKbStars(tier);
+    if (el._kbOrbit) {
+      el._kbOrbit.innerHTML = buildKbStars(tier);
+      el._kbOrbit.style.setProperty('--orbit-dur', KB_SPIN[tier] + 's');
+      el._kbOrbit.style.animation = 'none'; void el._kbOrbit.offsetWidth; el._kbOrbit.style.animation = '';
+    }
   }
   el.setAttribute('aria-label', `${tier} 连杀${headshot ? ' · 爆头' : ''}`);
   void el.offsetWidth; // 强制 reflow，保证每次击杀都重播入场动画
@@ -1869,7 +1878,7 @@ function bindSettingsUI() {
   // 个人配置档案按钮
   $('btnCfgExport').addEventListener('click', () => {
     $('cfgIo').classList.remove('hidden'); $('cfgIoTitle').textContent = '导出配置档案';
-    const code = exportSettingsCode(settings, 36), ta = $('cfgIoText'); ta.value = code; ta.select();
+    const code = exportSettingsCode(settings, 37), ta = $('cfgIoText'); ta.value = code; ta.select();
     setCfgMsg('配置码已生成，正在复制…', true);
     copyCfgText(code).then(copied => setCfgMsg(copied ? '配置码已生成并复制，可粘贴到其他设备导入' : '配置码已生成，点「复制配置码」或「下载 JSON」保存', true));
     audio.mech('ui');
@@ -1881,14 +1890,14 @@ function bindSettingsUI() {
   });
   $('btnCfgClose').addEventListener('click', () => { $('cfgIo').classList.add('hidden'); });
   $('btnCfgCopy').addEventListener('click', () => {
-    const ta = $('cfgIoText'); if (!ta.value.trim()) { ta.value = exportSettingsCode(settings, 36); }
+    const ta = $('cfgIoText'); if (!ta.value.trim()) { ta.value = exportSettingsCode(settings, 37); }
     copyCfgText(ta.value).then(ok => setCfgMsg(ok ? '已复制到剪贴板' : '复制失败，请长按 / 手动全选复制', ok));
   });
   $('btnCfgDownload').addEventListener('click', () => {
     try {
-      const blob = new Blob([exportSettingsJson(settings, 36)], { type: 'application/json' });
+      const blob = new Blob([exportSettingsJson(settings, 37)], { type: 'application/json' });
       const d = new Date(), p = (n) => String(n).padStart(2, '0');
-      const name = `blacksite-profile-BUILD36-${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}.json`;
+      const name = `blacksite-profile-BUILD37-${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}.json`;
       const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name;
       document.body.appendChild(a); a.click(); a.remove();
       setTimeout(() => URL.revokeObjectURL(a.href), 4000);

@@ -123,7 +123,7 @@ canvas{display:block}
 #hitmarker.head:before,#hitmarker.head:after{background:#ffd34d}
 @keyframes hm{0%{opacity:1;transform:scale(.75)}100%{opacity:0;transform:scale(1.35)}}
 @keyframes hmKill{0%{opacity:1;transform:scale(.55) rotate(-14deg)}20%{opacity:1;transform:scale(1.62) rotate(0deg)}52%{opacity:1;transform:scale(1.08) rotate(0deg)}100%{opacity:0;transform:scale(1.55) rotate(0deg)}}
-/* 击杀徽章：黑域协议自研战术棱镜（旋转虚线菱形框 + 六边形核心 + 连杀斜杠刻度；配色不照搬哥特徽章） */
+/* 击杀徽章：黑域协议自研战术棱镜（旋转虚线菱形框 + 六边形核心 + 圈外环绕连杀星标；配色不照搬哥特徽章） */
 #killEmblem{--kb-main:#8ed8ff;--kb-accent:#c6efff;--kb-core:#f3fcff;--kb-glow:rgba(120,205,255,.78);position:absolute;left:50%;bottom:140px;width:132px;height:132px;margin-left:-66px;pointer-events:none;opacity:0;z-index:6;transition:opacity .22s ease;box-sizing:border-box}
 #killEmblem.show{opacity:1}
 #killEmblem.t1{--kb-main:#8ed8ff;--kb-accent:#c6efff;--kb-core:#f3fcff;--kb-glow:rgba(120,205,255,.78)}
@@ -148,8 +148,8 @@ canvas{display:block}
 #killEmblem.pop .kb-shock2{animation:kbShock2 .88s cubic-bezier(.12,.7,.25,1) .05s forwards}
 #killEmblem.t5.pop .kb-shock{animation-name:kbShock5;animation-duration:1.05s}
 #killEmblem.t5.pop .kb-shock2{animation-duration:1.05s}
-#killEmblem .kb-orbit{position:absolute;left:50%;bottom:-13px;display:flex;align-items:center;gap:4px;transform:translateX(-50%);pointer-events:none;z-index:5}
-#killEmblem .kb-star{display:block;width:5px;height:14px;background:linear-gradient(180deg,var(--kb-accent),var(--kb-main));clip-path:polygon(58% 0,100% 0,42% 100%,0 100%);filter:drop-shadow(0 0 3px var(--kb-glow)) drop-shadow(0 0 1px #000);animation:kbPipIn .26s cubic-bezier(.2,1.5,.35,1) both;animation-delay:calc(var(--i,0) * 36ms)}
+#killEmblem .kb-orbit{position:absolute;left:50%;top:50%;width:132px;height:132px;margin:-66px;transform-origin:50% 50%;pointer-events:none;z-index:5;animation:kbOrbitSpin var(--orbit-dur,6s) linear infinite}
+#killEmblem .kb-star{position:absolute;left:calc(50% + var(--ox,0px));top:calc(50% + var(--oy,-72px));display:block;width:10px;height:10px;margin:-5px;background:radial-gradient(circle at 50% 45%,#fff 0 12%,var(--kb-accent) 45%,var(--kb-main) 100%);clip-path:polygon(50% 0,61% 36%,100% 50%,61% 64%,50% 100%,39% 64%,0 50%,39% 36%);filter:drop-shadow(0 0 4px var(--kb-glow)) drop-shadow(0 0 1px #000);animation:kbPipIn .32s cubic-bezier(.2,1.5,.35,1) both;animation-delay:calc(var(--i,0) * 42ms)}
 #killEmblem .kb-ico{position:absolute;left:50%;top:50%;width:84px;height:84px;margin:-42px;display:flex;align-items:center;justify-content:center;z-index:2;filter:drop-shadow(0 0 12px var(--kb-glow))}
 #killEmblem .kb-hex{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
 #killEmblem .kb-hex-bg{fill:#080c10;opacity:.94}
@@ -170,14 +170,15 @@ canvas{display:block}
 @keyframes kbShock2{0%{transform:rotate(45deg) scale(.3);opacity:.72}65%{opacity:.32}100%{transform:rotate(45deg) scale(3.1);opacity:0}}
 @keyframes kbShock5{0%{transform:rotate(45deg) scale(.42);opacity:1}55%{opacity:.68}100%{transform:rotate(45deg) scale(3.5);opacity:0}}
 @keyframes kbRays{0%{transform:rotate(0deg)}100%{transform:rotate(360deg)}}
-@keyframes kbPipIn{0%{opacity:0;transform:translateY(5px) scaleY(.3)}100%{opacity:1;transform:none}}
+@keyframes kbOrbitSpin{0%{transform:rotate(0deg)}100%{transform:rotate(360deg)}}
+@keyframes kbPipIn{0%{opacity:0;transform:scale(.1) rotate(-45deg)}70%{opacity:1;transform:scale(1.35) rotate(0deg)}100%{opacity:1;transform:scale(1) rotate(0deg)}}
 #dmgArc{position:absolute;left:50%;top:50%;width:300px;height:300px;pointer-events:none;opacity:0;z-index:4;border-radius:50%;background:conic-gradient(from -28deg,rgba(255,60,40,0) 0deg,rgba(255,60,40,.92) 28deg,rgba(255,60,40,0) 56deg,rgba(0,0,0,0) 360deg);-webkit-mask:radial-gradient(circle,transparent 61%,#000 62%,#000 70%,transparent 71%);mask:radial-gradient(circle,transparent 61%,#000 62%,#000 70%,transparent 71%);transition:opacity .08s linear}
 
-#banner{position:absolute;left:50%;top:19%;transform:translateX(-50%);text-align:center;pointer-events:none;opacity:0;transition:opacity .35s}
+#banner{position:absolute;left:50%;top:calc(clamp(84px,12vh,112px) + var(--safe-t));transform:translateX(-50%);text-align:center;pointer-events:none;opacity:0;transition:opacity .35s}
 #banner.show{opacity:1}
-#bannerTitle{font-size:clamp(22px,3.4vw,40px);font-weight:800;letter-spacing:6px;color:#f6efdf;text-shadow:0 2px 14px rgba(0,0,0,.8)}
+#bannerTitle{font-size:clamp(17px,2.3vw,28px);font-weight:800;letter-spacing:4px;line-height:1.15;color:#f6efdf;text-shadow:0 2px 10px rgba(0,0,0,.82)}
 #bannerTitle em{color:var(--amber);font-style:normal}
-#bannerSub{margin-top:5px;font-size:13px;letter-spacing:3px;color:#d7cfbf}
+#bannerSub{margin-top:3px;font-size:11px;letter-spacing:2px;color:#d7cfbf;text-shadow:0 1px 4px rgba(0,0,0,.8)}
 
 #hudBR{position:absolute;right:calc(16px + var(--safe-r));bottom:calc(16px + var(--safe-b));text-align:right;min-width:230px}
 #wName{font-size:17px;font-weight:700;letter-spacing:1.5px;color:#f2ecdd}
@@ -403,6 +404,9 @@ body.touch #waveInfo{font-size:11px}
 body.touch #waveInfo b{font-size:16px}
 body.touch #compass{width:min(52vw,360px);height:44px}
 body.touch #regionName{font-size:11px}
+body.touch #banner{top:calc(62px + var(--safe-t))}
+body.touch #bannerTitle{font-size:clamp(15px,4vw,20px);letter-spacing:3px}
+body.touch #bannerSub{font-size:10px;letter-spacing:1.5px}
 body.touch #hudTL{left:calc(10px + var(--safe-l));top:calc(8px + var(--safe-t))}
 body.touch #hudTR{right:calc(10px + var(--safe-r));top:calc(8px + var(--safe-t))}
 body.touch #fx-vignette{display:none}
@@ -410,8 +414,7 @@ body.touch.playing #fx-vignette{display:block}
 body.touch #killEmblem{bottom:calc(96px + var(--safe-b))}
 body.touch #killEmblem .kb-ico{width:72px;height:72px;margin:-36px}
 body.touch #killEmblem .kb-core{width:52px;height:52px}
-body.touch #killEmblem .kb-orbit{bottom:-10px;gap:3px}
-body.touch #killEmblem .kb-star{width:4px;height:11px}
+body.touch #killEmblem .kb-star{width:8px;height:8px;margin:-4px}
 body.touch #killEmblem .kb-shock,body.touch #killEmblem .kb-shock2{width:72px;height:72px;margin:-36px}
 body.touch #killfeed{max-width:200px;gap:3px;margin-top:5px}
 body.touch .kf{font-size:10px;padding:2px 6px;gap:4px}
@@ -442,7 +445,7 @@ body.touch.editmode #hudBR, body.touch.editmode #hudTL, body.touch.editmode #hud
   setTimeout(function(){ try{ var t=document.getElementById('loadText'); if(t && !window.__ready && t.textContent.indexOf('出错')<0){ t.textContent='加载较慢，请检查网络（点此刷新重试）'; t.style.cursor='pointer'; t.onclick=function(){ location.reload(); }; } }catch(e){} }, 20000);
 })();
 </script>
-<script type="importmap">{"imports":{"three":"./vendor/three.module.js","three/addons/":"./vendor/jsm/","app/world":"./src/world.js?v=36","app/weapons":"./src/weapons.js?v=36","app/enemies":"./src/enemies.js?v=36","app/audio":"./src/audio.js?v=36","app/settings":"./src/settings.js?v=36","addons/postprocessing/MaskPass.js":"./vendor/jsm/postprocessing/MaskPass.js","addons/postprocessing/Pass.js":"./vendor/jsm/postprocessing/Pass.js","addons/postprocessing/ShaderPass.js":"./vendor/jsm/postprocessing/ShaderPass.js","addons/shaders/CopyShader.js":"./vendor/jsm/shaders/CopyShader.js","addons/shaders/LuminosityHighPassShader.js":"./vendor/jsm/shaders/LuminosityHighPassShader.js","addons/shaders/OutputShader.js":"./vendor/jsm/shaders/OutputShader.js","addons/utils/BufferGeometryUtils.js":"./vendor/jsm/utils/BufferGeometryUtils.js","addons/utils/SkeletonUtils.js":"./vendor/jsm/utils/SkeletonUtils.js"}}</script>
+<script type="importmap">{"imports":{"three":"./vendor/three.module.js","three/addons/":"./vendor/jsm/","app/world":"./src/world.js?v=37","app/weapons":"./src/weapons.js?v=37","app/enemies":"./src/enemies.js?v=37","app/audio":"./src/audio.js?v=37","app/settings":"./src/settings.js?v=37","addons/postprocessing/MaskPass.js":"./vendor/jsm/postprocessing/MaskPass.js","addons/postprocessing/Pass.js":"./vendor/jsm/postprocessing/Pass.js","addons/postprocessing/ShaderPass.js":"./vendor/jsm/postprocessing/ShaderPass.js","addons/shaders/CopyShader.js":"./vendor/jsm/shaders/CopyShader.js","addons/shaders/LuminosityHighPassShader.js":"./vendor/jsm/shaders/LuminosityHighPassShader.js","addons/shaders/OutputShader.js":"./vendor/jsm/shaders/OutputShader.js","addons/utils/BufferGeometryUtils.js":"./vendor/jsm/utils/BufferGeometryUtils.js","addons/utils/SkeletonUtils.js":"./vendor/jsm/utils/SkeletonUtils.js"}}</script>
 </head>
 <body>
 <div id="app">
@@ -533,7 +536,7 @@ body.touch.editmode #hudBR, body.touch.editmode #hudTL, body.touch.editmode #hud
   <!-- ================= 暂停 / 设置 / 改装 ================= -->
   <div id="pause" class="overlay hidden">
     <div class="ov-box">
-      <div class="ov-title" id="pauseTitle">已暂停 <small id="pauseSub">ASH HARBOR · 灰烬港区 · BUILD 36</small></div>
+      <div class="ov-title" id="pauseTitle">已暂停 <small id="pauseSub">ASH HARBOR · 灰烬港区 · BUILD 37</small></div>
       <div class="pause-grid">
         <div class="pause-nav">
           <button class="btn active" data-pane="main" id="navMain">继续游戏</button>
@@ -663,7 +666,7 @@ body.touch.editmode #hudBR, body.touch.editmode #hudTL, body.touch.editmode #hud
         <button class="btn" id="btnMenuHelp">操作说明</button>
       </div>
     </div>
-    <div id="menuFoot">写实素材：Poly Haven CC0 · BLACKSITE RANGE 武器模型 · 个人配置自动保存与导出/导入 · 真实枪声采样 + 混响/低频润色 · 碰撞箱与模型精确对齐 · 1~5 连杀大提琴确认音与分档击杀徽章 · 战术手套视图 · 进度自动保存 · BUILD 36</div>
+    <div id="menuFoot">写实素材：Poly Haven CC0 · BLACKSITE RANGE 武器模型 · 个人配置自动保存与导出/导入 · 真实枪声采样 + 混响/低频润色 · 碰撞箱与模型精确对齐 · 1~5 连杀战地风金属击杀确认音与环绕星标击杀徽章 · 战术手套视图 · 进度自动保存 · BUILD 37</div>
   </div>
 
   <!-- ================= 加载 ================= -->
@@ -671,12 +674,12 @@ body.touch.editmode #hudBR, body.touch.editmode #hudTL, body.touch.editmode #hud
     <h1>黑域协议 <em>BLACKSITE</em></h1>
     <div id="loadTrack"><div id="loadBar"></div></div>
     <div id="loadText">正在接入灰烬港区…</div>
-    <div id="loadVer">BUILD 36</div>
+    <div id="loadVer">BUILD 37</div>
   </div>
 
   <div id="toast"></div>
   <div id="rotateHint"><div class="ico">▭</div><div>建议横屏游玩 · 获得完整视野与操作空间</div></div>
 </div>
-<script type="module" src="./src/main.js?v=36"></script>
+<script type="module" src="./src/main.js?v=37"></script>
 </body>
 </html>

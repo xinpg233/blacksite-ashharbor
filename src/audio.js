@@ -28,14 +28,14 @@ export class GameAudio {
     };
     this.gunKind = { k50: 'pistol', mp9: 'smg', m890: 'shotgun', vx47: 'rifle', ax338: 'sniper', aa12: 'shotgun', enemy: 'rifle' };
     this.killTiers = ['kill_1', 'kill_2', 'kill_3', 'kill_4', 'kill_5'];
-    this.audioVer = '35';
+    this.audioVer = '37';
     this.samples = [
       'pistol_1', 'pistol_2', 'smg_1', 'smg_2', 'rifle_1', 'rifle_2', 'shotgun_1', 'shotgun_2', 'sniper_1', 'sniper_2', 'enemy_1', 'enemy_2',
       'step_1', 'step_2', 'step_3', 'step_4', 'step_5', 'step_6',
       'kill_1', 'kill_2', 'kill_3', 'kill_4', 'kill_5', 'kill_cello',
       'sfx_hit', 'sfx_head', 'sfx_pickup', 'sfx_level', 'sfx_unlock', 'sfx_ui', 'sfx_deny', 'sfx_equip', 'sfx_magout', 'sfx_magin', 'sfx_bolt', 'sfx_dry', 'sfx_reload', 'sfx_over', 'sfx_wave', 'sfx_pulse', 'sfx_dash', 'sfx_focus', 'sfx_hurt', 'sfx_death',
     ];
-    // 外部 CC0 素材加工提示音（VSCO-2 CE 大提琴 / Kenney UI Audio），不再使用尖锐合成音
+    // 外部 CC0 素材加工提示音（VSCO-2 CE 大提琴 / Kenney UI Audio）；击杀确认改为 Freesound CC0 金属冲击采样（v37）
     this.sfxMap = {
       magOut: ['sfx_magout', 1.0], magIn: ['sfx_magin', 1.0], bolt: ['sfx_bolt', 1.0], equip: ['sfx_equip', 1.05],
       dry: ['sfx_dry', 1.35], hit: ['sfx_hit', 1.15], head: ['sfx_head', 1.25], pickup: ['sfx_pickup', 1.05],
@@ -338,20 +338,20 @@ export class GameAudio {
       L.upX.setTargetAtTime(upx, t, 0.01); L.upY.setTargetAtTime(upy, t, 0.01); L.upZ.setTargetAtTime(upz, t, 0.01);
     } else { L.setPosition(p.x, p.y, p.z); L.setOrientation(fx, fy, fz, upx, upy, upz); }
   }
-  // 1~5 连杀确认音：各一条独立大提琴采样（音高/和弦层/尾音长度不同），走独立 killBus
+  // 1~5 连杀确认音：Freesound CC0「战地风金属击杀冲击」分档升调叠层（FragSound Gong / High kill 强化），走独立 killBus；连杀靠音高与层次升级，不靠加大音量
   killConfirm(streak = 1, head = false) {
     const tier = Math.max(1, Math.min(5, Math.round(+streak) || 1));
     if (this.killVol <= 0.005) return;
     if (!this.ready) return;
-    const boost = 1.08 + (tier - 1) * 0.045;
+    const boost = 1.0 + (tier - 1) * 0.03;
     const gain = boost * this.killVol;
     const name = this.killTiers[tier - 1];
     const rate = head ? 1.035 : 1.0;
     const ok = this._playBuffer(name, gain, rate, 0, 0, 0, this.killBus);
     if (ok) {
       this.__sampleStats.killed++;
-      // 爆头额外叠一点上方泛音层，让金色爆头击杀更亮但不抢主体
-      if (head) this._playBuffer(name, gain * 0.22, rate * 1.5, 0.12, 0.05, 0, this.killBus);
+      // 爆头额外叠一点上方泛音层，让金色爆头击杀更亮但不抢主体、不刺耳
+      if (head) this._playBuffer(name, gain * 0.16, rate * 1.42, 0.10, 0.05, 0, this.killBus);
     } else {
       this.__sampleStats.killFallback++;
       this._killFallback(tier, head, gain);

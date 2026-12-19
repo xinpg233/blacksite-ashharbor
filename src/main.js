@@ -13,6 +13,7 @@ import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { buildWorld, WORLD, DISTRICTS } from 'app/world';
 import { WeaponView, WEAPONS, WEAPON_ORDER, weaponStats, weaponLevelDesc } from 'app/weapons';
+import { PlayerModel } from 'app/player';
 import { EnemySystem, ENEMY_TYPES, raycastWorld, raySphere, colliderOverlapCircle } from 'app/enemies';
 import { GameAudio } from 'app/audio';
 import { ACTIONS, TOUCH_ACT, DEFAULT_SETTINGS, loadSettings, saveSettings, keyLabel, keyShort, bindAction, defaultTouchBtns, exportSettingsCode, exportSettingsJson, importSettingsText, getSettingsLoadInfo } from 'app/settings';
@@ -92,7 +93,7 @@ const canvas = $('game');
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance', alpha: false, stencil: false });
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 1.06;
+renderer.toneMappingExposure = 1.12;
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.autoClear = false;
@@ -103,6 +104,7 @@ camera.rotation.order = 'YXZ';
 scene.add(camera);
 
 const weapons = new WeaponView(renderer);
+const playerModel = new PlayerModel();
 const audio = new GameAudio();
 let world = null, enemies = null;
 
@@ -155,11 +157,12 @@ const SSAOShader = {
     view: { value: new THREE.Matrix4() }, camWorld: { value: new THREE.Matrix4() }, camPos: { value: new THREE.Vector3() },
     radius: { value: 0.95 }, intensity: { value: 0.96 },
     ssrStrength: { value: 0.82 }, ssrSteps: { value: 18 },
+    tSSRMask: { value: null }, ssrMaskHalf: { value: 116.0 },
   },
   vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
   fragmentShader: `
-    uniform sampler2D tDiffuse; uniform sampler2D tDepth; uniform vec2 res;
-    uniform float cameraNear, cameraFar, radius, intensity, ssrStrength, ssrSteps;
+    uniform sampler2D tDiffuse; uniform sampler2D tDepth; uniform sampler2D tSSRMask; uniform vec2 res;
+    uniform float cameraNear, cameraFar, radius, intensity, ssrStrength, ssrSteps, ssrMaskHalf;
     uniform mat4 projInv, proj, view, camWorld; uniform vec3 camPos;
     varying vec2 vUv;
     float readD(vec2 uv){ return texture2D(tDepth, uv).x; }
@@ -211,13 +214,17 @@ const SSAOShader = {
       }
 
       // ---- 2) SSR：湿路面/积水上的屏幕空间光追反射 ----
-      if (ssrStrength > 0.01 && distCam < 48.0 && distCam > 0.15) {
+      if (ssrStrength > 0.01 && distCam < 40.0 && distCam > 0.15) {
         vec3 wp = (camWorld * vec4(vp, 1.0)).xyz;
         vec3 wn = normalize(mat3(camWorld) * n);
-        float ground = smoothstep(0.58, 0.88, wn.y) * smoothstep(0.58, 0.12, wp.y);
+        float ground = smoothstep(0.62, 0.90, wn.y) * smoothstep(0.58, 0.12, wp.y);
         if (ground > 0.012) {
-          float wN = vnoise(wp.xz * 0.15) * 0.60 + vnoise(wp.xz * 0.52 + 4.3) * 0.26 + vnoise(wp.xz * 1.7 + 9.1) * 0.14;
-          float wet = smoothstep(0.22, 0.72, wN) * 0.82 + 0.18;
+          // BUILD 49：仅积水/金属井盖/油渍区域参与 SSR（世界 xz 采样遮罩），粗糙沙土与沥青不再整面镜面
+          vec2 muv = (wp.xz + ssrMaskHalf) / (ssrMaskHalf * 2.0);
+          float mask = 0.0;
+          if (muv.x >= 0.0 && muv.x <= 1.0 && muv.y >= 0.0 && muv.y <= 1.0) mask = texture2D(tSSRMask, muv).r;
+          float wN = vnoise(wp.xz * 0.42) * 0.62 + vnoise(wp.xz * 1.35 + 4.3) * 0.38;
+          float wet = smoothstep(0.08, 0.52, mask) * (0.86 + 0.14 * wN);
           vec3 V = normalize(camPos - wp);
           vec3 N = normalize(vec3(wn.x * 0.28, 1.0, wn.z * 0.28));
           vec3 R = reflect(-V, N); if (R.y < 0.02) R.y = 0.02; R = normalize(R);
@@ -258,7 +265,7 @@ const SSAOShader = {
             }
             if (hit > 0.5) {
               vec2 ed = smoothstep(vec2(0.0), vec2(0.085), hitUv) * smoothstep(vec2(0.0), vec2(0.085), 1.0 - hitUv);
-              float fadeFar = smoothstep(48.0, 15.0, distCam);
+              float fadeFar = smoothstep(40.0, 13.0, distCam);
               vec3 refl = hitCol * (0.70 + 0.42 * wet);
               col = mix(col, col * 0.60 + refl * 1.0, clamp(rAmt * ed.x * ed.y * fadeFar * (0.84 + 0.36 * wet), 0.0, 0.82));
             } else {
@@ -285,7 +292,7 @@ const GodRaysShader = {
         for (int i = 0; i < 30; i++) {
           suv += stp; vec3 s = texture2D(tDiffuse, clamp(suv, vec2(0.002), vec2(0.998))).rgb;
           float lum = max(max(s.r, s.g), s.b);
-          float b = smoothstep(0.62, 1.0, lum);
+          float b = smoothstep(0.85, 1.0, lum);
           acc += s * b * w; wsum += w; w *= 0.94;
         }
         acc /= max(wsum, 0.0001);
@@ -299,6 +306,7 @@ const GodRaysShader = {
 let composer = null, bloomPass = null, gradePass = null, composerOn = true;
 let ssaoPass = null, ssrPass = null, raysPass = null;
 const _sunProj = new THREE.Vector3(), _camDirTmp = new THREE.Vector3();
+const _camFwd = new THREE.Vector3(), _camRightV = new THREE.Vector3(), _camUpV = new THREE.Vector3(), _camPivotV = new THREE.Vector3(), _camDesiredV = new THREE.Vector3(), _camToV = new THREE.Vector3(), _shotDirV = new THREE.Vector3(), _shotMuzzleV = new THREE.Vector3(), _shotAimV = new THREE.Vector3(), _groundNormal = new THREE.Vector3(0, -1, 0);
 
 function setupComposer() {
   // v46：移动端后期链原先把合成器钉在 1x CSS 像素且无 MSAA（canvas 的 antialias 对离屏 RT 无效），
@@ -318,9 +326,12 @@ function setupComposer() {
   composer.addPass(new RenderPass(scene, camera));
   ssaoPass = new ShaderPass(SSAOShader);
   ssaoPass.material.extensions = { derivatives: true };
+  // BUILD 49：绑定世界空间反射遮罩（积水/井盖/油渍）；无世界纹理时用 1×1 黑纹理兜底
+  if (world && world.ssrMaskTex) ssaoPass.uniforms.tSSRMask.value = world.ssrMaskTex;
+  else { const td = new Uint8Array([0, 0, 0, 255]); const ft = new THREE.DataTexture(td, 1, 1); ft.needsUpdate = true; ssaoPass.uniforms.tSSRMask.value = ft; }
   composer.addPass(ssaoPass);
   ssrPass = ssaoPass; // BUILD 47：SSR 与 SSAO 合并为同一全屏合成级 Pass（深度只读一次）
-  bloomPass = new UnrealBloomPass(new THREE.Vector2(window.innerWidth, window.innerHeight), 0.34, 0.68, 0.76);
+  bloomPass = new UnrealBloomPass(new THREE.Vector2(window.innerWidth, window.innerHeight), 0.16, 0.50, 0.93);
   composer.addPass(bloomPass);
   raysPass = new ShaderPass(GodRaysShader);
   composer.addPass(raysPass);
@@ -359,8 +370,8 @@ function applyQuality() {
   if (world) world.setQuality(q);
   const shadowOn = settings.shadow && q !== 'low';
   if (world) world.sun.castShadow = shadowOn;
-  if (bloomPass) { bloomPass.enabled = settings.bloom && q !== 'low'; bloomPass.strength = q === 'high' ? 0.36 : 0.28; bloomPass.radius = q === 'high' ? 0.68 : 0.60; bloomPass.threshold = q === 'high' ? 0.76 : 0.82; }
-  if (ssrPass) { ssrPass.enabled = q !== 'low'; ssrPass.uniforms.ssrSteps.value = q === 'high' ? (IS_TOUCH ? 14 : 20) : (IS_TOUCH ? 9 : 14); ssrPass.uniforms.ssrStrength.value = q === 'high' ? 0.82 : 0.68; }
+  if (bloomPass) { bloomPass.enabled = settings.bloom && q !== 'low'; bloomPass.strength = q === 'high' ? 0.17 : 0.13; bloomPass.radius = q === 'high' ? 0.52 : 0.46; bloomPass.threshold = q === 'high' ? 0.92 : 0.94; }
+  if (ssrPass) { ssrPass.enabled = q !== 'low'; ssrPass.uniforms.ssrSteps.value = q === 'high' ? (IS_TOUCH ? 14 : 20) : (IS_TOUCH ? 9 : 14); ssrPass.uniforms.ssrStrength.value = q === 'high' ? 0.78 : 0.66; }
   if (gradePass) gradePass.uniforms.grain.value = settings.grain ? 1 : 0.15;
   composerOn = q !== 'low';
   resize();
@@ -869,7 +880,7 @@ function initFxPools() {
   g.fillStyle = gr; g.fillRect(0, 0, 64, 64);
   const htex = new THREE.CanvasTexture(hc);
   for (let i = 0; i < 28; i++) {
-    const m = new THREE.Mesh(new THREE.PlaneGeometry(0.17, 0.17), new THREE.MeshBasicMaterial({ map: htex, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, toneMapped: false }));
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(0.17, 0.17), new THREE.MeshBasicMaterial({ map: htex, transparent: true, depthWrite: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2, toneMapped: false }));
     m.visible = false; m.renderOrder = 1; scene.add(m); pHoles.push({ mesh: m, life: 0 });
   }
   const sc = document.createElement('canvas'); sc.width = sc.height = 64; const sg = sc.getContext('2d');
@@ -885,6 +896,12 @@ function spawnTracer(from, to, color = 0xffe2a8) {
   const tr = pTracers[tracerI]; tracerI = (tracerI + 1) % pTracers.length;
   const pos = tr.line.geometry.attributes.position; pos.setXYZ(0, from.x, from.y, from.z); pos.setXYZ(1, to.x, to.y, to.z); pos.needsUpdate = true;
   tr.line.geometry.computeBoundingSphere(); tr.line.material.color.setHex(color); tr.line.material.opacity = 0.9; tr.line.visible = true; tr.t = 0.065;
+}
+function groundSurfaceY(x, z) {
+  if (Math.abs(x) < 8.65 || Math.abs(z + 16) < 5.65) return 0.055;
+  if (x > -79 && x < -33 && z > 36 && z < 70) return 0.072;
+  if (z < -24 || (z < 0 && x > 9)) return 0.060;
+  return 0.056;
 }
 function spawnBulletHole(p, dir) {
   const h = pHoles[holeI]; holeI = (holeI + 1) % pHoles.length;
@@ -932,6 +949,7 @@ function fireWeaponShot(def) {
   combat.lastShotAt = combat.clock;
   if (!overloaded) a.mag--;
   weapons.fire(st.kick);
+  if (playerModel) playerModel.fire();
   audio.gun(id, 0.95);
   combat.equipLock = 0;
   // 后坐力（视角上抬 + 自动部分回弹 + 武器动画）
@@ -949,12 +967,29 @@ function fireWeaponShot(def) {
   if (!player.onGround) spread += 0.03;
   if (player.crouch > 0.5) spread *= 0.72;
 
-  const origin = camera.position.clone();
-  const dir0 = new THREE.Vector3(0, 0, -1).applyQuaternion(camera.quaternion);
-  const right = new THREE.Vector3(1, 0, 0).applyQuaternion(camera.quaternion);
-  const up = new THREE.Vector3(0, 1, 0).applyQuaternion(camera.quaternion);
+  // BUILD 49：第三人称准星射线从相机中心求出命中点，子弹从角色实际枪口射向该点；
+  // 同时补上地面解析求交——此前地面没有 collider，朝地面/泥地射击完全不出弹孔。
+  const camOrigin = camera.position.clone();
+  const camDir = new THREE.Vector3(0, 0, -1).applyQuaternion(camera.quaternion);
+  const camRight = new THREE.Vector3(1, 0, 0).applyQuaternion(camera.quaternion);
+  const camUp = new THREE.Vector3(0, 1, 0).applyQuaternion(camera.quaternion);
+  let aimDist = 90;
+  const camWallT = raycastWorld(world.colliders, camOrigin.x, camOrigin.y, camOrigin.z, camDir.x, camDir.y, camDir.z, 160);
+  if (camWallT < aimDist) aimDist = camWallT;
+  if (camDir.y < -0.0005) {
+    const tg = (0.058 - camOrigin.y) / camDir.y;
+    if (tg > 0.2 && tg < aimDist) aimDist = tg;
+  }
+  const aimPoint = camOrigin.clone().addScaledVector(camDir, Math.max(0.5, aimDist));
+  let muzzlePos = null;
+  if (playerModel && playerModel.getMuzzleWorld) { try { muzzlePos = playerModel.getMuzzleWorld(_shotMuzzleV).clone(); } catch (e) { muzzlePos = null; } }
+  if (!muzzlePos) muzzlePos = camOrigin.clone().addScaledVector(camDir, 0.8).addScaledVector(camRight, 0.18 * (1 - 0.7 * weapons.adsBlend)).addScaledVector(camUp, -0.14 * (1 - 0.8 * weapons.adsBlend));
+  const origin = muzzlePos;
+  const dir0 = aimPoint.clone().sub(origin);
+  if (dir0.lengthSq() < 0.05) dir0.copy(camDir); else dir0.normalize();
+  const right = camRight, up = camUp;
   const adsB = weapons.adsBlend;
-  const muzzle = origin.clone().addScaledVector(dir0, 0.8).addScaledVector(right, 0.2 * (1 - 0.7 * adsB)).addScaledVector(up, -0.15 * (1 - 0.8 * adsB));
+  const muzzle = origin.clone();
   const hits = new Map(); let hitWallAny = false;
   const range = 160;
   const shotgun = st.pellets > 1;
@@ -963,7 +998,12 @@ function fireWeaponShot(def) {
   for (let p = 0; p < st.pellets; p++) {
     const ang = Math.random() * Math.PI * 2, rad = Math.sqrt(Math.random()) * spread;
     const dir = dir0.clone().addScaledVector(right, Math.cos(ang) * Math.tan(rad)).addScaledVector(up, Math.sin(ang) * Math.tan(rad)).normalize();
-    const wallT = raycastWorld(world.colliders, origin.x, origin.y, origin.z, dir.x, dir.y, dir.z, range);
+    let wallT = raycastWorld(world.colliders, origin.x, origin.y, origin.z, dir.x, dir.y, dir.z, range);
+    let groundT = Infinity;
+    if (dir.y < -0.0005) {
+      const gt = (0.058 - origin.y) / dir.y;
+      if (gt > 0.05 && gt < wallT) { wallT = gt; groundT = gt; }
+    }
     const eh = enemies.raycast(origin.x, origin.y, origin.z, dir.x, dir.y, dir.z, Math.min(wallT, range));
     const endT = eh ? eh.t : wallT;
     if (p < tracerLimit) spawnTracer(muzzle, origin.clone().addScaledVector(dir, endT));
@@ -978,8 +1018,10 @@ function fireWeaponShot(def) {
       prev.dmg += dmg; prev.head = prev.head || isHead; prev.crit = prev.crit || isCrit;
       hits.set(eh.enemy, prev);
     } else if (wallT < range) {
+      const hitGround = groundT <= wallT + 0.001 && groundT < range;
       const pt = origin.clone().addScaledVector(dir, wallT);
-      if (p < holeLimit) { spawnBulletHole(pt, dir); if (p < 3) spawnSpark(pt); hitWallAny = true; }
+      if (hitGround) pt.y = groundSurfaceY(pt.x, pt.z) + 0.004;
+      if (p < holeLimit) { spawnBulletHole(pt, hitGround ? _groundNormal : dir); if (p < 3) spawnSpark(pt); hitWallAny = true; }
     }
   }
   let killedAny = false, headAny = false;
@@ -2018,7 +2060,7 @@ function bindSettingsUI() {
   // 个人配置档案按钮
   $('btnCfgExport').addEventListener('click', () => {
     $('cfgIo').classList.remove('hidden'); $('cfgIoTitle').textContent = '导出配置档案';
-    const code = exportSettingsCode(settings, 48), ta = $('cfgIoText'); ta.value = code; ta.select();
+    const code = exportSettingsCode(settings, 49), ta = $('cfgIoText'); ta.value = code; ta.select();
     setCfgMsg('配置码已生成，正在复制…', true);
     copyCfgText(code).then(copied => setCfgMsg(copied ? '配置码已生成并复制，可粘贴到其他设备导入' : '配置码已生成，点「复制配置码」或「下载 JSON」保存', true));
     audio.mech('ui');
@@ -2030,14 +2072,14 @@ function bindSettingsUI() {
   });
   $('btnCfgClose').addEventListener('click', () => { $('cfgIo').classList.add('hidden'); });
   $('btnCfgCopy').addEventListener('click', () => {
-    const ta = $('cfgIoText'); if (!ta.value.trim()) { ta.value = exportSettingsCode(settings, 48); }
+    const ta = $('cfgIoText'); if (!ta.value.trim()) { ta.value = exportSettingsCode(settings, 49); }
     copyCfgText(ta.value).then(ok => setCfgMsg(ok ? '已复制到剪贴板' : '复制失败，请长按 / 手动全选复制', ok));
   });
   $('btnCfgDownload').addEventListener('click', () => {
     try {
-      const blob = new Blob([exportSettingsJson(settings, 48)], { type: 'application/json' });
+      const blob = new Blob([exportSettingsJson(settings, 49)], { type: 'application/json' });
       const d = new Date(), p = (n) => String(n).padStart(2, '0');
-      const name = `blacksite-profile-BUILD48-${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}.json`;
+      const name = `blacksite-profile-BUILD49-${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}.json`;
       const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name;
       document.body.appendChild(a); a.click(); a.remove();
       setTimeout(() => URL.revokeObjectURL(a.href), 4000);
@@ -2356,17 +2398,20 @@ function updatePlaying(dt) {
   updateCamera(dt);
   handleCombatInputs(dt);
   const moveAmt = clamp(player.speedNow / 6.9, 0, 1);
+  const reloadingAmt = combat.reload ? clamp(combat.reload.t / combat.reload.dur, 0, 1) : 0;
+  weapons.setReloading(reloadingAmt);
   weapons.update(dt, {
     adsBlend: combat.adsHeld, moveAmt, grounded: player.onGround,
     lookDX: lookDelta.x, lookDY: lookDelta.y,
-    reloading: combat.reload ? clamp(combat.reload.t / combat.reload.dur, 0, 1) : 0,
+    reloading: reloadingAmt,
     sprinting: combat.sprinting, alive: player.hp > 0,
   });
+  if (playerModel && playerModel.loaded) playerModel.update(dt, player, weapons, true, player.hp > 0);
   lookDelta.x = 0; lookDelta.y = 0;
 
   // 敌人（时缓影响世界）
   const slow = combat.focusT > 0 ? SKILL_DEFS.focus.slow[combat.skills.focus.lvl - 1] : 1;
-  enemies.update(dt * slow, { px: player.x, py: player.y, pz: player.z, wave: combat.wave, camQuat: camera.quaternion });
+  enemies.update(dt * slow, { px: player.x, py: player.y, pz: player.z, wave: combat.wave, camQuat: camera.quaternion, camPos: camera.position, playing: player.hp > 0 });
 
   // 浮游炮（正常时间）
   updateDrones(dt);
@@ -2400,25 +2445,52 @@ function updatePlaying(dt) {
 }
 
 function updateCamera(dt) {
-  // 视角
+  // BUILD 49：第三人称越肩视角（狙击开镜时切第一人称镜内视角），镜头带碰撞回缩，不穿墙。
   camera.rotation.set(player.pitch, player.yaw, 0, 'YXZ');
   shake = Math.max(0, shake - dt * 1.8 - shake * dt * 2.5);
   const sh = shake * 0.6;
   const eyeH = lerp(1.72, 1.04, player.crouch);
   const mv = clamp(player.speedNow / 6.5, 0, 1.2);
-  const bob = player.onGround ? Math.sin(player.bobPhase * 2) * 0.022 * mv * lerp(1, 0.35, weapons.adsBlend) : 0;
-  camera.position.set(
-    player.x + Math.cos(player.yaw) * (Math.random() - 0.5) * sh * 0.08,
-    player.y + eyeH + bob - player.landDip + (Math.random() - 0.5) * sh * 0.08,
-    player.z + Math.sin(player.yaw) * (Math.random() - 0.5) * sh * 0.08
-  );
-  camera.rotation.z = (Math.random() - 0.5) * sh * 0.05;
-  // FOV：基础 + 冲刺 - 开镜 + 冲刺技能 kick
+  const bob = player.onGround ? Math.sin(player.bobPhase * 2) * 0.013 * mv * lerp(1, 0.35, weapons.adsBlend) : 0;
+  const ads = smoothstep(weapons.adsBlend);
+
+  if (weapons.scoped) {
+    // 高倍镜：镜头回到第一人称眼位，HUD 镜内遮罩由 weapons.scoped 驱动
+    camera.position.set(player.x, player.y + eyeH + bob, player.z);
+  } else {
+    camera.getWorldDirection(_camFwd);
+    _camRightV.set(1, 0, 0).applyQuaternion(camera.quaternion);
+    _camUpV.set(0, 1, 0).applyQuaternion(camera.quaternion);
+    const shoulder = lerp(0.68, 0.50, ads);
+    const backDist = lerp(3.05, 1.68, ads) + (combat.sprinting ? 0.10 : 0) - (player.crouch > 0.5 ? 0.12 : 0);
+    const upOff = lerp(0.20, 0.11, ads) + bob - player.landDip * 0.45;
+    _camPivotV.set(player.x, player.y + eyeH - 0.03, player.z);
+    // 期望机位：头部右肩上方往后拉；用角色头部→机位射线检测墙体，撞墙则自动收近
+    _camDesiredV.copy(_camPivotV).addScaledVector(_camRightV, shoulder).addScaledVector(_camUpV, upOff).addScaledVector(_camFwd, -backDist);
+    _camToV.copy(_camDesiredV).sub(_camPivotV);
+    let dist = _camToV.length();
+    if (dist > 0.001) {
+      _camToV.multiplyScalar(1 / dist);
+      const hitT = raycastWorld(world.colliders, _camPivotV.x, _camPivotV.y, _camPivotV.z, _camToV.x, _camToV.y, _camToV.z, dist + 0.25);
+      if (hitT < dist + 0.20) dist = Math.max(0.38, hitT - 0.22);
+      _camDesiredV.copy(_camPivotV).addScaledVector(_camToV, dist);
+    }
+    // 地面净空：不钻到路面以下
+    const minY = player.y + 0.42;
+    if (_camDesiredV.y < minY) _camDesiredV.y = minY;
+    camera.position.set(
+      _camDesiredV.x + (Math.random() - 0.5) * sh * 0.06,
+      _camDesiredV.y + (Math.random() - 0.5) * sh * 0.06,
+      _camDesiredV.z + (Math.random() - 0.5) * sh * 0.06
+    );
+  }
+  camera.rotation.z = (Math.random() - 0.5) * sh * 0.04;
+  // FOV：基础 + 冲刺 - 开镜 + 冲刺技能 kick（第三人称 ADS 保持略宽视野，狙击开镜沿用 adsFov）
   const baseFov = settings.fov;
   const def = currentDef();
   const adsFov = def.adsFov * (baseFov / 78);
-  const s = smoothstep(weapons.adsBlend);
-  let fov = lerp(baseFov + (combat.sprinting ? 3.5 : 0) + (player.crouch > 0.5 ? -1.5 : 0) + (combat.overT > 0 ? 2 : 0), adsFov, s);
+  const s = ads;
+  let fov = lerp(baseFov + (combat.sprinting ? 3.0 : 0) + (player.crouch > 0.5 ? -1.5 : 0) + (combat.overT > 0 ? 2 : 0), adsFov, s);
   fov += fovKick; fovKick *= Math.max(0, 1 - dt * 6);
   if (Math.abs(camera.fov - fov) > 0.01) { camera.fov = fov; camera.updateProjectionMatrix(); }
 }
@@ -2432,6 +2504,7 @@ function updateMenu(dt) {
   camera.fov = 62; camera.updateProjectionMatrix(); camera.rotation.z = 0;
   if (world) world.update(dt, -52, 55, menuT);
   if (weapons.activeId) weapons.unEquip();
+  if (playerModel) playerModel.root.visible = false;
 }
 
 // ============================================================
@@ -2485,17 +2558,13 @@ function render(now) {
       raysPass.uniforms.sunPos.value.set(_sunProj.x * 0.5 + 0.5, _sunProj.y * 0.5 + 0.5);
       const facing = _camDirTmp.dot(world.sunDir);
       const vis = Math.max(0, Math.min(1, (facing - 0.05) * 3.2));
-      raysPass.uniforms.strength.value = 0.30 * vis;
+      raysPass.uniforms.strength.value = 0.035 * vis;
     }
     composer.render();
   } else {
     renderer.render(scene, camera);
   }
-  // 视图模型（无视锥裁剪，二次渲染叠加）
-  if ((gameState === 'playing' || gameState === 'paused' || gameState === 'levelup') && weapons.activeId && !weapons.scoped) {
-    if (weapons.active) weapons.active.pivot.visible = !weapons.scoped;
-    weapons.render();
-  }
+  // BUILD 49：不再二次渲染第一人称枪模/假手；枪械由主场景里的可控特战兵模型双臂真实握持。
 }
 
 async function boot() {
@@ -2521,8 +2590,11 @@ async function boot() {
       },
     });
     setLoad(0.64, '装配武器视图模型…');
-    await weapons.load((p) => setLoad(0.64 + p * 0.18, '装配写实武器与瞄具…'));
+    await weapons.load((p) => setLoad(0.64 + p * 0.13, '装配写实武器与瞄具…'));
     weapons.setEnvironment(scene.environment);
+    setLoad(0.78, '部署写实特战兵角色与握持 IK…');
+    await playerModel.load(weapons, (p) => setLoad(0.78 + p * 0.06, '部署写实特战兵角色与握持 IK…'));
+    scene.add(playerModel.root);
     setLoad(0.84, '部署敌对单位…');
     enemies = new EnemySystem(scene, world, { isMobile: IS_TOUCH, skinOk: /[?&]skin=1/.test(location.search) || (!!renderer.capabilities.floatVertexTextures && !IS_TOUCH && !/[?&]skin=0/.test(location.search)) });
     await enemies.load((p) => setLoad(0.84 + p * 0.1, '生成敌对单位…'));
@@ -2549,7 +2621,7 @@ async function boot() {
     window.__ready = true;
     // 调试 / 自动化接口
     window.__game = {
-      get state() { return gameState; }, player, combat, settings, weapons, enemies, world, camera, renderer, input, audio,
+      get state() { return gameState; }, player, combat, settings, weapons, playerModel, enemies, world, camera, renderer, input, audio,
       startGame, openPause, closePause, chooseCard, addXP, switchWeapon, useSkill, upgradeItem, startReload, openLevelUp,
       damagePlayer, spawnDmgText, applyQuality, openMenuSettings,
       unlockAll() {
@@ -2565,6 +2637,7 @@ async function boot() {
       stepGame, showKillEmblem, showKillBanner, hideKillEmblem, showHitmarker, killEntity, addFeed, weaponIconSvg, saveProgress, loadProgress,
       get floats() { return floats; },
       get composer() { return composer; }, get bloomPass() { return bloomPass; }, get ssaoPass() { return ssaoPass; }, get ssrPass() { return ssrPass; },
+      get scene() { return scene; }, get pHoles() { return pHoles; },
     };
   } catch (err) {
     console.error(err);

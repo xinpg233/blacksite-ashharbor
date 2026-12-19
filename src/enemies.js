@@ -289,6 +289,8 @@ function hazardMat() {
   return _hzMat;
 }
 // ---------- 敌人系统 ----------
+const _outlineGeoCache = new WeakMap();
+
 export class EnemySystem {
   constructor(scene, world, opts = {}) {
     this.scene = scene; this.world = world; this.cols = world.colliders;
@@ -314,6 +316,9 @@ export class EnemySystem {
     this.barFillMat = new THREE.MeshBasicMaterial({ color: 0xff5533, depthWrite: false, side: THREE.DoubleSide });
     this.barBossMat = new THREE.MeshBasicMaterial({ color: 0xffb020, depthWrite: false, side: THREE.DoubleSide });
     this.barBgGeo = new THREE.PlaneGeometry(0.92, 0.1); this.barFillGeo = new THREE.PlaneGeometry(0.86, 0.06);
+    // BUILD 49：残局遮挡描边（仅当残余敌人被墙体遮挡、不可见时在最高渲染层显示橙色描边）
+    this.outlineMat = new THREE.MeshBasicMaterial({ color: 0xff6a24, side: THREE.BackSide, depthTest: false, depthWrite: false, transparent: false, toneMapped: false, fog: false });
+    this.outlineFillMat = new THREE.MeshBasicMaterial({ color: 0x1a0b06, side: THREE.FrontSide, depthTest: false, depthWrite: false, transparent: true, opacity: 0.50, toneMapped: false, fog: false });
     // 掉落物
     this.dropGeo = new THREE.OctahedronGeometry(0.2, 0);
     this.dropMax = 14; this.dropDedupR = 1.8; this.dropLives = { health: 24, ammo: 28 }; this.dropFadeT = 4.5;
@@ -841,6 +846,7 @@ export class EnemySystem {
       // 从 enemies 移除到 dying
       const idx = this.enemies.indexOf(e); if (idx >= 0) this.enemies.splice(idx, 1);
       this.dying.push(e);
+      this._setOutline(e, false);
       if (e.bar) e.bar.visible = false;
       if (e.ao) { this.scene.remove(e.ao); e.ao = null; }
       this._releaseLaser(e);
@@ -893,6 +899,84 @@ export class EnemySystem {
     return got;
   }
 
+  // ---- BUILD 49：残局遮挡描边 ----
+  _ensureOutline(e) {
+    if (e._outline || !e.model) return e._outline;
+    const outer = [], inner = [];
+    const srcs = [];
+    e.model.traverse(o => { if (o.isMesh && !o.userData.isOutline && o.geometry && o.geometry.attributes && o.geometry.attributes.position) srcs.push(o); });
+    for (const src of srcs) {
+      if (!src.parent) continue;
+      let og = _outlineGeoCache.get(src.geometry);
+      if (!og) {
+        og = src.geometry.clone();
+        const pos = og.attributes.position, nor = og.attributes.normal;
+        if (pos && nor) {
+          // 按焊接后的顶点平均法线整体外扩，避免硬边面片之间出现裂缝
+          const acc = new Map(); const keys = new Array(pos.count);
+          for (let i = 0; i < pos.count; i++) {
+            const k = Math.round(pos.getX(i) * 200) + ',' + Math.round(pos.getY(i) * 200) + ',' + Math.round(pos.getZ(i) * 200);
+            keys[i] = k; let a = acc.get(k); if (!a) { a = [0, 0, 0]; acc.set(k, a); }
+            a[0] += nor.getX(i); a[1] += nor.getY(i); a[2] += nor.getZ(i);
+          }
+          const D = 0.042;
+          for (let i = 0; i < pos.count; i++) {
+            const a = acc.get(keys[i]); const l = Math.hypot(a[0], a[1], a[2]) || 1;
+            pos.setXYZ(i, pos.getX(i) + a[0] / l * D, pos.getY(i) + a[1] / l * D, pos.getZ(i) + a[2] / l * D);
+          }
+          pos.needsUpdate = true; og.computeBoundingBox(); og.computeBoundingSphere();
+        }
+        _outlineGeoCache.set(src.geometry, og);
+      }
+      const out = new THREE.Mesh(og, this.outlineMat);
+      out.position.copy(src.position); out.quaternion.copy(src.quaternion); out.scale.copy(src.scale);
+      out.renderOrder = 1001; out.frustumCulled = false; out.castShadow = false; out.receiveShadow = false; out.visible = false; out.userData.isOutline = true;
+      src.parent.add(out); outer.push(out);
+      const inn = new THREE.Mesh(src.geometry, this.outlineFillMat);
+      inn.position.copy(src.position); inn.quaternion.copy(src.quaternion); inn.scale.copy(src.scale);
+      inn.renderOrder = 1002; inn.frustumCulled = false; inn.castShadow = false; inn.receiveShadow = false; inn.visible = false; inn.userData.isOutline = true;
+      src.parent.add(inn); inner.push(inn);
+    }
+    e._outline = { outer, inner };
+    return e._outline;
+  }
+  _setOutline(e, on) {
+    if (e._hl === on) return;
+    e._hl = on;
+    if (!e._outline) { if (!on) return; this._ensureOutline(e); }
+    if (!e._outline) return;
+    for (const m of e._outline.outer) m.visible = on;
+    for (const m of e._outline.inner) m.visible = on;
+  }
+  // 从当前相机位置对敌人头/胸/腰三点做遮挡检测：任意一点无遮挡即视为视野内可见
+  _enemyVisible(e, ctx) {
+    let cx = ctx.camX, cy = ctx.camY, cz = ctx.camZ;
+    if (cx === undefined && ctx.camPos) { cx = ctx.camPos.x; cy = ctx.camPos.y; cz = ctx.camPos.z; }
+    if (cx === undefined) { cx = ctx.px; cy = ctx.py + 1.62; cz = ctx.pz; }
+    const cols = this.cols, H = e.spec.height || 1.8, baseY = (e.spec.floatY || 0);
+    const ys = [baseY + H * 0.30, baseY + H * 0.62, baseY + H * 0.90];
+    for (const sy of ys) {
+      const dx = e.x - cx, dy = sy - cy, dz = e.z - cz; const d = Math.hypot(dx, dy, dz);
+      if (d < 0.4) return true;
+      const t = raycastWorld(cols, cx, cy, cz, dx / d, dy / d, dz / d, d);
+      if (t >= d - 0.30) return true;
+    }
+    return false;
+  }
+  _updateEndgameOutline(ctx) {
+    let alive = 0; for (const e of this.enemies) if (e.alive) alive++;
+    const endgame = alive > 0 && alive <= 2;
+    for (const e of this.enemies) {
+      if (!e.alive) { this._setOutline(e, false); continue; }
+      let occ = false;
+      if (endgame && e.state !== 'spawn' && e.root.scale.x > 0.5 && ctx.playing !== false) {
+        occ = !this._enemyVisible(e, ctx);
+      }
+      if (!occ && !e._outline) continue;
+      this._setOutline(e, occ);
+    }
+  }
+
   // ---- 每帧更新 ----
   update(dt, ctx) {
     // ctx: { px,py,pz (脚底), eyeY, camQuat, playing, onPlayerHit(dmg, e), slowT }
@@ -906,23 +990,6 @@ export class EnemySystem {
       const e = this.enemies[i]; if (!e.alive) continue;
       const sdt = dt * (e.slow || 1);
       this.updateEnemy(e, sdt, ctx);
-      // 残局透视：场上只剩 <=2 只时，模型无视深度并染成亮橙红，隔着墙也能看到残余敌人
-      {
-        const esp = this.enemies.length > 0 && this.enemies.length <= 2;
-        for (const en of this.enemies) {
-          if (!en.model || en._esp === esp) continue;
-          en._esp = esp;
-          en.model.traverse(o => {
-            if (!o.isMesh || !o.material) return;
-            const m = o.material;
-            if (m.userData._hc === undefined) m.userData._hc = { c: m.color.getHex(), dt: m.depthTest, tr: m.transparent, op: m.opacity, ro: o.renderOrder, hasE: !!m.emissive, e: m.emissive ? m.emissive.getHex() : 0, ei: m.emissiveIntensity || 1 };
-            const bc = m.userData._hc;
-            if (esp) { m.depthTest = false; m.transparent = true; m.opacity = 0.96; m.color.setHex(o.userData.isGlow ? 0xffd9b0 : 0xff5a24); if (m.emissive) { m.emissive.setHex(0xff4a10); m.emissiveIntensity = 1.3; } o.renderOrder = 999; }
-            else { m.depthTest = bc.dt; m.transparent = bc.tr; m.opacity = bc.op; m.color.setHex(bc.c); if (m.emissive) { m.emissive.setHex(bc.e); m.emissiveIntensity = bc.ei; } o.renderOrder = bc.ro; }
-            m.needsUpdate = true;
-          });
-        }
-      }
       // 近身排斥：任何敌人都不得钻进玩家镜头/身体（距离小于 1.7m 时会被推到面前），否则看起来“看不见怪却一直挨打”
       if (e.state !== 'spawn' && e.alive) {
         const minR = (e.spec.radius || 0.38) + (e.spec.melee ? 1.38 : 0.95);
@@ -935,6 +1002,8 @@ export class EnemySystem {
         }
       }
     }
+    // 残局高亮：只给被遮挡、当前视野不可见的残余敌人显示最高层描边；无遮挡可见的不高亮
+    if (ctx.playing !== false) this._updateEndgameOutline(ctx);
     // 死亡动画
     for (let i = this.dying.length - 1; i >= 0; i--) {
       const e = this.dying[i]; e.stateT += dt;

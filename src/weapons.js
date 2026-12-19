@@ -3,6 +3,7 @@
 // ============================================================
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+const clamp01 = (v, a, b) => Math.max(a, Math.min(b, v));
 
 export const WEAPON_ORDER = ['k50', 'mp9', 'm890', 'vx47', 'ax338', 'aa12'];
 
@@ -167,13 +168,12 @@ export class WeaponView {
     this.scene = new THREE.Scene();
     this.camera = new THREE.PerspectiveCamera(50, 1, 0.01, 30);
     this.vmRoot = new THREE.Group(); this.scene.add(this.vmRoot);
-    this.armsRoot = new THREE.Group(); this.vmRoot.add(this.armsRoot);
-    this.hemi = new THREE.HemisphereLight(0xc9d1dc, 0x463a2e, 0.88); this.scene.add(this.hemi);
-    this.dl = new THREE.DirectionalLight(0xffe8cc, 2.62); this.dl.position.set(0.55, 1.1, 0.9); this.scene.add(this.dl);
-    // 冷色轮廓光勾出金属边缘 + 暖色环境反弹光，让做旧枪身有电影级层次
-    this.rimL = new THREE.DirectionalLight(0xa9c4e6, 1.28); this.rimL.position.set(-0.9, 0.5, -0.7); this.scene.add(this.rimL);
-    this.bounce = new THREE.DirectionalLight(0xd59b64, 0.80); this.bounce.position.set(0.1, -0.8, 0.4); this.scene.add(this.bounce);
-    this.topFill = new THREE.DirectionalLight(0xdbe6ff, 0.60); this.topFill.position.set(-0.1, 1.2, -0.2); this.scene.add(this.topFill);
+    // BUILD 49：移除挂在枪上的 FP 假手；枪械只保留状态/后坐力/瞄准参数，由玩家角色模型的双臂真正握持。
+    this.hemi = new THREE.HemisphereLight(0xc9d1dc, 0x463a2e, 0.72); this.scene.add(this.hemi);
+    this.dl = new THREE.DirectionalLight(0xffe8cc, 2.05); this.dl.position.set(0.55, 1.1, 0.9); this.scene.add(this.dl);
+    this.rimL = new THREE.DirectionalLight(0xa9c4e6, 1.02); this.rimL.position.set(-0.9, 0.5, -0.7); this.scene.add(this.rimL);
+    this.bounce = new THREE.DirectionalLight(0xd59b64, 0.58); this.bounce.position.set(0.1, -0.8, 0.4); this.scene.add(this.bounce);
+    this.topFill = new THREE.DirectionalLight(0xdbe6ff, 0.46); this.topFill.position.set(-0.1, 1.2, -0.2); this.scene.add(this.topFill);
     this.smokes = [];
     const smokeTex = makeSmokeTexture();
     for (let i = 0; i < 7; i++) {
@@ -183,11 +183,7 @@ export class WeaponView {
     }
     this._smokeIdx = 0; this._wp = new THREE.Vector3();
     this.rigs = {}; this.active = null; this.activeId = null;
-    // 战术手套握持姿态（v33）：按枪型在插槽基础上微调，手套贴合握把/护木，袖管网格已裁掉
-    this.armPoses = {
-      k50:  { offR: [0.015, 0.045, -0.04], rotR: [-0.50, 0.00, 0.15], offL: [-0.015, 0.050, -0.06], rotL: [0.45, 0.15, -0.20] },
-      default: { offR: [0.012, 0.060, -0.06], rotR: [-0.12, 0.00, 0.08], offL: [-0.005, 0.040, -0.04], rotL: [0.10, 0.10, -0.15] },
-    };
+    // BUILD 49：武器视图不再包含任何手套/手臂，避免枪上悬浮假手。
     this._offR = new THREE.Vector3(); this._offL = new THREE.Vector3();
     this.adsBlend = 0; this.equipT = 1; this.recoil = 0; this.recoilRot = 0;
     this.sway = new THREE.Vector2(); this.bobPhase = 0; this.reloadDip = 0; this.reloadAmt = 0;
@@ -198,79 +194,40 @@ export class WeaponView {
 
   async load(onProgress) {
     const gl = new GLTFLoader();
-    const armGltf = await gl.loadAsync('./assets/models/weapons/fp_arms.glb');
-    this.leftArm = armGltf.scene.getObjectByName('Left_Arm_Root');
-    this.rightArm = armGltf.scene.getObjectByName('Right_Arm_Root');
-    this.leftArm.removeFromParent(); this.rightArm.removeFromParent();
-    this.armsRoot.add(this.leftArm, this.rightArm);
-    this.armsRoot.updateMatrixWorld(true);
-    // v33 手部：保留精细分指战术手套本体，提亮成皮革/织物对比；整段袖管和长护腕网格直接裁掉，彻底消除黑色圆柱体
-    const cutArmMesh = (o, zMax) => {
-      const g = o.geometry, pos = g.attributes.position, idx = g.index; const keep = [];
-      const zOf = (i) => pos.getZ(i);
-      if (idx) {
-        for (let i = 0; i < idx.count; i += 3) {
-          const a = idx.getX(i), b = idx.getX(i + 1), c = idx.getX(i + 2);
-          if (zOf(a) <= zMax && zOf(b) <= zMax && zOf(c) <= zMax) keep.push(a, b, c);
-        }
-      } else {
-        for (let i = 0; i < pos.count; i += 3) {
-          if (zOf(i) <= zMax && zOf(i + 1) <= zMax && zOf(i + 2) <= zMax) keep.push(i, i + 1, i + 2);
-        }
-      }
-      if (!keep.length) return;
-      const map = new Map(), src = [], outIdx = [];
-      for (const v of keep) { let nv = map.get(v); if (nv === undefined) { nv = src.length; map.set(v, nv); src.push(v); } outIdx.push(nv); }
-      const ng = new THREE.BufferGeometry();
-      for (const [name, attr] of Object.entries(g.attributes)) {
-        const item = attr.itemSize, arr = new Float32Array(src.length * item);
-        for (let k = 0; k < src.length; k++) { const vi = src[k]; for (let c = 0; c < item; c++) arr[k * item + c] = attr.array[vi * item + c]; }
-        ng.setAttribute(name, new THREE.BufferAttribute(arr, item));
-      }
-      ng.setIndex(outIdx); ng.computeVertexNormals(); ng.computeBoundingSphere(); o.geometry = ng;
-    };
-    for (const arm of [this.leftArm, this.rightArm]) {
-      arm.traverse(o => {
-        if (!o.isMesh || !o.material) return;
-        const m = o.material.clone(); const nm = m.name || '';
-        m.envMapIntensity = 0.95;
-        if (/Glove_Leather/i.test(nm)) { m.metalness = 0.03; m.roughness = 0.68; m.color.setRGB(2.35, 2.45, 2.65); attachGunWear(m, 0.34); }
-        else if (/Glove_Fabric/i.test(nm)) { m.metalness = 0.02; m.roughness = 0.9; m.color.setRGB(1.75, 1.85, 2.0); attachGunWear(m, 0.28); cutArmMesh(o, 0.085); }
-        else if (/Sleeve/i.test(nm)) { o.visible = false; return; }
-        else if (/Carbon/i.test(nm)) { m.metalness = 0.34; m.roughness = 0.5; m.color.setRGB(1.35, 1.4, 1.5); attachGunWear(m, 0.3); }
-        else if (/Grip_Rubber/i.test(nm)) { m.metalness = 0.03; m.roughness = 0.76; m.color.setRGB(1.2, 1.15, 1.05); attachGunWear(m, 0.3); }
-        else if (/Watch_Dial/i.test(nm)) { m.emissiveIntensity = 1.35; }
-        else if (/Gunmetal/i.test(nm)) { m.metalness = 0.82; m.roughness = 0.85; m.color.setRGB(1.3, 1.36, 1.45); attachGunWear(m, 0.6); }
-        else { m.color.setRGB(1.2, 1.2, 1.22); attachGunWear(m, 0.4); }
-        m.needsUpdate = true; o.material = m;
-      });
-    }
+    // BUILD 49：枪模单独加载；人物手臂由 `player.js` 中的写实特战兵模型提供并直接握住枪械插槽。
     const tuneGunMat = (m, wid = '') => {
       if (!m || !m.isMeshStandardMaterial) return;
       const nm = m.name || '';
       const oc = m.color.clone();
       const emissiveAmt = m.emissive ? (m.emissive.r + m.emissive.g + m.emissive.b) : 0;
-      if (/glow|tritium|cyan|emissive|reticle|lens|dot|glass/i.test(nm) || emissiveAmt > 0.25) {
-        m.emissiveIntensity = Math.max(m.emissiveIntensity || 1, 1.75); m.needsUpdate = true; return;
+      if (/glow|tritium|cyan|emissive|reticle|lens|dot|glass|dial/i.test(nm) || emissiveAmt > 0.25) {
+        m.emissiveIntensity = Math.max(m.emissiveIntensity || 1, 1.55); m.needsUpdate = true; return;
       }
-      if (m.normalMap) { const s0 = m.normalScale?.x || 1; m.normalScale?.set(s0 * 1.55, s0 * 1.55); }
-      // 保留模型原始材质分色；把 FDE/沙色涂层在保留原贴图明暗的基础上偏成橄榄军绿（参考图做旧绿枪的观感，不照搬）
+      if (m.normalMap) { const s0 = m.normalScale?.x || 1; m.normalScale?.set(s0 * 1.65, s0 * 1.65); }
+      // BUILD 49：枪身全面金属化 + 做旧。保留原贴图明暗分色，但把沙色/橄榄涂层改成发黑磷化钢与旧军绿合金，
+      // 高金属度 + 中低粗糙度 + 环境反射，叠加划痕/磨边/油泥，握把保留少量哑光聚合物手感。
+      if (/Rubber|Grip/i.test(nm)) {
+        m.metalness = 0.16; m.roughness = 0.78; m.color.copy(oc).multiplyScalar(1.05);
+        m.envMapIntensity = 0.95; attachGunWear(m, 0.82); m.needsUpdate = true; return;
+      }
       if (/Cerakote_FDE|Polymer_Tan/i.test(nm)) {
-        m.color.setRGB(0.68, 1.00, 0.60).multiply(oc); m.metalness = 0.14; m.roughness = 0.86;
-        m.envMapIntensity = 0.78; m.color.multiplyScalar(1.12); attachGunWear(m, 1.18); m.needsUpdate = true; return;
+        m.color.setRGB(0.50, 0.50, 0.43).multiply(oc); m.metalness = 0.72; m.roughness = 0.50;
+        m.envMapIntensity = 1.22; attachGunWear(m, 1.34); m.needsUpdate = true; return;
       }
       if (/Tactical_Olive/i.test(nm)) {
-        m.color.setRGB(1.02, 1.10, 0.88).multiply(oc); m.metalness = 0.10; m.roughness = 0.86;
-        m.envMapIntensity = 0.78; attachGunWear(m, 1.05); m.needsUpdate = true; return;
+        m.color.setRGB(0.50, 0.55, 0.44).multiply(oc); m.metalness = 0.76; m.roughness = 0.48;
+        m.envMapIntensity = 1.28; attachGunWear(m, 1.30); m.needsUpdate = true; return;
       }
       if (m.metalness !== undefined && m.metalness > 0.55) {
-        // 真枪金属：保留原本发黑/发银的分件色，叠加战损油泥/铜绿/划痕/磨边，用环境反射拉出金属质感
-        m.metalness = Math.min(0.95, m.metalness * 1.04); m.roughness = Math.max(0.74, m.roughness ?? 1.0);
-        m.color.copy(oc).multiplyScalar(1.42); m.envMapIntensity = 1.15; attachGunWear(m, 1.12);
+        // 钢/铝/枪管金属：磷化/发蓝钢质感，粗糙度下限 0.36 防天空环境反射变成刺眼白条
+        m.metalness = Math.min(0.94, Math.max(0.86, m.metalness * 1.05));
+        m.roughness = clamp01((m.roughness ?? 0.5) * 0.70 + 0.20, 0.36, 0.58);
+        m.color.copy(oc).multiplyScalar(1.08); m.envMapIntensity = 1.24; attachGunWear(m, 1.30);
       } else {
-        // 聚合物/握把：保留原分色 + 轻微磨脏，不再一路压成黑塑料
-        m.metalness = Math.min(m.metalness ?? 0, 0.12); m.roughness = Math.max(0.84, m.roughness ?? 1.0);
-        m.color.copy(oc).multiplyScalar(1.16); m.envMapIntensity = 0.82; attachGunWear(m, 0.88);
+        // 其余小件（护木/弹匣/机匣附件）统一为深灰做旧钢，去掉塑料与亮蓝反光感
+        m.metalness = 0.70; m.roughness = 0.52;
+        m.color.copy(oc).multiplyScalar(0.90).multiply(new THREE.Color(0.82, 0.78, 0.68));
+        m.envMapIntensity = 1.02; attachGunWear(m, 1.16);
       }
       m.needsUpdate = true;
     };
@@ -330,7 +287,7 @@ export class WeaponView {
     return this;
   }
 
-  setEnvironment(env) { this.scene.environment = env; this.scene.environmentIntensity = 1.14; }
+  setEnvironment(env) { this.scene.environment = env; this.scene.environmentIntensity = 0.98; }
 
   equip(id) {
     if (this.activeId === id) return;
@@ -447,29 +404,7 @@ export class WeaponView {
     rig.pivot.position.set(px, py, pz);
     rig.pivot.rotation.set(rx, ry, rz, 'YXZ');
 
-    // 手臂跟随枪身插槽
-    rig.pivot.updateMatrixWorld(true);
-    this.armsRoot.updateMatrixWorld(true);
-    const inv = new THREE.Matrix4().copy(this.armsRoot.matrixWorld).invert();
-    const rightVis = p.alive !== false && this.equipT > 0.25 && !this.scoped;
-    this.armsRoot.visible = rightVis;
-    if (!rightVis) return;
-    const ao = THREE.MathUtils.lerp(1, 0.42, s);
-    const pose = this.armPoses[def.id] || this.armPoses.default;
-    const offR = this._offR.set(pose.offR[0] * ao, pose.offR[1] * ao, pose.offR[2] * ao);
-    const offL = this._offL.set(pose.offL[0] * ao, pose.offL[1] * ao, pose.offL[2] * ao);
-    if (rig.rs) {
-      rig.rs.getWorldPosition(this._v).applyMatrix4(inv);
-      this.rightArm.position.copy(this._v).add(offR);
-      this.rightArm.rotation.set(rig.pivot.rotation.x + pose.rotR[0], rig.pivot.rotation.y + pose.rotR[1], rig.pivot.rotation.z + pose.rotR[2], 'YXZ');
-      this.rightArm.visible = true;
-    }
-    if (rig.ls) {
-      rig.ls.getWorldPosition(this._v).applyMatrix4(inv);
-      this.leftArm.position.copy(this._v).add(offL);
-      this.leftArm.rotation.set(rig.pivot.rotation.x + pose.rotL[0], rig.pivot.rotation.y + pose.rotL[1], rig.pivot.rotation.z + pose.rotL[2], 'YXZ');
-      this.leftArm.visible = true;
-    } else this.leftArm.visible = false;
+    // BUILD 49：不再更新任何挂在枪上的假手/手臂；角色模型自行 IK 握持。
 
     // 枪口点光源（只影响武器场景）
     if (this.flashLight > 0.02) {

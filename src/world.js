@@ -76,8 +76,8 @@ const PLAINDEF = {
   paintY:   { color: 0xc9a43a, rough: 0.8 },
   paintW:   { color: 0xd8d2c2, rough: 0.82 },
   water:    { color: 0x1c2422, rough: 0.2, metal: 0.4 },
-  emissive: { color: 0x1b1b1b, rough: 0.6, emissive: 0xffa04c, emissiveIntensity: 2.0 },
-  lampRed:  { color: 0x220000, emissive: 0xff2a1a, emissiveIntensity: 3.0, rough: 0.5 },
+  emissive: { color: 0x1b1b1b, rough: 0.6, emissive: 0xffa04c, emissiveIntensity: 1.25 },
+  lampRed:  { color: 0x220000, emissive: 0xff2a1a, emissiveIntensity: 2.0, rough: 0.5 },
   cloth1:   { color: 0x9a8c74, rough: 0.95, side: THREE.DoubleSide },
   leaf:     { color: 0x6d7c3c, rough: 0.9, side: THREE.DoubleSide },
   cloth2:   { color: 0x5f6f73, rough: 0.95, side: THREE.DoubleSide },
@@ -281,15 +281,15 @@ function makeMaterials(maps) {
     if (!M[k]) continue;
     M[k].normalScale.set(1.65, 1.65); M[k].aoMapIntensity = 1.35; M[k].envMapIntensity = 0.72;
   }
-  // 地面/路面湿润反射：压暗反照率 + 降粗糙度，配合 SSR 产生雨夜电影反射
+  // BUILD 49：地面恢复为潮湿但粗糙的沙土/沥青/混凝土，不再整面镜面；镜面反射只留给积水、井盖与油渍区域
   for (const k of ['ground', 'sand', 'asphalt', 'concfloor']) {
     if (!M[k]) continue;
-    M[k].roughness = 0.56; M[k].metalness = 0.30; M[k].envMapIntensity = 1.4; M[k].normalScale.set(1.9, 1.9); M[k].aoMapIntensity = 1.4;
-    M[k].color.multiplyScalar(0.70);
+    M[k].roughness = 0.84; M[k].metalness = 0.02; M[k].envMapIntensity = 0.42; M[k].normalScale.set(1.55, 1.55); M[k].aoMapIntensity = 1.4;
+    M[k].color.multiplyScalar(1.10);
   }
   if (M.cobble) {
-    M.cobble.roughness = 0.66; M.cobble.metalness = 0.16; M.cobble.envMapIntensity = 1.2; M.cobble.normalScale.set(1.85, 1.85); M.cobble.aoMapIntensity = 1.35;
-    M.cobble.color.multiplyScalar(0.88);
+    M.cobble.roughness = 0.78; M.cobble.metalness = 0.05; M.cobble.envMapIntensity = 0.55; M.cobble.normalScale.set(1.7, 1.7); M.cobble.aoMapIntensity = 1.35;
+    M.cobble.color.multiplyScalar(0.92);
   }
   for (const k of ['white', 'worn', 'cream', 'brick', 'concrete', 'plasterbrick', 'pbrick']) {
     if (!M[k]) continue;
@@ -430,10 +430,10 @@ export async function buildWorld(renderer, scene, opts = {}) {
 
   // ---- 环境 ----
   hdr.mapping = THREE.EquirectangularReflectionMapping;
-  scene.background = hdr; scene.environment = hdr; scene.environmentIntensity = 0.70;
+  scene.background = hdr; scene.environment = hdr; scene.environmentIntensity = 0.56;
   scene.backgroundIntensity = 0.68;
-  const FOG_COLOR = 0xd0ab82;
-  scene.fog = new THREE.FogExp2(FOG_COLOR, 0.0072);
+  const FOG_COLOR = 0xc3a387;
+  scene.fog = new THREE.FogExp2(FOG_COLOR, 0.0021); // BUILD 49：减淡过曝暖雾，让外围近景与远景巨构可见
 
   const M = makeMaterials(maps);
 
@@ -942,7 +942,7 @@ export async function buildWorld(renderer, scene, opts = {}) {
   {
     const skyMat = new THREE.ShaderMaterial({
       side: THREE.BackSide, depthWrite: false, fog: false,
-      uniforms: { sunDir: { value: SUN_DIR0.clone() }, cHorizon: { value: new THREE.Color(0xe8b57a) }, cMid: { value: new THREE.Color(0x9fa39e) }, cTop: { value: new THREE.Color(0x4a5a66) } },
+      uniforms: { sunDir: { value: SUN_DIR0.clone() }, cHorizon: { value: new THREE.Color(0xcaa987) }, cMid: { value: new THREE.Color(0x89959c) }, cTop: { value: new THREE.Color(0x3d5060) } },
       vertexShader: `precision highp float; varying vec3 vDir; void main(){ vDir = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
       fragmentShader: `precision highp float; varying vec3 vDir; uniform vec3 sunDir, cHorizon, cMid, cTop;
         float hash21(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
@@ -956,9 +956,9 @@ export async function buildWorld(renderer, scene, opts = {}) {
           vec3 col = mix(cHorizon, cMid, t1); col = mix(col, cTop, t2);
           vec3 sd = normalize(sunDir);
           float s = max(dot(d, sd), 0.0);
-          // 太阳盘 + 双层光晕 + 地平线暖霾
-          col += vec3(1.0, 0.82, 0.58) * (pow(s, 700.0) * 2.1 + pow(s, 120.0) * 0.40 + pow(s, 10.0) * 0.13 + pow(s, 2.2) * 0.06);
-          col += vec3(1.0, 0.72, 0.45) * pow(s, 4.0) * 0.08 * smoothstep(0.42, 0.0, d.y);
+          // 太阳盘 + 双层光晕 + 地平线暖霾（BUILD 49：压成小而克制的太阳，不再整片过曝）
+          col += vec3(1.0, 0.86, 0.68) * (pow(s, 1600.0) * 0.38 + pow(s, 220.0) * 0.070 + pow(s, 20.0) * 0.024 + pow(s, 3.5) * 0.010);
+          col += vec3(1.0, 0.72, 0.45) * pow(s, 4.0) * 0.010 * smoothstep(0.42, 0.0, d.y);
           // 暴雨夜空：只保留平滑的云带暗纹（纯三角函数，无噪声哈希、无高倍 UV，任何手机 GPU 都不会出块状伪影）
           if (d.y > 0.015) {
             float band = sin(d.x * 3.1 + d.z * 1.7) * 0.5 + sin(d.x * 5.3 - d.z * 2.9 + 1.3) * 0.3 + sin(d.x * 1.4 + d.z * 4.1 + 2.1) * 0.2;
@@ -966,14 +966,16 @@ export async function buildWorld(renderer, scene, opts = {}) {
             float cloud = smoothstep(0.18, 0.72, band * 0.55 + band2 * 0.22 + 0.35) * smoothstep(0.02, 0.24, d.y);
             col = mix(col, vec3(0.42, 0.40, 0.38), cloud * 0.42);
           }
-          // 地平线以下压暗融入雾色
+          // 地平线以下压暗融入雾色；高光柔性回卷并封顶，避免天空裸输出 >1 触发泛光过曝
           col = mix(col, cHorizon * 0.86, smoothstep(0.02, -0.10, d.y));
+          col = col / (1.0 + max(col - 0.68, vec3(0.0)) * 0.9);
+          col = min(col, vec3(0.93, 0.88, 0.82));
           gl_FragColor = vec4(col, 1.0);
         }`,
     });
     const dome = new THREE.Mesh(new THREE.SphereGeometry(900, 32, 16), skyMat);
     dome.renderOrder = -10; dome.frustumCulled = false; scene.add(dome);
-    scene.background = new THREE.Color(0xb3a795);
+    scene.background = new THREE.Color(0x8d8e8a);
   }
 
   // 远景山脉：三层起伏山脊环
@@ -1079,7 +1081,7 @@ export async function buildWorld(renderer, scene, opts = {}) {
   //  细节贴花（程序化贴图）：污渍 / 油渍 / 裂缝 / 井盖 / 警示带 / 导向箭头 / 积水 / 墙渍 / 海报 / 涂鸦
   // ============================================================
   const detailBuckets = new Map(); // mat -> { mat, ro, geos }
-  let rippleTex = null, puddleMat = null;
+  let rippleTex = null, puddleMat = null, ssrMaskTex = null, outerSeaMat = null;
   {
     let sd = 1337; const R = () => { sd = (sd * 1664525 + 1013904223) >>> 0; return sd / 4294967296; };
     const mkTex = (w, h, draw) => { const c = document.createElement('canvas'); c.width = w; c.height = h; const g = c.getContext('2d'); draw(g, w, h); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; return t; };
@@ -1218,12 +1220,16 @@ export async function buildWorld(renderer, scene, opts = {}) {
       if (k === 'puddle') dm[k].userData.detailOrder = 3; // BUILD 48：积水最后画，覆盖油渍/污渍之上，避免半透明排序跳变
     }
     puddleMat = dm.puddle;
+    const ssrMarks = []; // BUILD 49：记录所有积水/金属井盖/油渍位置，生成仅这些区域生效的 SSR 遮罩
     const detail = (k, w, h, x, y, z, rx = 0, ry = 0) => {
       const g = new THREE.PlaneGeometry(w, h); if (rx) g.rotateX(rx); if (ry) g.rotateY(ry); g.translate(x, y, z);
       const mat = dm[k]; if (!detailBuckets.has(mat)) detailBuckets.set(mat, { mat, ro: mat.userData.detailOrder || 1, geos: [] });
       detailBuckets.get(mat).geos.push(g.toNonIndexed());
     };
-    const gd = (k, w, d, x, z, y, rot = 0) => detail(k, w, d, x, y, z, -Math.PI / 2, rot); // 地面贴花
+    const gd = (k, w, d, x, z, y, rot = 0) => {
+      detail(k, w, d, x, y, z, -Math.PI / 2, rot);
+      if (k === 'puddle' || k === 'manhole' || k === 'oil') ssrMarks.push({ k, w, d, x, z, rot });
+    }; // 地面贴花
     const wd = (k, w, h, x, y, z, ry = 0) => { // 墙面贴花：自动外推 0.03 防止闪面
       const ox = Math.sin(ry) * 0.03, oz = Math.cos(ry) * 0.03; detail(k, w, h, x + ox, y, z + oz, 0, ry);
     };
@@ -1256,6 +1262,30 @@ export async function buildWorld(renderer, scene, opts = {}) {
     for (const [x, z, w, d, r, yb] of [[-6.6, 70, 3.2, 1.7, 0.2, YA], [5.8, 54, 2.8, 1.5, -0.3, YA], [-6.0, 34, 3.6, 1.8, 0.4, YA], [6.2, 12, 2.8, 1.4, 0.1, YA], [-5.8, -22, 3.4, 1.7, 0.5, YA], [5.6, -46, 3.0, 1.6, -0.2, YA], [-5.2, -64, 3.2, 1.5, 0.3, YA], [6.2, -88, 2.8, 1.5, 0.1, YA], [7.4, 46, 2.2, 1.2, 0.2, YA], [-7.2, 8, 2.4, 1.3, -0.4, YA], [13.8, -42, 4.4, 2.2, 0.2, YC], [46, -52, 5.0, 2.4, -0.3, YC], [68, -48, 4.0, 2.0, 0.5, YC], [80, -70, 5.2, 2.6, 0.1, YC], [-50, -46, 4.2, 2.2, 0.4, YC], [-80, -60, 4.6, 2.3, -0.2, YC], [-36, -82, 4.0, 2.0, 0.2, YC], [-66, 50, 3.4, 1.8, 0.4, YP], [-46, 66, 3.8, 2.0, -0.2, YP], [-55, 41, 3.0, 1.6, 0.1, YP], [-68, 62, 2.8, 1.5, 0.5, YP]]) {
       gd('puddle', w, d, x, z, yb + 0.004 + (yb === YP ? 0.01 : 0), r);
     }
+    // BUILD 49：生成世界空间 SSR 反射遮罩（1024²，覆盖 [-116,116]²）。
+    // 白=允许 SSR 反射：积水椭圆、排水井盖、油渍；其余粗糙地面一律不参与屏幕空间镜面反射。
+    {
+      const size = 1024, halfW = 116, c = document.createElement('canvas'); c.width = c.height = size;
+      const g = c.getContext('2d'); g.fillStyle = '#000'; g.fillRect(0, 0, size, size);
+      const pxm = size / (halfW * 2);
+      for (const m of ssrMarks) {
+        g.save();
+        g.translate((m.x + halfW) * pxm, (m.z + halfW) * pxm);
+        g.rotate(-m.rot);
+        const rx = Math.max(0.55, m.w * 0.5 + (m.k === 'puddle' ? 0.10 : 0.02)) * pxm;
+        const rz = Math.max(0.50, m.d * 0.5 + (m.k === 'puddle' ? 0.10 : 0.02)) * pxm;
+        const gr = g.createRadialGradient(0, 0, 0, 0, 0, Math.max(rx, rz));
+        const inner = m.k === 'puddle' ? 0.58 : 0.72;
+        gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(inner, 'rgba(255,255,255,0.98)'); gr.addColorStop(0.86, 'rgba(255,255,255,0.72)'); gr.addColorStop(1, 'rgba(255,255,255,0)');
+        g.fillStyle = gr; g.beginPath(); g.ellipse(0, 0, rx, rz, 0, 0, 6.2831853); g.fill();
+        g.restore();
+      }
+      const t = new THREE.CanvasTexture(c);
+      t.flipY = false; t.colorSpace = THREE.NoColorSpace; t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter;
+      t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping; t.generateMipmaps = true; t.needsUpdate = true;
+      ssrMaskTex = t;
+    }
+
     // —— 墙面：水渍 / 海报 / 涂鸦（BUILD 48：严格错开彼此与门窗洞口，外推 3cm；不再浮空或埋进墙里）——
     // 检查站门柱：上下两张标识留出净距（原先 bio 与 post1/2/quar 纵向重叠 0.3m，透明层互相闪叠）
     wd('post2', 0.98, 1.32, 6.5, 3.72, 82.56, 0); wd('post1', 0.98, 1.32, -6.5, 3.72, 82.56, 0);
@@ -1611,8 +1641,13 @@ export async function buildWorld(renderer, scene, opts = {}) {
     ruin(-88, 86, 16, 14, 8.5, 'white');
     ruin(-66, 91, 13, 11, 7.0, 'cream');
     ruin(-96, 66, 12, 12, 9.0, 'brick');
-    // 塌陷坑（沙地 + 断裂路面）
-    for (let i = 0; i < 7; i++) { const g = new THREE.CylinderGeometry(rr(2.2, 3.2), rr(3.5, 5), 0.35, 9); g.rotateY(rr(0, 3)); g.translate(-76 + rr(-4, 4), 0.12 + i * 0.07, 82 + rr(-3, 3)); pushBucket('concrete', ni(g)); }
+    // BUILD 49：删除原先 7 块相互穿叠、无碰撞的圆台“泥石流”模型；改成贴地塌陷坑与有碰撞的断裂楼板
+    box('dark', 8.4, 0.035, 6.2, -76, 0.045, 82, 0.05, { solid: false, uv: false });
+    for (const [sx, sz, sw, sd, ry, sy] of [[-77.8, 80.8, 2.6, 1.8, 0.22, 0.20], [-75.1, 81.6, 3.0, 1.7, -0.18, 0.26], [-77.1, 83.1, 2.4, 1.6, 0.34, 0.17], [-74.2, 83.4, 2.7, 1.5, -0.30, 0.22], [-76.2, 78.9, 2.3, 1.4, 0.12, 0.15]]) {
+      box('concrete', sw, 0.24, sd, sx, 0.05, sz, ry, { solid: true, tile: 1.7 });
+      // 断裂钢筋与碎块，视觉上收口但不阻挡行走
+      box('rebar', 0.06, 0.42, 0.06, sx + sw * 0.32, 0.20 + sy, sz + sd * 0.18, ry * 1.3, { solid: false });
+    }
     propQueue.push({ n: 'concrete_road_barrier', x: -78, z: 72, ry: 0.6, s: 1 });
     propQueue.push({ n: 'covered_car', x: -73, z: 94.5, ry: 0.7, s: 1.0 });
     propQueue.push({ n: 'dead_tree_trunk', x: -82, z: 79.5, ry: 0.4, s: 1 });
@@ -2068,6 +2103,408 @@ export async function buildWorld(renderer, scene, opts = {}) {
     }
   }
 
+  // ============================================================
+  //  BUILD 49：地图外围沉浸景观
+  //  近圈（与界内同精度的贴图建筑/仓库/岸桥/防波堤/街道设施）+ 远景巨构（海啸闸门/巨轮/冷却塔/斜拉桥/巨塔）
+  //  近景按材质合并为少量静态网格（不参与阴影、不增加逐物体 draw call）；远景合并为 3 个巨构网格。
+  // ============================================================
+  {
+    let os = 490049; const OR = () => { os = (os * 1664525 + 1013904223) >>> 0; return os / 4294967296; };
+    const orr = (a, b) => a + OR() * (b - a);
+    const outerBuckets = new Map();
+    const ob = (key, g) => { if (!outerBuckets.has(key)) outerBuckets.set(key, []); outerBuckets.get(key).push(ni(g)); };
+    const oGeoBox = (key, w, h, d, x, yBase, z, ry = 0, tile) => {
+      const g = new THREE.BoxGeometry(w, h, d);
+      if (TEXDEF[key]) uvBox(g, w, h, d, tile ?? TEXDEF[key].tile ?? 2.5);
+      if (ry) g.rotateY(ry);
+      g.translate(x, yBase + h / 2, z);
+      return g;
+    };
+    const obox = (key, w, h, d, x, yBase, z, ry = 0, tile) => ob(key, oGeoBox(key, w, h, d, x, yBase, z, ry, tile));
+    const ocyl = (key, rt, rb, h, x, yBase, z, seg = 10, ry = 0) => {
+      const g = new THREE.CylinderGeometry(rt, rb, h, seg);
+      // 圆柱侧面 UV 按真实尺寸缩放（贴图不拉伸）
+      const uv = g.attributes.uv, tile = TEXDEF[key]?.tile ?? 2.5;
+      for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * Math.max(1, Math.round(Math.PI * (rt + rb) / tile)), uv.getY(i) * Math.max(1, Math.round(h / tile)));
+      if (ry) g.rotateY(ry); g.translate(x, yBase + h / 2, z); ob(key, g);
+    };
+    const oplane = (key, w, d, x, y, z, tile = 3) => {
+      const g = new THREE.PlaneGeometry(w, d), uv = g.attributes.uv;
+      for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * w / tile, uv.getY(i) * d / tile);
+      g.rotateX(-Math.PI / 2); g.translate(x, y, z); ob(key, g);
+    };
+    // 近圈写实建筑：与界内同样使用 2K PBR 材质、窗框、窗台线脚、女儿墙、落水管、空调外机、屋顶水箱/烟囱
+    function outerBlock(mat, x, z, w, d, h, floors, opt = {}) {
+      const lit = opt.lit ?? 0.16, broken = opt.broken ?? 0.16;
+      obox(mat, w, h, d, x, 0.02, z, 0, opt.tile);
+      // 深色底层基座 + 屋顶女儿墙
+      obox('trimDark', w + 0.24, opt.baseH ?? 0.75, d + 0.24, x, 0.0, z);
+      for (const [lx, lz, lw, ld] of [[0, -d / 2, w + 0.5, 0.42], [0, d / 2, w + 0.5, 0.42], [-w / 2, 0, 0.42, d + 0.5], [w / 2, 0, 0.42, d + 0.5]]) obox('trim', lw, 0.55, ld, x + lx, h - 0.08, z + lz, 0, 2.0);
+      // 楼层线脚
+      const fh = h / floors;
+      for (let f = 1; f < floors; f++) {
+        const yy = f * fh - 0.10;
+        obox('trim', w + 0.16, 0.16, 0.16, x, yy, z - d / 2 - 0.06, 0, 2.0);
+        obox('trim', w + 0.16, 0.16, 0.16, x, yy, z + d / 2 + 0.06, 0, 2.0);
+        obox('trim', 0.16, 0.16, d + 0.16, x - w / 2 - 0.06, yy, z, 0, 2.0);
+        obox('trim', 0.16, 0.16, d + 0.16, x + w / 2 + 0.06, yy, z, 0, 2.0);
+      }
+      const winH = Math.min(1.55, fh * 0.58), winW = 1.0;
+      const colsX = Math.max(2, Math.floor(w / 3.2)), colsZ = Math.max(2, Math.floor(d / 3.2));
+      for (let f = 0; f < floors; f++) {
+        const wy = f * fh + (fh - winH) * 0.55;
+        // 南/北立面
+        for (const side of [-1, 1]) {
+          for (let c = 0; c < colsX; c++) {
+            const wx = x - w / 2 + (c + 0.5) * (w / colsX);
+            if (OR() < broken) { // 封堵/弹孔残窗
+              if (OR() < 0.45) obox('dark', winW + 0.08, winH + 0.08, 0.06, wx, wy - 0.04, z + side * (d / 2 + 0.03), 0);
+              continue;
+            }
+            const r = OR(), mk = r < lit ? 'windowWarm' : (r < lit + 0.24 ? 'windowDim' : 'windowDark');
+            // 窗洞深色内衬 + 玻璃 + 上下窗楣
+            obox('dark', winW + 0.22, winH + 0.24, 0.055, wx, wy - 0.12, z + side * (d / 2 + 0.02), 0);
+            obox(mk, winW, winH, 0.045, wx, wy, z + side * (d / 2 + 0.055), 0);
+            obox('trim', winW + 0.36, 0.11, 0.16, wx, wy + winH + 0.03, z + side * (d / 2 + 0.07), 0, 2.0);
+            obox('trim', winW + 0.26, 0.07, 0.14, wx, wy - 0.09, z + side * (d / 2 + 0.06), 0, 2.0);
+            if (OR() < 0.22 && f > 0) obox('metalDark', winW * 0.9, 0.42, 0.30, wx, wy - 0.48, z + side * (d / 2 + 0.17), 0);
+          }
+        }
+        // 东/西立面
+        for (const side of [-1, 1]) {
+          for (let c = 0; c < colsZ; c++) {
+            const wz = z - d / 2 + (c + 0.5) * (d / colsZ);
+            if (OR() < broken) continue;
+            const r = OR(), mk = r < lit * 0.7 ? 'windowWarm' : (r < lit * 0.7 + 0.20 ? 'windowDim' : 'windowDark');
+            obox('dark', 0.055, winH + 0.22, winW + 0.2, x + side * (w / 2 + 0.02), wy - 0.11, wz, 0);
+            obox(mk, 0.045, winH, winW, x + side * (w / 2 + 0.055), wy, wz, 0);
+            obox('trim', 0.15, 0.10, winW + 0.32, x + side * (w / 2 + 0.07), wy + winH + 0.03, wz, 0, 2.0);
+          }
+        }
+      }
+      // 雨水落水管
+      for (const sx of [-1, 1]) ocyl('metalDark', 0.07, 0.07, h * 0.96, x + sx * (w / 2 + 0.12), 0.25, z + d / 2 + 0.12, 6);
+      // 屋顶设施：水箱、空调、烟囱、天线
+      if (opt.roof !== false) {
+        const nAc = 2 + ((OR() * 3) | 0);
+        for (let i = 0; i < nAc; i++) {
+          const ax = x + orr(-w * 0.32, w * 0.32), az = z + orr(-d * 0.28, d * 0.28);
+          obox('metalDark', 1.5, 0.95, 1.15, ax, h + 0.2, az);
+          obox('dark', 0.95, 0.08, 0.95, ax, h + 1.15, az);
+          ocyl('dark', 0.36, 0.36, 0.08, ax, h + 1.23, az, 10);
+        }
+        if (opt.tank !== false) {
+          const tx = x + orr(-w * 0.22, w * 0.22), tz = z + orr(-d * 0.18, d * 0.18);
+          for (const [lx, lz] of [[-0.75, -0.75], [0.75, -0.75], [-0.75, 0.75], [0.75, 0.75]]) obox('metalDark', 0.11, 1.35, 0.11, tx + lx, h + 0.2, tz + lz);
+          ocyl('wood', 1.15, 1.15, 2.1, tx, h + 1.55, tz, 12);
+          ocyl('metalDark', 1.23, 1.23, 0.10, tx, h + 2.25, tz, 12); ocyl('metalDark', 1.23, 1.23, 0.10, tx, h + 2.95, tz, 12);
+          const cone = new THREE.ConeGeometry(1.28, 0.65, 12); cone.translate(tx, h + 3.98, tz); ob('corrugated', cone);
+        }
+        if (opt.chimney) {
+          const cx = x + orr(-w * 0.25, w * 0.25), cz = z + orr(-d * 0.2, d * 0.2), chh = opt.chimney;
+          ocyl('brick', 0.62, 0.82, chh, cx, h, cz, 10); ocyl('trimDark', 0.72, 0.72, 0.35, cx, h + chh, cz, 10);
+          obox('trimDark', 1.8, 0.3, 1.8, cx, h, cz);
+        }
+        if (opt.antenna !== false) {
+          const ax = x + orr(-w * 0.3, w * 0.3), az = z + orr(-d * 0.25, d * 0.25), ah = orr(4.5, 8.5);
+          ocyl('metalDark', 0.045, 0.095, ah, ax, h + 0.25, az, 6);
+          obox('metalDark', 1.15, 0.045, 0.045, ax, h + 0.25 + ah * 0.74, az, OR() * 3);
+          obox('metalDark', 0.045, 0.045, 1.15, ax, h + 0.25 + ah * 0.88, az, OR() * 3);
+          obox('lampRed', 0.12, 0.12, 0.12, ax, h + 0.32 + ah, az);
+        }
+      }
+    }
+
+    // ---------------- 1) 近圈外围建筑与街道 ----------------
+    // 南侧外圈（玩家身后）：延续老城街区与汽修/仓储区，近墙外再加一排连贯建筑和电线杆/路灯
+    const southRow = [
+      ['white', -87, 123, 26, 18, 11.5, 4, { chimney: 4.2 }], ['brick', -57, 128, 24, 20, 14.5, 5, {}],
+      ['cream', -26, 126, 26, 18, 10.2, 3, { tank: true }], ['concrete', 4, 130, 24, 18, 9.6, 3, { chimney: 6.5, tank: false }],
+      ['corrugated', 33, 129, 28, 22, 8.2, 1, { tank: false, antenna: false, roof: true }], ['brick', 66, 127, 26, 20, 15.5, 5, { chimney: 3.8 }],
+      ['plasterbrick', 96, 125, 24, 22, 11.8, 4, {}],
+    ];
+    for (const [mat, x, z, w, d, h, f, o] of southRow) outerBlock(mat, x, z, w, d, h, f, { lit: 0.12, broken: 0.2, ...o });
+    oplane('asphalt', 230, 9.5, 0, 0.012, 113.5, 4.5); // 外侧环路
+    for (let x = -104; x <= 104; x += 17) { // 路灯
+      ocyl('metalDark', 0.075, 0.105, 7.2, x, 0.03, 116.7, 8);
+      obox('metalDark', 1.4, 0.09, 0.09, x + (x % 2 ? 0.65 : -0.65), 7.15, 116.7);
+      obox('emissive', 0.48, 0.13, 0.24, x + (x % 2 ? 1.2 : -1.2), 7.02, 116.7);
+    }
+    // 北侧外港：海关仓库 + 堆场 + 大型岸桥 + 码头岸线，中央留出通往巨构的海上轴线
+    outerBlock('corrugated', -84, -135, 36, 26, 10.5, 1, { roof: true, tank: false, lit: 0.06, broken: 0.12 });
+    outerBlock('brick', -108, -158, 26, 22, 16, 5, { lit: 0.14, chimney: 5 });
+    outerBlock('corrugated', 82, -138, 34, 26, 11.0, 1, { roof: true, tank: false, lit: 0.08, broken: 0.12 });
+    outerBlock('concrete', 111, -164, 22, 24, 18, 6, { lit: 0.16 });
+    oplane('concfloor', 236, 54, 0, 0.006, -145, 5);
+    // 港口堆场集装箱（堆 2~3 层，带真实波纹板材质与色号）
+    const cpal = ['cgreen', 'cred', 'cblue', 'cochre', 'cgrey'];
+    for (const [cx, cz, stack] of [[-46, -128, 2], [-34, -132, 3], [-22, -127, 2], [22, -129, 2], [34, -133, 3], [47, -128, 2], [58, -131, 2], [-52, -148, 2], [48, -149, 3]]) {
+      for (let s = 0; s < stack; s++) obox(cpal[(OR() * cpal.length) | 0], 6.1, 2.6, 2.45, cx, 0.03 + s * 2.61, cz, orr(-0.03, 0.03), 2.2);
+    }
+    // 近景岸桥（真实桁架/拉杆/机房/吊具，远景与近景双尺度）
+    function outerCrane(cx, cz, h, ry = 0) {
+      const cs = Math.cos(ry), sn = Math.sin(ry), bx = (lx, lz) => [cx + lx * cs + lz * sn, cz - lx * sn + lz * cs];
+      // 四条支腿 + 横梁
+      for (const [lx, lz] of [[-5.5, -4.5], [5.5, -4.5], [-5.5, 4.5], [5.5, 4.5]]) { const [px, pz] = bx(lx, lz); ocyl('metalGal', 0.42, 0.52, h * 0.62, px, 0, pz, 8); }
+      for (const yy of [h * 0.24, h * 0.50]) {
+        for (const lz of [-4.5, 4.5]) { const [px, pz] = bx(0, lz); obox('metalGal', 12.2, 0.34, 0.34, px, yy, pz, ry); }
+        for (const lx of [-5.5, 5.5]) { const [px, pz] = bx(lx, 0); obox('metalGal', 0.34, 0.34, 10.2, px, yy, pz, ry); }
+      }
+      // 水面以上门架 + 吊臂（前伸 38m）
+      const [gx, gz] = bx(0, 0);
+      obox('metalGal', 11.5, 1.3, 10.2, gx, h * 0.60, gz, ry);
+      // 斜向桁架臂：拆成 7 段细杆，形成真实三角桁架轮廓
+      const armLen = 40, armRise = h * 0.32;
+      for (let s = 0; s < 8; s++) {
+        const t0 = s / 8, t1 = (s + 1) / 8;
+        const lz0 = -4 + t0 * armLen, lz1 = -4 + t1 * armLen;
+        const y0 = h * 0.66 + t0 * armRise, y1 = h * 0.66 + t1 * armRise;
+        for (const lx of [-2.2, 2.2]) {
+          const [ax, az] = bx(lx, (lz0 + lz1) / 2);
+          const seg = new THREE.BoxGeometry(0.34, 0.34, Math.hypot(lz1 - lz0, y1 - y0));
+          seg.rotateX(-Math.atan2(y1 - y0, lz1 - lz0)); seg.rotateY(ry); seg.translate(ax, (y0 + y1) / 2, az); ob('metalGal', seg);
+        }
+        // 上弦与腹杆
+        const [ux, uz] = bx(0, (lz0 + lz1) / 2);
+        const top = new THREE.BoxGeometry(0.28, 0.28, Math.hypot(lz1 - lz0, y1 - y0));
+        top.rotateX(-Math.atan2(y1 - y0, lz1 - lz0)); top.rotateY(ry); top.translate(ux, (y0 + y1) / 2 + 1.6 + t0 * 1.6, uz); ob('metalGal', top);
+        if (s % 2 === 0) { const [dx, dz] = bx(0, lz0); obox('metalGal', 0.16, 2.1, 0.16, dx, y0, dz, ry); }
+      }
+      // 斜拉钢索
+      const [tx, tz] = bx(0, -4); obox('metalDark', 0.28, 0.28, 26, tx - 0, h * 0.64, tz, ry);
+      // 吊具与集装箱
+      const [hx, hz] = bx(0, 27);
+      for (const lx of [-1.5, 1.5]) ocyl('metalDark', 0.035, 0.035, h * 0.76, hx + lx * cs, 0.02, hz - lx * sn, 5);
+      obox('metalDark', 3.0, 0.55, 6.3, hx, h * 0.60, hz, ry);
+      obox('cochre', 6.1, 2.6, 2.45, hx, h * 0.60 - 2.55, hz, ry + Math.PI / 2, 2.2);
+      // 机房与航空障碍灯
+      const [mx, mz] = bx(0, 0); obox('corrugated', 7.5, 3.4, 6.5, mx, h * 0.65 + 1.8, mz, ry);
+      obox('metalDark', 3.2, 1.8, 2.8, mx + 3.2, h * 0.65 + 2.0, mz, ry);
+      obox('lampRed', 0.38, 0.38, 0.38, tx, h * 0.64 + 26.2, tz);
+      obox('lampRed', 0.34, 0.34, 0.34, hx, h * 0.66 + armRise, hz);
+      ocyl('metalDark', 0.12, 0.18, 9, tx, h * 0.64 + 26, tz, 6);
+    }
+    outerCrane(-18, -166, 42, 0.05);
+    outerCrane(30, -170, 46, -0.04);
+    outerCrane(-122, -140, 36, Math.PI * 0.52);
+    // 防波堤 / 岸墙（外侧近景，和界内断墙之间形成层次）
+    for (let z = -125; z <= 125; z += 16) { if (Math.abs(z) < 22) continue; obox('concrete', 0.9, 4.2, 10.5, 166, -1.4, z, 0, 3.2); obox('trim', 1.3, 0.45, 10.8, 166, 2.8, z, 0, 2.4); }
+    // 东侧外港：堆场、仓库、输电塔与灯塔
+    outerBlock('corrugated', 139, -68, 24, 36, 9.2, 1, { tank: false, roof: true, lit: 0.05, broken: 0.15 });
+    outerBlock('brick', 139, -22, 20, 26, 15.5, 5, { lit: 0.12, chimney: 4 });
+    outerBlock('cream', 139, 26, 22, 28, 12.5, 4, { lit: 0.12 });
+    outerBlock('concrete', 138, 78, 24, 30, 16.5, 5, { lit: 0.10, chimney: 6 });
+    oplane('concfloor', 42, 220, 132, 0.008, 0, 5);
+    for (const [cx, cz, st] of [[117, -88, 3], [124, -84, 2], [117, 50, 2], [124, 55, 3], [117, 102, 2], [124, 106, 2], [117, 118, 3]]) {
+      for (let s = 0; s < st; s++) obox(cpal[(OR() * cpal.length) | 0], 6.1, 2.6, 2.45, cx, 0.03 + s * 2.61, cz, orr(-0.04, 0.04), 2.2);
+    }
+    // 灯塔：圆柱塔身 + 灯室 + 红色航标灯
+    for (let i = 0; i < 8; i++) ocyl(i % 2 ? 'cred' : 'white', 2.0 - i * 0.11, 2.15 - i * 0.11, 4.0, 157, i * 4.0, -118, 16);
+    ocyl('metalDark', 2.0, 2.0, 0.35, 157, 32.1, -118, 16);
+    ocyl('glass', 1.55, 1.55, 3.0, 157, 32.45, -118, 16);
+    const lh = new THREE.ConeGeometry(1.95, 2.0, 16); lh.translate(157, 36.45, -118); ob('corrugated', lh);
+    ocyl('lampRed', 0.28, 0.28, 0.45, 157, 37.9, -118, 8);
+    // 西侧外圈：工厂、仓库、烟囱、水塔与破损高架引桥
+    outerBlock('brick', -137, -82, 26, 30, 14, 4, { lit: 0.10, chimney: 13, tank: false });
+    outerBlock('corrugated', -142, -40, 28, 36, 10.5, 1, { tank: false, roof: true, lit: 0.06 });
+    outerBlock('concrete', -137, 4, 24, 30, 17.5, 5, { lit: 0.12 });
+    outerBlock('cream', -140, 48, 24, 28, 12.8, 4, { lit: 0.12 });
+    outerBlock('white', -136, 92, 22, 26, 13.5, 4, { lit: 0.10, chimney: 5 });
+    oplane('concfloor', 44, 240, -134, 0.008, 0, 5);
+    // 工业烟囱（高 44m，红白警示环）
+    for (let i = 0; i < 9; i++) ocyl(i === 7 || i === 8 ? 'cred' : 'brick', 1.35 - i * 0.105, 1.52 - i * 0.105, 4.9, -157, i * 4.9, -112, 12);
+    ocyl('trimDark', 1.5, 1.5, 0.45, -157, 44.1, -112, 12);
+    ocyl('lampRed', 0.22, 0.22, 0.35, -157, 44.6, -112, 8);
+    // 水塔（钢结构）
+    for (const [lx, lz] of [[-2.2, -2.2], [2.2, -2.2], [-2.2, 2.2], [2.2, 2.2]]) ocyl('metalDark', 0.18, 0.24, 18, -158 + lx, 0, 30 + lz, 8);
+    for (const yy of [5, 11, 16.5]) { obox('metalDark', 5.0, 0.14, 0.14, -158, yy, 30 - 2.2); obox('metalDark', 5.0, 0.14, 0.14, -158, yy, 30 + 2.2); obox('metalDark', 0.14, 0.14, 5.0, -158 - 2.2, yy, 30); obox('metalDark', 0.14, 0.14, 5.0, -158 + 2.2, yy, 30); }
+    ocyl('rust', 3.6, 3.6, 4.6, -158, 18.0, 30, 16); ocyl('corrugated', 0.15, 3.8, 1.8, -158, 22.6, 30, 16); ocyl('rust', 3.7, 3.7, 0.18, -158, 20.8, 30, 16);
+    // 破损高架引桥：从西门天桥方向延伸出去，柱 + 箱梁 + 断口
+    for (let z = -58; z <= 64; z += 18) { ocyl('concrete', 0.95, 1.15, 8.3, -137, 0.02, z, 8); obox('concrete', 4.8, 0.75, 1.7, -137, 7.4, z); }
+    for (let z = -54; z <= 54; z += 12) { obox('concrete', 8.8, 0.85, 11.7, -137, 8.25, z + 3, 0, 3); obox('trimDark', 0.35, 1.05, 11.7, -141.3, 9.1, z + 3, 0, 2); obox('trimDark', 0.35, 1.05, 11.7, -132.7, 9.1, z + 3, 0, 2); }
+    for (const z of [-54, -18, 18, 54]) { ocyl('metalDark', 0.08, 0.11, 8.5, -139.5, 9.6, z, 7); obox('metalDark', 0.1, 0.1, 3.2, -139.5, 18.0, z + 1.5); obox('emissive', 0.28, 0.12, 0.52, -139.5, 17.88, z + 3.1); }
+    // 外侧电线杆/高压电塔剪影
+    for (let z = -112; z <= 112; z += 28) { ocyl('metalDark', 0.24, 0.38, 18, 111, 0, z, 6); obox('metalDark', 9, 0.3, 0.3, 111, 14.6, z); obox('metalDark', 6, 0.25, 0.25, 111, 16.4, z); obox('metalDark', 0.25, 4.2, 0.25, 111, 11.8, z); }
+
+    // 合并近圈外围网格（按材质一次绘制，不参与阴影通道）
+    for (const [key, geos] of outerBuckets) {
+      if (!geos.length || !M[key]) continue;
+      const merged = BGU.mergeGeometries(geos, false); if (!merged) continue;
+      merged.computeBoundingSphere();
+      const mesh = new THREE.Mesh(merged, M[key]); mesh.castShadow = false; mesh.receiveShadow = true; mesh.frustumCulled = false; mesh.matrixAutoUpdate = false;
+      mesh.name = 'outerNear_' + key; scene.add(mesh);
+    }
+
+    // ---------------- 2) 水域（外围港口海面，允许合理镜面反射） ----------------
+    {
+      const seaTex = rippleTex.clone(); seaTex.wrapS = seaTex.wrapT = THREE.RepeatWrapping; seaTex.repeat.set(26, 20); seaTex.needsUpdate = true;
+      const seaMat = new THREE.MeshPhysicalMaterial({
+        color: 0x172c33, roughness: 0.16, metalness: 0.36, clearcoat: 0.9, clearcoatRoughness: 0.11,
+        envMapIntensity: 0.95, normalMap: seaTex, normalScale: new THREE.Vector2(0.65, 0.65),
+      });
+      const mkSea = (w, d, x, z) => {
+        const g = new THREE.PlaneGeometry(w, d); g.rotateX(-Math.PI / 2); g.translate(x, 0.028, z);
+        const m = new THREE.Mesh(g, seaMat); m.receiveShadow = false; m.frustumCulled = false; m.name = 'outerSea'; scene.add(m); return m;
+      };
+      mkSea(560, 760, 400, -160); // 东侧海面
+      mkSea(260, 200, 0, -236);   // 北侧港池（中央留出海面视线）
+      mkSea(560, 260, 0, -476);    // 远海
+      seaMat.userData.seaTex = seaTex;
+      outerSeaMat = seaMat;
+    }
+
+    // ---------------- 3) 远景巨构天际线 ----------------
+    const farMega = new THREE.Group(); farMega.name = 'farMegastructures';
+    const megaConcrete = [], megaSteel = [], megaDark = [], megaLights = [];
+    const mbox = (arr, w, h, d, x, y, z, ry = 0) => { const g = new THREE.BoxGeometry(w, h, d); if (ry) g.rotateY(ry); g.translate(x, y + h / 2, z); arr.push(g.toNonIndexed()); };
+    const mcyl = (arr, rt, rb, h, x, y, z, seg = 12, ry = 0) => { const g = new THREE.CylinderGeometry(rt, rb, h, seg); if (ry) g.rotateY(ry); g.translate(x, y + h / 2, z); arr.push(g.toNonIndexed()); };
+    const mcone = (arr, r, h, x, y, z, seg = 12) => { const g = new THREE.ConeGeometry(r, h, seg); g.translate(x, y + h / 2, z); arr.push(g.toNonIndexed()); };
+    const msphere = (arr, r, x, y, z, sy = 1) => { const g = new THREE.SphereGeometry(r, 14, 10); g.scale(1, sy, 1); g.translate(x, y, z); arr.push(g.toNonIndexed()); };
+    const mbeam = (arr, a, b, th) => { // 任意两点间方梁
+      const dir = new THREE.Vector3(b[0] - a[0], b[1] - a[1], b[2] - a[2]); const len = dir.length();
+      const g = new THREE.BoxGeometry(th, th, len); g.lookAt(dir); g.translate((a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2); arr.push(g.toNonIndexed());
+    };
+
+    // 3.1 北面地平线：海啸风暴屏障（巨闸门）+ 中央超高层残塔
+    const bz = -430;
+    mbox(megaConcrete, 520, 22, 22, 0, 0, bz); // 主坝体
+    for (let i = 0; i < 9; i++) {
+      const x = -240 + i * 60;
+      mbox(megaConcrete, 17, 50, 26, x, 0, bz - 2);
+      mbox(megaSteel, 10, 34, 5, x, 14, bz + 14);
+      mbox(megaDark, 7.5, 24, 2, x, 18, bz + 17); // 闸口凹槽
+      mbox(megaConcrete, 24, 5, 28, x, 50, bz - 2);
+      for (let k = 0; k < 4; k++) mbox(megaLights, 0.8, 1.1, 0.6, x - 7 + k * 4.6, 21, bz + 18.3);
+      mbox(megaLights, 1.2, 1.2, 1.2, x - 8, 56, bz - 2); mbox(megaLights, 1.2, 1.2, 1.2, x + 8, 56, bz - 2);
+      mbeam(megaSteel, [x, 54, bz], [x + 55, 54, bz], 1.0);
+    }
+    mbox(megaConcrete, 524, 4, 24, 0, 55, bz);
+    // 闸门顶部检修塔吊与巨型标识牌
+    for (const x of [-120, 120]) {
+      mbox(megaSteel, 4, 30, 4, x, 59, bz);
+      mbox(megaSteel, 46, 3, 3, x + 16, 86, bz);
+      mbeam(megaSteel, [x, 89, bz], [x + 36, 86, bz], 1.0);
+      mbox(megaSteel, 2, 12, 2, x + 36, 76, bz);
+      mbox(megaLights, 1.6, 1.6, 1.6, x, 90, bz);
+    }
+    mbox(megaSteel, 150, 14, 2.0, 0, 38, bz + 13.2);
+    mbox(megaLights, 120, 2.2, 2.4, 0, 45, bz + 13.8);
+    // 巨构背后更远的超级残塔（北偏东）
+    const stx = 28, stz = -540;
+    mbox(megaConcrete, 54, 92, 54, stx, 0, stz); mbox(megaDark, 44, 5, 44, stx, 92, stz);
+    mbox(megaConcrete, 40, 58, 40, stx, 97, stz); mbox(megaSteel, 46, 4, 46, stx, 155, stz);
+    mbox(megaConcrete, 27, 48, 27, stx + 2, 159, stz); mbox(megaSteel, 14, 30, 14, stx + 2, 207, stz, 0.2);
+    mcyl(megaSteel, 1.5, 2.5, 44, stx + 2, 237, stz, 8);
+    for (let i = 0; i < 8; i++) mbox(megaLights, 2.2, 0.8, 0.6, stx - 14 + i * 4, 102 + (i % 2) * 18, stz + 20.6);
+    mbox(megaLights, 2.4, 2.4, 2.4, stx + 2, 282, stz);
+    // 巨塔悬挑平台 / 破损断角
+    mbox(megaSteel, 64, 3, 20, stx - 28, 134, stz + 10); mbox(megaDark, 18, 28, 14, stx - 55, 136, stz + 10);
+    // 3.2 北偏东：搁浅的 SUPER CARGO 巨轮
+    {
+      const sx = 112, sz = -286, ry = -0.22, cs = Math.cos(ry), sn = Math.sin(ry);
+      const shipBox = (arr, w, h, d, lx, y, lz) => mbox(arr, w, h, d, sx + lx * cs + lz * sn, y, sz - lx * sn + lz * cs, ry);
+      shipBox(megaSteel, 34, 15, 150, 0, -3, 0);
+      shipBox(megaDark, 33, 7, 118, 0, 12, -10);
+      mcone(megaSteel, 17, 45, sx + 0 * cs + 98 * sn, 10, sz - 0 * sn + 98 * cs, 4); // 船艏简化（偏东）
+      // 上层建筑（船艉）
+      shipBox(megaConcrete, 26, 24, 26, 0, 19, -52); shipBox(megaConcrete, 20, 16, 20, 0, 43, -52);
+      shipBox(megaSteel, 22, 3, 22, 0, 59, -52);
+      mcyl(megaSteel, 1.2, 1.6, 22, sx + 0 * cs + (-52) * sn, 62, sz - 0 * sn + (-52) * cs, 8);
+      shipBox(megaDark, 13, 10, 9, -5, 62, -38);
+      // 甲板集装箱排（用巨构深色/钢色/亮色点缀）
+      for (let r = 0; r < 4; r++) for (let c = 0; c < 8; c++) for (let s = 0; s < (r < 2 ? 3 : 2); s++) {
+        const arr = (r + c) % 5 === 0 ? megaConcrete : ((r + c) % 3 === 0 ? megaDark : megaSteel);
+        shipBox(arr, 5.8, 2.5, 11.8, -10 + r * 6.6, 18.5 + s * 2.6, -4 + c * 12.6);
+      }
+      shipBox(megaLights, 2.0, 2.0, 2.0, sx + 0 * cs + (-52) * sn, 85, sz - 0 * sn + (-52) * cs);
+    }
+    // 3.3 西偏北：巨构能源城（双曲线冷却塔 ×2 + 反应堆穹顶 + 高塔）
+    {
+      const cx = -305, cz = -235;
+      for (const ox of [-46, 18]) {
+        mcyl(megaConcrete, 31, 38, 18, cx + ox, 0, cz, 16);
+        mcyl(megaConcrete, 25, 31, 34, cx + ox, 18, cz, 16);
+        mcyl(megaConcrete, 22, 25, 30, cx + ox, 52, cz, 16);
+        mcyl(megaDark, 23, 21, 3, cx + ox, 82, cz, 16);
+      }
+      msphere(megaConcrete, 40, cx + 76, 24, cz + 22, 0.62);
+      mcyl(megaSteel, 36, 42, 18, cx + 76, 0, cz + 22, 16);
+      mbox(megaConcrete, 70, 30, 42, cx + 28, 0, cz + 56);
+      for (let i = 0; i < 7; i++) mbox(megaLights, 2.0, 1.2, 0.5, cx + 0 + i * 8, 18, cz + 77.4);
+      mbox(megaSteel, 14, 5, 14, cx - 8, 30, cz + 58); mcyl(megaSteel, 2, 3, 70, cx - 8, 35, cz + 58, 10);
+      mbox(megaLights, 2.0, 2.0, 2.0, cx - 8, 105, cz + 58);
+      // 支撑巨构的连接管廊 / 栈桥
+      mbox(megaSteel, 120, 4, 5, cx + 70, 24, cz - 14); mbox(megaSteel, 4, 20, 4, cx + 130, 4, cz - 14); mbox(megaSteel, 4, 20, 4, cx + 30, 4, cz - 14);
+    }
+    // 3.4 东偏北：巨型海堤 + 三塔石化/潮汐电站
+    {
+      const ex = 320, ez = -150;
+      mbox(megaConcrete, 28, 64, 280, ex, 0, ez);
+      for (let i = -5; i <= 5; i++) { mbox(megaConcrete, 38, 74, 16, ex - 6, 0, ez + i * 26); mbox(megaDark, 10, 48, 11, ex - 23, 14, ez + i * 26); }
+      mbox(megaSteel, 35, 6, 285, ex - 6, 74, ez);
+      for (const oz of [-80, 0, 80]) {
+        mcyl(megaConcrete, 12, 17, 92, ex - 14, 0, ez + oz, 14);
+        mcyl(megaConcrete, 8, 12, 22, ex - 14, 92, ez + oz, 14);
+        mbox(megaLights, 2.2, 2.2, 2.2, ex - 14, 116, ez + oz);
+        mbeam(megaSteel, [ex - 30, 84, ez + oz], [ex - 1, 84, ez + oz], 1.6);
+      }
+      // 海堤排水分流渠（阶梯）
+      for (let s = 0; s < 5; s++) mbox(megaConcrete, 10, 3, 260, ex + 20 + s * 6, 44 - s * 8, ez);
+    }
+    // 3.5 西侧地平线：跨海悬索桥 + 废墟巨厦
+    {
+      // 悬索桥沿 z 方向延伸，横跨西侧海湾
+      const bx = -395;
+      for (const zt of [-150, 40, 230]) {
+        mbox(megaSteel, 12, 138, 12, bx, 0, zt); mbox(megaSteel, 18, 5, 12, bx, 102, zt); mbox(megaSteel, 18, 5, 12, bx, 136, zt);
+        mbox(megaLights, 2.2, 2.2, 2.2, bx, 142, zt); mbox(megaLights, 2.2, 2.2, 2.2, bx, 108, zt);
+      }
+      // 桥面（略高于海面）+ 桥墩
+      mbox(megaConcrete, 16, 4, 470, bx, 86, 40);
+      for (let z = -190; z <= 270; z += 38) mbox(megaConcrete, 9, 86, 10, bx, 0, z);
+      // 主缆（分段直线近似悬链）
+      function cableBetweenZ(z0, z1, x, yTop, yMid) {
+        const n = 10, pts = [];
+        for (let i = 0; i <= n; i++) { const t = i / n; const y = yTop - (yTop - yMid) * (0.5 - 0.5 * Math.cos(t * Math.PI * 2)) * 0.5 - (yTop - yMid) * 0.25 * Math.sin(t * Math.PI); pts.push([x, Math.min(yTop, yMid + (yTop - yMid) * Math.pow(Math.abs(t * 2 - 1), 1.5) * 0 + (yTop - yMid) * (1 - 4 * t * (1 - t)) * 0.42 + (yTop - yMid) * 0.12), z0 + (z1 - z0) * t]); }
+        for (let i = 0; i < n; i++) mbeam(megaSteel, pts[i], pts[i + 1], 1.4);
+        for (let i = 1; i < n - 1; i += 1) mbeam(megaSteel, pts[i], [bx, 90, pts[i][2]], 0.45);
+      }
+      cableBetweenZ(-150, 40, bx - 7, 130, 96); cableBetweenZ(40, 230, bx - 7, 130, 96);
+      cableBetweenZ(-150, 40, bx + 7, 130, 96); cableBetweenZ(40, 230, bx + 7, 130, 96);
+      // 桥头巨厦（西偏南/西北）
+      for (const [tx, tz, tw, th, td] of [[-285, 180, 46, 108, 46], [-312, 128, 34, 152, 34], [-260, 238, 32, 86, 38]]) {
+        mbox(megaConcrete, tw, th * 0.62, td, tx, 0, tz); mbox(megaSteel, tw + 2, 4, td + 2, tx, th * 0.62, tz);
+        mbox(megaConcrete, tw * 0.72, th * 0.32, td * 0.72, tx + 2, th * 0.62 + 4, tz); mbox(megaSteel, tw * 0.8, 3, td * 0.8, tx + 2, th * 0.94 + 4, tz);
+        mbox(megaDark, tw * 0.26, th * 0.12, td * 0.26, tx + 4, th * 0.94 + 7, tz);
+        for (let i = 0; i < 5; i++) mbox(megaLights, 1.8, 1.0, 0.5, tx - tw * 0.28 + i * tw * 0.14, th * 0.64 + 4, tz + td * 0.5 + 1.4);
+      }
+    }
+    // 3.6 东南远景：巨型潮汐涡轮阵列 / 龙门巨构 + 离岸数据中心塔
+    {
+      const dx = 245, dz = 300;
+      mbox(megaConcrete, 88, 26, 88, dx, 0, dz);
+      for (const [ox, oz] of [[-34, -34], [34, -34], [-34, 34], [34, 34]]) { mcyl(megaConcrete, 8, 11, 78, dx + ox, 26, dz + oz, 12); mbox(megaLights, 1.8, 1.8, 1.8, dx + ox, 105, dz + oz); }
+      mbox(megaSteel, 76, 7, 76, dx, 104, dz); mbox(megaDark, 44, 16, 44, dx, 111, dz);
+      mbox(megaConcrete, 10, 60, 10, dx, 127, dz); mcyl(megaSteel, 1.2, 1.8, 28, dx, 187, dz, 8); mbox(megaLights, 2.2, 2.2, 2.2, dx, 217, dz);
+      for (let i = 0; i < 3; i++) { const a = i * 2.1; mbox(megaConcrete, 56, 24, 22, dx + Math.cos(a) * 62, 0, dz + Math.sin(a) * 62, a); }
+    }
+
+    const addMega = (geos, mat, name) => {
+      if (!geos.length) return;
+      const mg = BGU.mergeGeometries(geos, false); if (!mg) return;
+      mg.computeBoundingSphere();
+      const mesh = new THREE.Mesh(mg, mat); mesh.name = name; mesh.castShadow = false; mesh.receiveShadow = false; mesh.frustumCulled = false; mesh.matrixAutoUpdate = false;
+      farMega.add(mesh);
+    };
+    // 远景巨构受大气透视主导：用不受直射光漂白的基础材质做深蓝灰剪影，雾负责把它融进天际线
+    // 远景巨构：不用雾（否则 430m 外会被雾色完全吞成米色剪影），改用受光暗蓝灰材质保留体块明暗与细节
+    addMega(megaConcrete, new THREE.MeshLambertMaterial({ color: 0x3d4c57, fog: false }), 'megaConcrete');
+    addMega(megaSteel, new THREE.MeshLambertMaterial({ color: 0x2b3944, fog: false }), 'megaSteel');
+    addMega(megaDark, new THREE.MeshLambertMaterial({ color: 0x1b2730, fog: false }), 'megaDark');
+    addMega(megaLights, new THREE.MeshBasicMaterial({ color: 0xff7a3a, toneMapped: false, fog: false }), 'megaLights');
+    scene.add(farMega);
+  }
+
   // 电线几何体
   if (wireGeos.length) {
     const wg = [];
@@ -2478,9 +2915,9 @@ export async function buildWorld(renderer, scene, opts = {}) {
   }
 
   // ---- 光照 ----
-  const hemi = new THREE.HemisphereLight(0xe8d1ad, 0x4d4339, 1.10);
+  const hemi = new THREE.HemisphereLight(0xe4d3b8, 0x4b433a, 1.32);
   scene.add(hemi);
-  const sun = new THREE.DirectionalLight(0xffb26a, 2.35);
+  const sun = new THREE.DirectionalLight(0xffc08a, 2.15);
   const SUN_DIR = new THREE.Vector3(0.60, 0.20, 0.38).normalize();
   sun.castShadow = true;
   // BUILD 47：阴影相机改为随玩家移动的高精度近景级联区间（±56m），把 4K 阴影贴图的有效精度提升 2.4 倍
@@ -2493,12 +2930,12 @@ export async function buildWorld(renderer, scene, opts = {}) {
   sun.shadow.bias = -0.00028; sun.shadow.normalBias = 0.045; sun.shadow.radius = 4;
   scene.add(sun); scene.add(sun.target);
   // 冷色天光补光（背光面偏蓝灰，拉出末日冷暖对比）
-  const fill = new THREE.DirectionalLight(0x8caacc, 0.96); fill.position.set(-0.55, 0.42, -0.72); scene.add(fill);
+  const fill = new THREE.DirectionalLight(0x8caacc, 0.92); fill.position.set(-0.55, 0.42, -0.72); scene.add(fill);
   // 反向暖橙轮廓补光（太阳低角度反打，让建筑边缘和敌人轮廓从雾里分离）
-  const rim = new THREE.DirectionalLight(0xffa150, 0.94); rim.position.set(-0.35, 0.25, 0.9); scene.add(rim);
+  const rim = new THREE.DirectionalLight(0xffa150, 0.84); rim.position.set(-0.35, 0.25, 0.9); scene.add(rim);
   // 体积光束 + 暖色点光源池：灯具不再只是“会发光的贴纸”，会在湿地面和墙面投下真实暖光
   const volConeMat = new THREE.ShaderMaterial({
-    uniforms: { uColor: { value: new THREE.Color(0xffc386) }, uOpacity: { value: 0.085 } },
+    uniforms: { uColor: { value: new THREE.Color(0xffc386) }, uOpacity: { value: 0.052 } },
     vertexShader: `varying vec2 vUv; varying vec3 vN; varying vec3 vW;
       void main(){ vUv = uv; vec4 wp = modelMatrix * vec4(position, 1.0); vW = wp.xyz; vN = normalize(mat3(modelMatrix) * normal); gl_Position = projectionMatrix * viewMatrix * wp; }`,
     fragmentShader: `uniform vec3 uColor; uniform float uOpacity; varying vec2 vUv; varying vec3 vN; varying vec3 vW;
@@ -2530,12 +2967,12 @@ export async function buildWorld(renderer, scene, opts = {}) {
   }
   // 暖色灯位：主路两侧、广场、港区（桌面 7 个候选灯位共享 4 个动态光源槽）
   if (!isMobile) {
-    addLampGlow(-8.4, 7.6, 78.0, 52, 24); addLampGlow(8.5, 7.6, 82.0, 46, 22);
-    addLampGlow(8.5, 7.6, 16.0, 46, 22); addLampGlow(-8.5, 7.6, 26.0, 38, 20);
-    addLampGlow(-8.5, 7.6, 53.0, 36, 20); addLampGlow(60.0, 9.6, -44.0, 48, 26, 0xffc07a);
-    addLampGlow(-52.0, 5.0, 54.0, 30, 19, 0xffa85c);
+    addLampGlow(-8.4, 7.6, 78.0, 27, 24); addLampGlow(8.5, 7.6, 82.0, 24, 22);
+    addLampGlow(8.5, 7.6, 16.0, 25, 22); addLampGlow(-8.5, 7.6, 26.0, 21, 20);
+    addLampGlow(-8.5, 7.6, 53.0, 20, 20); addLampGlow(60.0, 9.6, -44.0, 26, 26, 0xffc07a);
+    addLampGlow(-52.0, 5.0, 54.0, 18, 19, 0xffa85c);
   } else {
-    addLampGlow(-8.4, 7.6, 78.0, 42, 19); addLampGlow(60.0, 9.6, -44.0, 40, 20, 0xffc07a);
+    addLampGlow(-8.4, 7.6, 78.0, 24, 19); addLampGlow(60.0, 9.6, -44.0, 23, 20, 0xffc07a);
   }
   let lampPoolPX = Infinity, lampPoolPZ = Infinity;
   const lampPoolSlotDef = new Array(LAMP_LIGHT_SLOTS).fill(-1);
@@ -2601,7 +3038,7 @@ export async function buildWorld(renderer, scene, opts = {}) {
       const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.13, 8.2, 8), poleMat); pole.position.set(x, 4.1, z); pole.castShadow = true; scene.add(pole);
       const arm = new THREE.Mesh(new THREE.BoxGeometry(1.3, 0.12, 0.12), poleMat); arm.position.set(x - Math.sign(x) * 0.6, 8.1, z); scene.add(arm);
       const lamp = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.16, 0.34), lampMat); lamp.position.set(x - Math.sign(x) * 1.1, 8.0, z); scene.add(lamp);
-      const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color: 0xffcf9a, transparent: true, opacity: 0.42, blending: THREE.AdditiveBlending, depthWrite: false, fog: true, toneMapped: false })); sp.scale.setScalar(1.05); sp.position.set(x - Math.sign(x) * 1.1, 8.0, z); scene.add(sp);
+      const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color: 0xffcf9a, transparent: true, opacity: 0.16, blending: THREE.AdditiveBlending, depthWrite: false, fog: true, toneMapped: false })); sp.scale.setScalar(0.68); sp.position.set(x - Math.sign(x) * 1.1, 8.0, z); scene.add(sp);
     }
   }
 
@@ -2616,6 +3053,7 @@ export async function buildWorld(renderer, scene, opts = {}) {
   function update(dt, px, pz, time) {
     // BUILD 47：雨滴涟漪在水面法线上缓慢流动
     if (rippleTex) { rippleTex.offset.x = (time * 0.018) % 1; rippleTex.offset.y = (time * 0.011) % 1; }
+    if (outerSeaMat) { const st = outerSeaMat.userData.seaTex; if (st) { st.offset.x = (time * 0.006) % 1; st.offset.y = (time * 0.004) % 1; } }
     // 阴影相机跟随玩家（量化到 2m，减少阴影抖动）
     _sunT.set(Math.round(px * 2) / 2, 0, Math.round(pz * 2) / 2);
     sun.target.position.copy(_sunT);
@@ -2669,5 +3107,5 @@ export async function buildWorld(renderer, scene, opts = {}) {
   }
 
   onProgress({ stage: 'map', p: 0.9 });
-  return { colliders, mapRects, spawnPoints, districts: DISTRICTS, sun, hemi, fill, rim, dust, lampLights, lampDefs, update, setQuality, districtAt, sunDir: SUN_DIR, FOG_COLOR, triCount, staticChunkCount, instChunkCount, protoPrimCount, rawProtoPrimCount, mergedProtoCount, mats: M, puddleMat, rippleTex };
+  return { colliders, mapRects, spawnPoints, districts: DISTRICTS, sun, hemi, fill, rim, dust, lampLights, lampDefs, update, setQuality, districtAt, sunDir: SUN_DIR, FOG_COLOR, triCount, staticChunkCount, instChunkCount, protoPrimCount, rawProtoPrimCount, mergedProtoCount, mats: M, puddleMat, rippleTex, ssrMaskTex, outerSeaMat };
 }

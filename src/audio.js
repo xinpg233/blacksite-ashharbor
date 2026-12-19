@@ -1,0 +1,471 @@
+// ============================================================
+//  音频 v35：真实枪声采样 + 低频/Reverb 润色 + 1~5 连杀独立确认音
+//  · 枪声主体永远是原始采样；不再叠加合成噪声/瞬态/锯齿层（v34 声音变怪的原因已移除）
+//  · 低频：总线前 low-shelf + 同采样低通低频层 + 重武器专用下潜层（仍来自采样本身）/ 极短 sub
+//  · 空间：共享卷积 Reverb 发送（武器房间感/狙击长尾），干声比例保持为主
+//  · gunBus(sfx) → master(音量) → DynamicsCompressor → makeup → soft limiter → destination
+//  · killBus 独立输出，不经过枪声压缩器；敌人枪声支持 HRTF PannerNode
+// ============================================================
+export class GameAudio {
+  constructor() {
+    this.ctx = null; this.ready = false; this.buffers = {}; this.raw = null;
+    this.master = null; this.comp = null; this.makeup = null;
+    this.sfx = null; this.killBus = null; this.killOut = null; this.stepBus = null; this.ambBus = null;
+    this.verbIn = null; this.verbConv = null; this.verbOut = null;
+    this.volume = 0.8; this.killVol = 1.0; this.lastStep = 0; this.enemyShotTick = 0;
+    this.droneNodes = null; this.audioOff = {};
+    this.__sampleStats = { played: 0, fallback: 0, killed: 0, killFallback: 0, fallbackByKind: {} };
+    this.deaf = false;
+    // 采样映射：pistol_1/2、smg_1/2、shotgun_1/2、rifle_1/2、sniper_1/2、enemy_1/2
+    this.gunMap = {
+      k50: ['pistol_1', 'pistol_2'],
+      mp9: ['smg_1', 'smg_2'],
+      m890: ['shotgun_1'],
+      vx47: ['rifle_1', 'rifle_2'],
+      ax338: ['sniper_1', 'sniper_2'],
+      aa12: ['shotgun_2'],
+      enemy: ['enemy_1', 'enemy_2'],
+    };
+    this.gunKind = { k50: 'pistol', mp9: 'smg', m890: 'shotgun', vx47: 'rifle', ax338: 'sniper', aa12: 'shotgun', enemy: 'rifle' };
+    this.killTiers = ['kill_1', 'kill_2', 'kill_3', 'kill_4', 'kill_5'];
+    this.audioVer = '35';
+    this.samples = [
+      'pistol_1', 'pistol_2', 'smg_1', 'smg_2', 'rifle_1', 'rifle_2', 'shotgun_1', 'shotgun_2', 'sniper_1', 'sniper_2', 'enemy_1', 'enemy_2',
+      'step_1', 'step_2', 'step_3', 'step_4', 'step_5', 'step_6',
+      'kill_1', 'kill_2', 'kill_3', 'kill_4', 'kill_5', 'kill_cello',
+      'sfx_hit', 'sfx_head', 'sfx_pickup', 'sfx_level', 'sfx_unlock', 'sfx_ui', 'sfx_deny', 'sfx_equip', 'sfx_magout', 'sfx_magin', 'sfx_bolt', 'sfx_dry', 'sfx_reload', 'sfx_over', 'sfx_wave', 'sfx_pulse', 'sfx_dash', 'sfx_focus', 'sfx_hurt', 'sfx_death',
+    ];
+    // 外部 CC0 素材加工提示音（VSCO-2 CE 大提琴 / Kenney UI Audio），不再使用尖锐合成音
+    this.sfxMap = {
+      magOut: ['sfx_magout', 1.0], magIn: ['sfx_magin', 1.0], bolt: ['sfx_bolt', 1.0], equip: ['sfx_equip', 1.05],
+      dry: ['sfx_dry', 1.35], hit: ['sfx_hit', 1.15], head: ['sfx_head', 1.25], pickup: ['sfx_pickup', 1.05],
+      level: ['sfx_level', 1.25], unlock: ['sfx_unlock', 1.18], ui: ['sfx_ui', 1.45], deny: ['sfx_deny', 1.0],
+      reloadDone: ['sfx_reload', 1.12], hurt: ['sfx_hurt', 1.0], pulse: ['sfx_pulse', 1.0], dash: ['sfx_dash', 1.05],
+      focus: ['sfx_focus', 1.0], over: ['sfx_over', 1.1], overload: ['sfx_over', 1.1], wave: ['sfx_wave', 1.1], death: ['sfx_death', 1.05],
+    };
+  }
+  async load() {
+    const out = {};
+    await Promise.all(this.samples.map(async (n) => {
+      try {
+        const r = await fetch(`./assets/audio/${n}.mp3?v=${this.audioVer}`);
+        if (!r.ok) throw new Error('HTTP ' + r.status);
+        out[n] = await r.arrayBuffer();
+      } catch (e) { console.warn('audio fetch fail', n); }
+    }));
+    this.raw = out;
+  }
+  async unlock() {
+    if (this.ctx) { if (this.ctx.state === 'suspended') { try { await this.ctx.resume(); } catch (e) { } } return; }
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return;
+    const c = this.ctx = new AC();
+    // 击杀确认独立总线：只受主音量与击杀音量控制，不经过枪声压缩器
+    this.killOut = c.createGain(); this.killOut.gain.value = this.volume; this.killOut.connect(c.destination);
+    const killLim = c.createWaveShaper();
+    const kCurve = new Float32Array(4097);
+    for (let i = 0; i < kCurve.length; i++) { const x = (i / (kCurve.length - 1)) * 2 - 1, a = Math.abs(x); kCurve[i] = a <= 0.86 ? x : Math.sign(x) * (0.86 + 0.14 * Math.tanh((a - 0.86) / 0.14)); }
+    killLim.curve = kCurve; killLim.oversample = '2x';
+    this.killBus = c.createGain(); this.killBus.gain.value = 1.0; this.killBus.connect(killLim); killLim.connect(this.killOut);
+    // 枪声 / 普通音效总线：主音量 → 总线压缩器（-14/20/4 / 0.5ms / 120ms）→ 补偿增益 → 输出
+    this.master = c.createGain(); this.master.gain.value = this.volume;
+    const comp = this.comp = c.createDynamicsCompressor();
+    comp.threshold.value = -14; comp.knee.value = 20; comp.ratio.value = 4; comp.attack.value = 0.0005; comp.release.value = 0.12;
+    const makeup = this.makeup = c.createGain(); makeup.gain.value = 1.35;
+    // 软限幅保护：0.82 以下完全线性，瞬态峰值平滑压到 1.0 以内，避免叠加低频层后爆音
+    const lim = this.limiter = c.createWaveShaper();
+    const curve = new Float32Array(4097);
+    for (let i = 0; i < curve.length; i++) {
+      const x = (i / (curve.length - 1)) * 2 - 1, a = Math.abs(x);
+      curve[i] = a <= 0.82 ? x : Math.sign(x) * (0.82 + 0.18 * Math.tanh((a - 0.82) / 0.18));
+    }
+    lim.curve = curve; lim.oversample = '2x';
+    this.master.connect(comp); comp.connect(makeup); makeup.connect(lim); lim.connect(c.destination);
+    this.sfx = c.createGain(); this.sfx.gain.value = 1.0; this.sfx.connect(this.master);
+    this.stepBus = c.createGain(); this.stepBus.gain.value = 1.0; this.stepBus.connect(this.master);
+    this.ambBus = c.createGain(); this.ambBus.gain.value = 1.0; this.ambBus.connect(this.master);
+    // 共享卷积混响：短促港口/街区房间尾音，只作为发送效果，干声仍是主体
+    {
+      const dur = 1.35, sr = c.sampleRate, len = Math.max(1, Math.floor(sr * dur));
+      const ir = c.createBuffer(2, len, sr);
+      for (let ch = 0; ch < 2; ch++) {
+        const d = ir.getChannelData(ch);
+        for (let i = 0; i < len; i++) {
+          const t = i / sr, env = Math.pow(1 - i / len, 3.1) * Math.exp(-t * 1.6);
+          // 少量早期反射 + 扩散噪声，避免纯噪声尾巴发散
+          const er = (i > sr * 0.017 && i < sr * 0.021) || (i > sr * 0.043 && i < sr * 0.048) ? 0.45 : 0;
+          d[i] = ((Math.random() * 2 - 1) * 0.72 + er * (ch ? -1 : 1)) * env;
+        }
+      }
+      const conv = this.verbConv = c.createConvolver(); conv.buffer = ir; conv.normalize = true;
+      const vin = this.verbIn = c.createGain(); vin.gain.value = 1.0;
+      const damp = c.createBiquadFilter(); damp.type = 'lowpass'; damp.frequency.value = 3600; damp.Q.value = 0.4;
+      const vout = this.verbOut = c.createGain(); vout.gain.value = 1.0;
+      vin.connect(damp); damp.connect(conv); conv.connect(vout); vout.connect(this.master);
+    }
+    if (this.raw) {
+      await Promise.all(Object.entries(this.raw).map(async ([k, ab]) => {
+        try { this.buffers[k] = await c.decodeAudioData(ab.slice(0)); } catch (e) { console.warn('decode fail', k); }
+      }));
+    }
+    // 扫描每个采样前 0.25s，找出首个 |sample|>0.022 的位置并回退 24 samples，作为起播 offset 去掉假延迟
+    for (const k of Object.keys(this.buffers)) this.audioOff[k] = this.hqFirstVoice(this.buffers[k]);
+    this.ready = true;
+    this._startAmbient();
+    if (this.ctx.state === 'suspended') { try { await this.ctx.resume(); } catch (e) { } }
+  }
+  // 扫描采样头部静音：返回起播偏移（秒）
+  hqFirstVoice(buf) {
+    if (!buf) return 0;
+    const d = buf.getChannelData(0); const lim = Math.min(d.length, Math.floor(buf.sampleRate * 0.25));
+    let i = 0; for (; i < lim; i++) { if (Math.abs(d[i]) > 0.022) break; }
+    if (i >= lim) return 0;
+    return Math.max(0, i - 24) / buf.sampleRate;
+  }
+  setVolume(v) {
+    v = Math.max(0, Math.min(1, +v));
+    this.volume = v;
+    if (this.master) this.master.gain.value = v;
+    if (this.killOut) this.killOut.gain.value = v;
+  }
+  setKillVolume(v) { this.killVol = Math.max(0, Math.min(1.5, Number.isFinite(+v) ? +v : 1)); }
+  // 被震/致聋：压低环境、脚步与普通音效，不影响独立 killBus
+  setDeaf(on) {
+    this.deaf = !!on;
+    if (!this.ctx) return;
+    const t = this.ctx.currentTime;
+    if (this.sfx) this.sfx.gain.setTargetAtTime(this.deaf ? 0.16 : 1.0, t, 0.04);
+    if (this.stepBus) this.stepBus.gain.setTargetAtTime(this.deaf ? 0.12 : 1.0, t, 0.04);
+    if (this.ambBus) this.ambBus.gain.setTargetAtTime(this.deaf ? 0.01 : 1.0, t, 0.04);
+  }
+  _busOut(bus, pan) {
+    const c = this.ctx; let node = bus || this.sfx;
+    if (pan && c.createStereoPanner) { const p = c.createStereoPanner(); p.pan.value = Math.max(-1, Math.min(1, pan)); node.connect(p); return p; }
+    return node;
+  }
+  _playBuffer(name, gain = 0.8, rate = 1, pan = 0, delay = 0, offset = 0, bus = null) {
+    if (!this.ready || !this.buffers[name]) return false;
+    const c = this.ctx, s = c.createBufferSource(); s.buffer = this.buffers[name];
+    s.playbackRate.value = rate;
+    const g = c.createGain(); g.gain.value = gain;
+    s.connect(g); g.connect(this._busOut(bus || this.sfx, pan));
+    const t = c.currentTime + Math.max(0, delay);
+    const off = Math.max(0, offset || 0);
+    if (off > 0 && off < s.buffer.duration - 0.02) s.start(t, off); else s.start(t);
+    return true;
+  }
+  // ---- 枪声合成基准层（按枪型；用于采样回退 + 狙击/霰弹低频补偿 + 其余枪 sub 层）----
+  _shotRecipe(kind) {
+    const R = {
+      pistol:   { type: 'bandpass', f0: 1700, f1: 1700, dur: 0.11, noise: 0.70, tf0: 170, tf1: 55, tone: 0.55, click: 0.40, sub: 0.40 },
+      smg:      { type: 'bandpass', f0: 2100, f1: 2100, dur: 0.075, noise: 0.55, tf0: 210, tf1: 75, tone: 0.42, click: 0.36, sub: 0.35 },
+      rifle:    { type: 'lowpass',  f0: 2900, f1: 480, dur: 0.14, noise: 0.85, tf0: 145, tf1: 42, tone: 0.70, click: 0.40, sub: 0.40 },
+      shotgun:  { type: 'lowpass',  f0: 1700, f1: 260, dur: 0.30, noise: 1.00, tf0: 105, tf1: 32, tone: 0.90, click: 0.42, sub: 0.50 },
+      sniper:   { type: 'lowpass',  f0: 3000, f1: 240, dur: 0.42, noise: 1.05, tf0: 120, tf1: 28, tone: 0.95, click: 0.46, sub: 0.50, saw: [1100, 240, 0.12, 0.16, 0.01] },
+      revolver: { type: 'lowpass',  f0: 2600, f1: 500, dur: 0.22, noise: 0.95, tf0: 135, tf1: 38, tone: 0.80, click: 0.42, sub: 0.45 },
+      lmg:      { type: 'lowpass',  f0: 2100, f1: 600, dur: 0.10, noise: 0.72, tf0: 150, tf1: 46, tone: 0.65, click: 0.38, sub: 0.36 },
+      knife:    { type: 'highpass', f0: 2600, f1: 2600, dur: 0.12, noise: 0.35, tone: 0, click: 0.20, sub: 0 },
+    };
+    return R[kind] || R.rifle;
+  }
+  // 完整合成原声层（noise + tone + click + sub + 尾音 + 狙击 saw 破空层）
+  origShot(kind = 'rifle', vol = 1, pan = 0, delay = 0, dest = null) {
+    if (!this.ready) return; const c = this.ctx, R = this._shotRecipe(kind), sr = c.sampleRate, t0 = c.currentTime + Math.max(0, delay);
+    const out = c.createGain(); out.gain.value = vol; out.connect(this._busOut(dest || this.sfx, pan));
+    // 1) 噪声主体：滤波频率随包络下滑
+    const nLen = Math.max(1, (sr * R.dur * 1.35) | 0), nb = c.createBuffer(1, nLen, sr), nd = nb.getChannelData(0);
+    for (let i = 0; i < nLen; i++) nd[i] = Math.random() * 2 - 1;
+    const ns = c.createBufferSource(); ns.buffer = nb;
+    const nf = c.createBiquadFilter(); nf.type = R.type; nf.Q.value = R.type === 'bandpass' ? 0.9 : 0.7;
+    nf.frequency.setValueAtTime(R.f0, t0); nf.frequency.exponentialRampToValueAtTime(Math.max(30, R.f1), t0 + R.dur * 0.85);
+    const ng = c.createGain(); ng.gain.setValueAtTime(0.0001, t0);
+    ng.gain.exponentialRampToValueAtTime(Math.max(0.0002, R.noise), t0 + 0.0022);
+    ng.gain.exponentialRampToValueAtTime(0.0001, t0 + R.dur * 1.1);
+    ns.connect(nf); nf.connect(ng); ng.connect(out); ns.start(t0); ns.stop(t0 + R.dur * 1.15);
+    // 2) 三角形低频 tone：下滑塞满 40~120Hz
+    if (R.tone > 0) {
+      const o = c.createOscillator(), og = c.createGain(); o.type = 'triangle';
+      o.frequency.setValueAtTime(R.tf0, t0); o.frequency.exponentialRampToValueAtTime(Math.max(20, R.tf1), t0 + R.dur * 0.9);
+      og.gain.setValueAtTime(0.0001, t0); og.gain.exponentialRampToValueAtTime(Math.max(0.0002, R.tone), t0 + 0.003);
+      og.gain.exponentialRampToValueAtTime(0.0001, t0 + R.dur * 1.08);
+      o.connect(og); og.connect(out); o.start(t0); o.stop(t0 + R.dur * 1.12);
+    }
+    // 3) 瞬态 click：5ms 高通噪声，保证“啪”的清晰瞬态
+    if (R.click > 0) {
+      const cLen = Math.max(1, (sr * 0.016) | 0), cb = c.createBuffer(1, cLen, sr), cd = cb.getChannelData(0);
+      for (let i = 0; i < cLen; i++) { const t = i / sr; cd[i] = (Math.random() * 2 - 1) * Math.exp(-t / 0.0032); }
+      const cs = c.createBufferSource(); cs.buffer = cb;
+      const cf = c.createBiquadFilter(); cf.type = 'highpass'; cf.frequency.value = 3000; cf.Q.value = 0.7;
+      const cg = c.createGain(); cg.gain.value = R.click;
+      cs.connect(cf); cf.connect(cg); cg.connect(out); cs.start(t0);
+    }
+    // 4) 狙击破空 saw 层
+    if (R.saw) {
+      const [f0, f1, d, gv, dl] = R.saw, so = c.createOscillator(), sg = c.createGain(), st0 = t0 + dl;
+      so.type = 'sawtooth'; so.frequency.setValueAtTime(f0, st0); so.frequency.exponentialRampToValueAtTime(f1, st0 + d);
+      sg.gain.setValueAtTime(0.0001, st0); sg.gain.exponentialRampToValueAtTime(Math.max(0.0002, gv), st0 + 0.002); sg.gain.exponentialRampToValueAtTime(0.0001, st0 + d);
+      so.connect(sg); sg.connect(out); so.start(st0); so.stop(st0 + d * 1.1);
+    }
+    // 5) 纯低频 sub：60→28Hz，时长 = 主体 × 1.2
+    if (R.sub > 0) this._subLayer(kind, 1, 0, delay, out, R.sub);
+    // 6) 低通噪声尾音：400→200Hz，时长加长 35%，尾巴 ×0.2
+    const tailDur = R.dur * 1.35 + 0.06, tLen = Math.max(1, (sr * tailDur) | 0), tb = c.createBuffer(1, tLen, sr), td = tb.getChannelData(0);
+    for (let i = 0; i < tLen; i++) td[i] = Math.random() * 2 - 1;
+    const ts = c.createBufferSource(); ts.buffer = tb;
+    const tf = c.createBiquadFilter(); tf.type = 'lowpass'; tf.frequency.setValueAtTime(400, t0); tf.frequency.exponentialRampToValueAtTime(200, t0 + R.dur * 1.1);
+    const tg = c.createGain(); tg.gain.setValueAtTime(0.0001, t0); tg.gain.exponentialRampToValueAtTime(0.20 * R.noise, t0 + 0.004); tg.gain.exponentialRampToValueAtTime(0.0001, t0 + tailDur);
+    ts.connect(tf); tf.connect(tg); tg.connect(out); ts.start(t0 + 0.002); ts.stop(t0 + tailDur);
+    // 7) 枪声空间尾：用短混响感反馈延迟补一点空间（只走 wet，低电平）
+    const wet = c.createGain(); wet.gain.value = 0.12; const dl = c.createDelay(0.25); dl.delayTime.value = kind === 'sniper' || kind === 'shotgun' ? 0.085 : 0.055;
+    const fb = c.createGain(); fb.gain.value = 0.22; const dlp = c.createBiquadFilter(); dlp.type = 'lowpass'; dlp.frequency.value = 1600;
+    out.connect(dl); dl.connect(dlp); dlp.connect(fb); fb.connect(dl); dlp.connect(wet); wet.connect(out);
+  }
+  _subLayer(kind, vol = 1, pan = 0, delay = 0, dest = null, mul = null) {
+    if (!this.ready) return; const c = this.ctx, R = this._shotRecipe(kind);
+    const amount = (mul == null ? R.sub : mul) * vol; if (amount <= 0) return;
+    const t0 = c.currentTime + Math.max(0, delay), dur = R.dur * 1.2;
+    const o = c.createOscillator(), g = c.createGain(); o.type = (kind === 'sniper' || kind === 'shotgun') ? 'triangle' : 'sine';
+    o.frequency.setValueAtTime(60, t0); o.frequency.exponentialRampToValueAtTime(28, t0 + dur);
+    g.gain.setValueAtTime(0.0001, t0); g.gain.exponentialRampToValueAtTime(Math.max(0.0003, amount * 0.55), t0 + 0.005); g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+    o.connect(g); g.connect(this._busOut(dest || this.sfx, pan)); o.start(t0); o.stop(t0 + dur + 0.02);
+  }
+  // 枪声后期配置：只做润色，保留原始采样音色（shelf=低架dB，lowDup=同采样低通层，deep=重武器下潜叠层，sub=极短超低频垫底，verb=混响发送）
+  _gunFxCfg(kind, id) {
+    if (id === 'ax338') return { shelf: 7.5, lowDup: 0.56, deep: 0.36, sub: 0.24, subDur: 0.30, verb: 0.33 };
+    if (id === 'm890' || id === 'aa12') return { shelf: 5.0, lowDup: 0.40, deep: 0.16, sub: 0.13, subDur: 0.17, verb: 0.24 };
+    if (kind === 'rifle') return { shelf: 4.2, lowDup: 0.30, deep: 0, sub: 0.08, subDur: 0.12, verb: 0.17 };
+    if (kind === 'smg') return { shelf: 2.6, lowDup: 0.18, deep: 0, sub: 0, subDur: 0, verb: 0.11 };
+    return { shelf: 3.2, lowDup: 0.20, deep: 0, sub: 0.07, subDur: 0.10, verb: 0.13 };
+  }
+  _playGunSample(name, buf, off, gain, rate, pan, kind, id) {
+    const c = this.ctx, t0 = c.currentTime;
+    const fx = this._gunFxCfg(kind, id);
+    const panner = c.createStereoPanner ? c.createStereoPanner() : null;
+    if (panner) { panner.pan.value = Math.max(-1, Math.min(1, pan)); panner.connect(this.sfx); }
+    const out = panner || this.sfx;
+    // 1) 原采样主体 → low-shelf 低频垫厚 → 音量 → 声像/总线
+    const s = c.createBufferSource(); s.buffer = buf; s.playbackRate.value = rate;
+    const shelf = c.createBiquadFilter(); shelf.type = 'lowshelf'; shelf.frequency.value = 140; shelf.gain.value = fx.shelf;
+    const g = c.createGain(); g.gain.value = gain;
+    s.connect(shelf); shelf.connect(g); g.connect(out);
+    if (off > 0 && off < buf.duration - 0.02) s.start(t0, off); else s.start(t0);
+    // 2) 同采样低通低频层：纯用采样自身低频补胸腔感，不引入任何合成噪声
+    if (fx.lowDup > 0) {
+      const s2 = c.createBufferSource(); s2.buffer = buf; s2.playbackRate.value = rate * 0.95;
+      const lp = c.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 185; lp.Q.value = 0.55;
+      const g2 = c.createGain(); g2.gain.value = gain * fx.lowDup;
+      s2.connect(lp); lp.connect(g2); g2.connect(out);
+      if (off > 0 && off < buf.duration - 0.02) s2.start(t0, off); else s2.start(t0);
+    }
+    // 3) 重武器/大狙下潜叠层：同一采样降速 + 低通，拉长尾巴，得到反器材步枪的沉重尾音
+    if (fx.deep > 0) {
+      const s3 = c.createBufferSource(); s3.buffer = buf; s3.playbackRate.value = rate * (id === 'ax338' ? 0.80 : 0.86);
+      const lp3 = c.createBiquadFilter(); lp3.type = 'lowpass'; lp3.frequency.value = id === 'ax338' ? 1100 : 1500; lp3.Q.value = 0.4;
+      const g3 = c.createGain(); g3.gain.value = gain * fx.deep;
+      s3.connect(lp3); lp3.connect(g3); g3.connect(out);
+      if (off > 0 && off < buf.duration - 0.02) s3.start(t0, off); else s3.start(t0);
+    }
+    // 4) 极短超低频垫底（只给重枪/大狙，和低频采样层叠出冲击力）
+    if (fx.sub > 0) {
+      const o = c.createOscillator(), og = c.createGain(); o.type = 'sine';
+      o.frequency.setValueAtTime(id === 'ax338' ? 62 : 58, t0);
+      o.frequency.exponentialRampToValueAtTime(30, t0 + fx.subDur);
+      const amt = Math.max(0.0002, gain * fx.sub);
+      og.gain.setValueAtTime(0.0001, t0); og.gain.exponentialRampToValueAtTime(amt, t0 + 0.006);
+      og.gain.exponentialRampToValueAtTime(0.0001, t0 + fx.subDur);
+      o.connect(og); og.connect(out); o.start(t0); o.stop(t0 + fx.subDur + 0.02);
+    }
+    // 5) 混响发送：统一卷积空间，狙击/霰弹尾音更远
+    if (this.verbIn) {
+      const send = c.createGain(); send.gain.value = gain * fx.verb;
+      g.connect(send); send.connect(this.verbIn);
+    }
+  }
+  gun(id, vol = 1) {
+    const kind = this.gunKind[id] || 'rifle';
+    const arr = this.gunMap[id] || this.gunMap.k50;
+    const n = arr[(Math.random() * arr.length) | 0];
+    const gainMap = { k50: 1.02, mp9: 1.0, m890: 1.06, vx47: 1.06, ax338: 1.16, aa12: 1.02 };
+    const gain = (gainMap[id] ?? 0.9) * vol;
+    const rate = 0.95 + Math.random() * 0.09;             // 随机 ±4.5% 音高变化，连发不黏
+    const pan = (Math.random() - 0.5) * 0.04;
+    const buf = this.buffers[n];
+    if (this.ready && buf) {
+      this._playGunSample(n, buf, this.audioOff[n] || 0, gain, rate, pan, kind, id);
+      this.__sampleStats.played++;
+    } else {
+      // 仅采样丢失时回退（正常永远不触发）
+      this.__sampleStats.fallback++;
+      this.__sampleStats.fallbackByKind[kind] = (this.__sampleStats.fallbackByKind[kind] || 0) + 1;
+      this.origShot(kind, gain, pan, 0, this.sfx);
+    }
+  }
+  enemyGun(dist = 20, vol = 1, pos = null) {
+    const now = performance.now(); if (now - this.enemyShotTick < 45) return; this.enemyShotTick = now;
+    if (!this.ready) return;
+    const n = Math.random() < 0.5 ? 'enemy_1' : 'enemy_2';
+    const rate = 0.92 + Math.random() * 0.1;
+    const rv = this.audioOff[n] || 0;
+    // 带 3D 坐标时用 HRTF PannerNode：inverse / ref 2.2 / max 30 / rolloff 1.2
+    if (pos && this.ctx.createPanner && typeof dist === 'number') {
+      const c = this.ctx, buf = this.buffers[n]; if (!buf) return;
+      const s = c.createBufferSource(); s.buffer = buf; s.playbackRate.value = rate;
+      const p = c.createPanner(); p.panningModel = 'HRTF'; p.distanceModel = 'inverse';
+      p.refDistance = 2.2; p.maxDistance = 30; p.rolloffFactor = 1.2;
+      if (p.positionX) { p.positionX.value = pos.x; p.positionY.value = pos.y; p.positionZ.value = pos.z; } else p.setPosition(pos.x, pos.y, pos.z);
+      const g = c.createGain(); g.gain.value = 1.15 * vol;
+      s.connect(g); g.connect(p); p.connect(this.sfx); s.start(c.currentTime, rv > 0 && rv < buf.duration - 0.02 ? rv : 0);
+      return;
+    }
+    const g = Math.max(0.06, Math.min(0.5, 1 - (Math.max(0, dist) - 3) / 36)) * vol;
+    this._playBuffer(n, g, rate, (Math.random() - 0.5) * 0.7, 0, rv, this.sfx);
+  }
+  // 每帧同步 WebAudio 监听器到相机（HRTF 敌人枪声空间定位）
+  updateListener(cam) {
+    if (!this.ctx || !cam) return; const L = this.ctx.listener; if (!L) return;
+    const p = cam.position, q = cam.quaternion;
+    const f = { x: 0, y: 0, z: -1 }; // 相机朝向 -Z 经四元数旋转
+    const ix = q.x, iy = q.y, iz = q.z, iw = q.w;
+    const vx = 0, vy = 0, vz = -1;
+    const tx = 2 * (iy * vz - iz * vy), ty = 2 * (iz * vx - ix * vz), tz = 2 * (ix * vy - iy * vx);
+    const fx = vx + iw * tx + (iy * tz - iz * ty), fy = vy + iw * ty + (iz * tx - ix * tz), fz = vz + iw * tz + (ix * ty - iy * tx);
+    const ux = 0, uy = 1, uz = 0;
+    const tx2 = 2 * (iy * uz - iz * uy), ty2 = 2 * (iz * ux - ix * uz), tz2 = 2 * (ix * uy - iy * ux);
+    const upx = ux + iw * tx2 + (iy * tz2 - iz * ty2), upy = uy + iw * ty2 + (iz * tx2 - ix * tz2), upz = uz + iw * tz2 + (ix * ty2 - iy * tx2);
+    if (L.positionX) {
+      const t = this.ctx.currentTime; L.positionX.setTargetAtTime(p.x, t, 0.01); L.positionY.setTargetAtTime(p.y, t, 0.01); L.positionZ.setTargetAtTime(p.z, t, 0.01);
+      L.forwardX.setTargetAtTime(fx, t, 0.01); L.forwardY.setTargetAtTime(fy, t, 0.01); L.forwardZ.setTargetAtTime(fz, t, 0.01);
+      L.upX.setTargetAtTime(upx, t, 0.01); L.upY.setTargetAtTime(upy, t, 0.01); L.upZ.setTargetAtTime(upz, t, 0.01);
+    } else { L.setPosition(p.x, p.y, p.z); L.setOrientation(fx, fy, fz, upx, upy, upz); }
+  }
+  // 1~5 连杀确认音：各一条独立大提琴采样（音高/和弦层/尾音长度不同），走独立 killBus
+  killConfirm(streak = 1, head = false) {
+    const tier = Math.max(1, Math.min(5, Math.round(+streak) || 1));
+    if (this.killVol <= 0.005) return;
+    if (!this.ready) return;
+    const boost = 1.08 + (tier - 1) * 0.045;
+    const gain = boost * this.killVol;
+    const name = this.killTiers[tier - 1];
+    const rate = head ? 1.035 : 1.0;
+    const ok = this._playBuffer(name, gain, rate, 0, 0, 0, this.killBus);
+    if (ok) {
+      this.__sampleStats.killed++;
+      // 爆头额外叠一点上方泛音层，让金色爆头击杀更亮但不抢主体
+      if (head) this._playBuffer(name, gain * 0.22, rate * 1.5, 0.12, 0.05, 0, this.killBus);
+    } else {
+      this.__sampleStats.killFallback++;
+      this._killFallback(tier, head, gain);
+    }
+  }
+  // 兼容旧调用入口
+  kill(head = false, streak = 1) { this.killConfirm(streak, head); }
+  _killFallback(tier, head, gain) {
+    if (!this.ctx) return; const c = this.ctx, t0 = c.currentTime;
+    const freqs = [49, 55, 61.7, 65.4, 73.4], f = freqs[tier - 1] * (head ? 1.05 : 1), dur = 0.55 + tier * 0.12;
+    const out = c.createGain(); out.gain.value = gain * 0.55; out.connect(this.killBus || this.master);
+    [1, 2, 3].forEach((h, i) => {
+      const o = c.createOscillator(), g = c.createGain(); o.type = i === 0 ? 'triangle' : 'sawtooth'; o.frequency.value = f * h;
+      g.gain.setValueAtTime(0.0001, t0); g.gain.exponentialRampToValueAtTime(0.5 / (i + 1), t0 + 0.012); g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur / (1 + i * 0.4));
+      const lp = c.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 900 + tier * 260;
+      o.connect(lp); lp.connect(g); g.connect(out); o.start(t0); o.stop(t0 + dur);
+    });
+    const nLen = (c.sampleRate * 0.06) | 0, b = c.createBuffer(1, nLen, c.sampleRate), d = b.getChannelData(0);
+    for (let i = 0; i < nLen; i++) d[i] = (Math.random() * 2 - 1) * Math.exp(-i / nLen * 9);
+    const s = c.createBufferSource(); s.buffer = b; const g = c.createGain(); g.gain.value = 0.18; s.connect(g); g.connect(out); s.start(t0);
+  }
+  enemyAttack(e) {
+    if (!this.ready) return; const atk = e && e.spec && e.spec.attack; const now = performance.now();
+    if (atk === 'plasma') { if (now - (this._eaT || 0) < 70) return; this._eaT = now; this._noiseBurst(0.2, 720, 1.0, 0.17, 'bandpass'); this._tone(250, 0.18, 0.075, 'sawtooth', -150); }
+    else if (atk === 'sniper') { if (now - (this._eaT || 0) < 90) return; this._eaT = now; this._noiseBurst(0.26, 1500, 0.8, 0.2, 'bandpass'); this._thump(74, 0.3, 0.2); }
+    else if (atk === 'minigun') { if (now - (this._eaT || 0) < 80) return; this._eaT = now; this._thump(66, 0.17, 0.17); this._noiseBurst(0.1, 460, 0.8, 0.13, 'lowpass'); }
+  }
+  step(sand = true, vol = 0.28) {
+    const now = performance.now(); if (now - this.lastStep < 140) return; this.lastStep = now;
+    const idx = sand ? (1 + ((Math.random() * 3) | 0)) : (4 + ((Math.random() * 3) | 0));
+    this._playBuffer('step_' + idx, vol, 0.92 + Math.random() * 0.16, 0, 0, 0, this.stepBus);
+  }
+  _satCurve(k = 2) {
+    if (!this._satCache) this._satCache = {};
+    if (this._satCache[k]) return this._satCache[k];
+    const n = 1024, curve = new Float32Array(n), norm = Math.tanh(k);
+    for (let i = 0; i < n; i++) { const x = (i / (n - 1)) * 2 - 1; curve[i] = Math.tanh(x * k) / norm; }
+    this._satCache[k] = curve; return curve;
+  }
+  _burst(dur = 0.08, freq = 2000, q = 1.2, gain = 0.25, type = 'bandpass', at = 0, dest = null) {
+    if (!this.ready) return; const c = this.ctx, t0 = c.currentTime + at, len = Math.max(1, (c.sampleRate * dur) | 0);
+    const buf = c.createBuffer(1, len, c.sampleRate), d = buf.getChannelData(0);
+    for (let i = 0; i < len; i++) { const t = i / len; d[i] = (Math.random() * 2 - 1) * Math.pow(1 - t, 2.2); }
+    const s = c.createBufferSource(); s.buffer = buf;
+    const f = c.createBiquadFilter(); f.type = type; f.frequency.value = freq; f.Q.value = q;
+    const g = c.createGain(); g.gain.value = gain;
+    s.connect(f); f.connect(g); g.connect(dest || this.sfx); s.start(t0);
+  }
+  _thump(freq = 100, dur = 0.2, gain = 0.3) {
+    if (!this.ready) return; const c = this.ctx, o = c.createOscillator(), g = c.createGain();
+    o.type = 'sine'; o.frequency.setValueAtTime(freq, c.currentTime); o.frequency.exponentialRampToValueAtTime(38, c.currentTime + dur);
+    g.gain.setValueAtTime(gain, c.currentTime); g.gain.exponentialRampToValueAtTime(0.001, c.currentTime + dur);
+    o.connect(g); g.connect(this.sfx); o.start(); o.stop(c.currentTime + dur + 0.02);
+  }
+  _noiseBurst(dur = 0.08, freq = 2000, q = 1.2, gain = 0.25, type = 'bandpass') {
+    if (!this.ready) return; const c = this.ctx, len = Math.max(1, (c.sampleRate * dur) | 0);
+    const buf = c.createBuffer(1, len, c.sampleRate), d = buf.getChannelData(0);
+    for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / len);
+    const s = c.createBufferSource(); s.buffer = buf;
+    const f = c.createBiquadFilter(); f.type = type; f.frequency.value = freq; f.Q.value = q;
+    const g = c.createGain(); g.gain.value = gain;
+    s.connect(f); f.connect(g); g.connect(this.sfx); s.start();
+  }
+  _tone(freq = 800, dur = 0.08, gain = 0.15, type = 'triangle', slide = 0) {
+    if (!this.ready) return; const c = this.ctx, o = c.createOscillator(), g = c.createGain();
+    o.type = type; o.frequency.setValueAtTime(freq, c.currentTime);
+    if (slide) o.frequency.exponentialRampToValueAtTime(Math.max(30, freq + slide), c.currentTime + dur);
+    g.gain.setValueAtTime(gain, c.currentTime); g.gain.exponentialRampToValueAtTime(0.0008, c.currentTime + dur);
+    o.connect(g); g.connect(this.sfx); o.start(); o.stop(c.currentTime + dur + 0.03);
+  }
+  mech(kind) {
+    const m = this.sfxMap && this.sfxMap[kind];
+    if (m && this.ready && this.buffers[m[0]]) {
+      const rate = kind === 'ui' ? 0.985 + Math.random() * 0.03 : 0.97 + Math.random() * 0.06;
+      this._playBuffer(m[0], m[1], rate, 0, 0, 0, this.sfx);
+      return;
+    }
+    switch (kind) {
+      case 'magOut': this._noiseBurst(0.07, 1400, 1.5, 0.22); this._tone(260, 0.05, 0.12, 'square', -80); break;
+      case 'magIn': this._noiseBurst(0.05, 2600, 2.0, 0.26); this._tone(420, 0.05, 0.14, 'square', -120); break;
+      case 'bolt': this._noiseBurst(0.08, 3200, 2.5, 0.24); this._tone(180, 0.07, 0.12, 'sawtooth', 80); break;
+      case 'equip': this._noiseBurst(0.09, 1800, 1.0, 0.18); this._tone(140, 0.07, 0.12, 'triangle', 40); break;
+      case 'dry': this._tone(1500, 0.03, 0.16, 'square'); break;
+      case 'hit': this._tone(1500, 0.045, 0.2, 'triangle', -500); break;
+      case 'head': this._tone(2100, 0.06, 0.24, 'triangle', -900); break;
+      case 'kill': this.killConfirm(1, false); break;
+      case 'hurt': this._noiseBurst(0.16, 420, 0.8, 0.4, 'lowpass'); this._tone(90, 0.18, 0.3, 'sine', -30); break;
+      case 'pickup': this._tone(660, 0.07, 0.16, 'sine', 240); setTimeout(() => this._tone(990, 0.09, 0.14, 'sine', 160), 55); break;
+      case 'level': [523, 659, 784, 1046].forEach((f, i) => setTimeout(() => this._tone(f, 0.24, 0.16, 'sine', 20), i * 80)); break;
+      case 'unlock': [392, 587, 784, 1175].forEach((f, i) => setTimeout(() => this._tone(f, 0.3, 0.14, 'triangle', 30), i * 100)); break;
+      case 'ui': this._tone(720, 0.035, 0.1, 'sine', 120); break;
+      case 'deny': this._tone(220, 0.09, 0.12, 'square', -60); break;
+      case 'reloadDone': this._noiseBurst(0.05, 2800, 2.2, 0.2); this._tone(520, 0.05, 0.12, 'square', 120); break;
+      case 'pulse': this._thump(64, 0.55, 0.5); this._noiseBurst(0.45, 380, 0.7, 0.45, 'lowpass'); this._tone(1100, 0.35, 0.12, 'sawtooth', -900); break;
+      case 'dash': this._noiseBurst(0.25, 900, 0.9, 0.3); this._tone(420, 0.22, 0.1, 'sine', 500); break;
+      case 'focus': this._tone(330, 0.7, 0.18, 'sine', -140); this._tone(660, 0.6, 0.08, 'sine', -220); break;
+      case 'over': this._tone(180, 0.4, 0.2, 'sawtooth', 380); this._noiseBurst(0.3, 2400, 0.8, 0.2); break;
+      case 'wave': [196, 262, 330].forEach((f, i) => setTimeout(() => this._tone(f, 0.55, 0.15, 'sawtooth', -20), i * 140)); break;
+      case 'death': this._tone(160, 0.9, 0.3, 'sawtooth', -110); this._noiseBurst(0.6, 240, 0.8, 0.35, 'lowpass'); break;
+    }
+  }
+  _startAmbient() {
+    if (!this.ctx || this.droneNodes) return;
+    const c = this.ctx;
+    const len = c.sampleRate * 4, buf = c.createBuffer(1, len, c.sampleRate), d = buf.getChannelData(0);
+    let last = 0; for (let i = 0; i < len; i++) { const w = Math.random() * 2 - 1; last = (last + 0.02 * w) / 1.02; d[i] = last * 3.2; }
+    const src = c.createBufferSource(); src.buffer = buf; src.loop = true;
+    const f = c.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = 420; f.Q.value = 0.6;
+    const g = c.createGain(); g.gain.value = 0.16;
+    const lfo = c.createOscillator(); lfo.frequency.value = 0.08; const lg = c.createGain(); lg.gain.value = 0.07; lfo.connect(lg); lg.connect(g.gain); lfo.start();
+    src.connect(f); f.connect(g); g.connect(this.ambBus || this.master); src.start();
+    const dg = c.createGain(); dg.gain.value = 0.035; dg.connect(this.ambBus || this.master);
+    const lp = c.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 240; lp.connect(dg);
+    [55, 82.4, 110.2].forEach((fr, i) => { const o = c.createOscillator(); o.type = i === 1 ? 'sawtooth' : 'sine'; o.frequency.value = fr; const og = c.createGain(); og.gain.value = i === 1 ? 0.22 : 0.5; o.connect(og); og.connect(lp); o.start(); });
+    this.droneNodes = true;
+  }
+}

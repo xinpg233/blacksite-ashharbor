@@ -1,0 +1,1992 @@
+// ============================================================
+//  灰烬港区 · ASH HARBOR  —  写实废土城区 / 港区地图
+//  · 外部素材：Poly Haven CC0 PBR 贴图 / HDRI / 扫描级道具
+//  · 程序化结构：只负责用真实贴图拼装配件与街区，所有武器/敌人/主要道具均为外部模型
+// ============================================================
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { RGBELoader } from 'three/addons/loaders/RGBELoader.js';
+import * as BGU from 'three/addons/utils/BufferGeometryUtils.js';
+
+export const WORLD = { min: -104, max: 104, spawn: { x: 0, z: 95, yaw: 0 } };
+
+export const DISTRICTS = [
+  { id: 'checkpoint', name: '南部检查站', en: 'CHECKPOINT', x0: -30, x1: 30, z0: 76, z1: 106 },
+  { id: 'plaza', name: '老城广场', en: 'OLD TOWN PLAZA', x0: -80, x1: -22, z0: 26, z1: 78 },
+  { id: 'ruins', name: '塌陷住宅区', en: 'COLLAPSED QUARTER', x0: -106, x1: -44, z0: 74, z1: 106 },
+  { id: 'market', name: '老城北街', en: 'NORTH BAZAAR', x0: -106, x1: -8, z0: -24, z1: 34 },
+  { id: 'overpass', name: '高架断桥', en: 'BROKEN OVERPASS', x0: 4, x1: 100, z0: -26, z1: -2 },
+  { id: 'containers', name: '集装箱码头', en: 'CONTAINER TERMINAL', x0: 16, x1: 106, z0: -106, z1: -26 },
+  { id: 'warehouse', name: '西港仓库区', en: 'WEST DOCKS', x0: -106, x1: -8, z0: -106, z1: -24 },
+  { id: 'mainroad', name: '主权大道', en: 'SOVEREIGN AVE', x0: -8, x1: 8, z0: -106, z1: 106 },
+];
+
+const rnd = (() => { let s = 20261218; return () => { s |= 0; s = (s + 0x6D2B79F5) | 0; let t = Math.imul(s ^ (s >>> 15), 1 | s); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; })();
+const rr = (a, b) => a + rnd() * (b - a);
+const ri = (a, b) => Math.floor(rr(a, b + 1));
+
+// ------------------------------------------------------------
+//  贴图 / 材质
+// ------------------------------------------------------------
+const TEXDEF = {
+  white:      { tex: 'painted_plaster_wall', tile: 3.0, tint: 0xb7b8b2 },
+  worn:       { tex: 'damaged_plaster', tile: 2.6, tint: 0xb0aea6 },
+  cream:      { tex: 'painted_plaster_wall', tile: 3.2, tint: 0xa39d91 },
+  brick:      { tex: 'brick_wall_005', tile: 2.4 },
+  concrete:   { tex: 'concrete_wall_008', tile: 2.3 },
+  concfloor:  { tex: 'concrete_wall_008', tile: 2.5, tint: 0x8d9391 },
+  asphalt:    { tex: 'road_damaged', tile: 3.2 },
+  ground:     { tex: 'dry_ground_01', tile: 3.6, tint: 0x8f8a80 },
+  sand:       { tex: 'dry_ground_01', tile: 3.6, tint: 0x8f8a80 },
+  cobble:     { tex: 'cobblestone_floor_04', tile: 2.6 },
+  corrugated: { tex: 'rusty_corrugated_iron', tile: 2.1 },
+  rust:       { tex: 'rusty_metal_04', tile: 2.2 },
+  wood:       { tex: 'wood_planks_dirt', tile: 1.8 },
+  plasterbrick: { tex: 'plaster_brick_01', tile: 2.6 },
+  pbrick:     { tex: 'brick_wall_005', tile: 2.0, tint: 0xa69d90 },
+  sandbag:    { tex: 'sand_01', tile: 1.5, tint: 0x8a8272 },
+  steelPaint: { tex: 'steel_paint', tile: 2.6 },
+  cgreen:     { tex: 'rusty_corrugated_iron', tile: 2.1, tint: 0x4c9a60 },
+  cred:     { tex: 'rusty_corrugated_iron', tile: 2.1, tint: 0xb24a34 },
+  cblue:     { tex: 'rusty_corrugated_iron', tile: 2.1, tint: 0x3a7cb8 },
+  cochre:     { tex: 'rusty_corrugated_iron', tile: 2.1, tint: 0xcc9c38 },
+  cgrey:     { tex: 'rusty_corrugated_iron', tile: 2.1, tint: 0x9c9c94 },
+};
+const PLAINDEF = {
+  dark:     { color: 0x1a1816, rough: 0.98, metal: 0.0 },
+  dark2:    { color: 0x25211c, rough: 0.95, metal: 0.0 },
+  interior: { color: 0x2a251f, rough: 0.96, metal: 0.0 },
+  metalDark:{ color: 0x3a3d3e, rough: 0.55, metal: 0.75 },
+  metalGal: { color: 0x8a8d8a, rough: 0.5, metal: 0.65 },
+  rebar:    { color: 0x4a3226, rough: 0.85, metal: 0.4 },
+  glass:    { color: 0x0e1518, rough: 0.15, metal: 0.35 },
+  tarp:     { color: 0x8c7a5c, rough: 0.9, metal: 0.0 },
+  tarpRed:  { color: 0x8a3f32, rough: 0.9, metal: 0.0 },
+  awningA:  { color: 0xcbbfa6, rough: 0.92 },
+  awningB:  { color: 0x9c4a3a, rough: 0.92 },
+  awningC:  { color: 0x4e6a72, rough: 0.92 },
+  tire:     { color: 0x141414, rough: 0.95 },
+  paintY:   { color: 0xc9a43a, rough: 0.8 },
+  paintW:   { color: 0xd8d2c2, rough: 0.82 },
+  water:    { color: 0x1c2422, rough: 0.2, metal: 0.4 },
+  emissive: { color: 0x1b1b1b, rough: 0.6, emissive: 0xffa04c, emissiveIntensity: 2.0 },
+  lampRed:  { color: 0x220000, emissive: 0xff2a1a, emissiveIntensity: 3.0, rough: 0.5 },
+  cloth1:   { color: 0x9a8c74, rough: 0.95, side: THREE.DoubleSide },
+  leaf:     { color: 0x6d7c3c, rough: 0.9, side: THREE.DoubleSide },
+  cloth2:   { color: 0x5f6f73, rough: 0.95, side: THREE.DoubleSide },
+  cloth3:   { color: 0x7a3d33, rough: 0.95, side: THREE.DoubleSide },
+};
+
+let MAXANISO = 16;
+
+async function loadTexMaps(renderer, onProgress) {
+  const loader = new THREE.TextureLoader();
+  const names = [...new Set(Object.values(TEXDEF).map(d => d.tex))];
+  const maps = {};
+  let done = 0; const total = names.length * 3;
+  await Promise.all(names.map(async (n) => {
+    const [diff, nor, arm] = await Promise.all([
+      loader.loadAsync(`./assets/tex/${n}_diff.webp`),
+      loader.loadAsync(`./assets/tex/${n}_nor.webp`),
+      loader.loadAsync(`./assets/tex/${n}_arm.webp`),
+    ]);
+    done += 3; onProgress && onProgress(done / total);
+    diff.colorSpace = THREE.SRGBColorSpace;
+    for (const t of [diff, nor, arm]) { t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = Math.min(16, MAXANISO); t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter; t.generateMipmaps = true; }
+    arm.colorSpace = THREE.NoColorSpace;
+    maps[n] = { diff, nor, arm };
+  }));
+  return maps;
+}
+
+// 集装箱喷漆钢板：五种旧漆色，程序化生成掉漆/锈流/泥渍贴图（供真实几何波纹板使用）
+const CONT_PAINT = {
+  cgreen:  { base: [74, 92, 64],   hi: [98, 112, 82],   lo: [40, 54, 36],  rust: [108, 62, 36],  seed: 1103 },
+  cred:    { base: [142, 70, 44],  hi: [172, 94, 62],   lo: [74, 34, 22],  rust: [112, 54, 30],  seed: 2207 },
+  cblue:   { base: [48, 66, 88],   hi: [74, 94, 114],   lo: [24, 34, 48],  rust: [92, 56, 36],   seed: 3301 },
+  cochre:  { base: [148, 108, 54], hi: [176, 136, 76],  lo: [76, 52, 26],  rust: [110, 68, 36],  seed: 4409 },
+  cgrey:   { base: [112, 108, 98], hi: [140, 136, 126], lo: [58, 56, 52],  rust: [100, 64, 40],  seed: 5503 },
+};
+function makeContainerPaintTex(p) {
+  const c = document.createElement('canvas'); c.width = 512; c.height = 512; const g = c.getContext('2d');
+  let sd = p.seed >>> 0; const R = () => { sd = (sd * 1664525 + 1013904223) >>> 0; return sd / 4294967296; };
+  const rgb = (a, m = 1, al = 1) => `rgba(${Math.min(255, a[0] * m) | 0},${Math.min(255, a[1] * m) | 0},${Math.min(255, a[2] * m) | 0},${al})`;
+  // 底色：上略亮、下压暗，模拟雨水冲刷与积灰
+  const gr = g.createLinearGradient(0, 0, 0, 512);
+  gr.addColorStop(0, rgb(p.hi, 0.92)); gr.addColorStop(0.45, rgb(p.base, 1)); gr.addColorStop(1, rgb(p.lo, 1.06));
+  g.fillStyle = gr; g.fillRect(0, 0, 512, 512);
+  // 大块旧漆色差 / 晒褪斑
+  for (let i = 0; i < 150; i++) {
+    const x = R() * 512, y = R() * 512, rx = 18 + R() * 92, ry = 14 + R() * 72;
+    g.fillStyle = R() < 0.5 ? rgb(p.hi, 1, 0.03 + R() * 0.055) : rgb(p.lo, 0.9, 0.03 + R() * 0.06);
+    g.beginPath(); g.ellipse(x, y, rx, ry, R() * 3, 0, 6.283); g.fill();
+  }
+  // 竖向雨痕 / 锈水流挂
+  for (let i = 0; i < 54; i++) {
+    const x = R() * 512, y0 = R() * 260, w = 1 + R() * 5, len = 40 + R() * 290;
+    const lg = g.createLinearGradient(0, y0, 0, y0 + len);
+    lg.addColorStop(0, rgb(p.rust, 0.9, 0.08 + R() * 0.2)); lg.addColorStop(0.45, rgb(p.rust, 0.8, 0.05 + R() * 0.1)); lg.addColorStop(1, rgb(p.rust, 0.65, 0));
+    g.fillStyle = lg; g.fillRect(x, y0, w, len);
+  }
+  // 较粗的锈蚀条带
+  for (let i = 0; i < 18; i++) {
+    const x = 12 + R() * 488, y = R() * 420, w = 2 + R() * 11, h = 26 + R() * 130;
+    const lg = g.createLinearGradient(0, y, 0, y + h);
+    lg.addColorStop(0, rgb(p.rust, 0.72, 0)); lg.addColorStop(0.22, rgb(p.rust, 1.0, 0.26 + R() * 0.3)); lg.addColorStop(0.75, rgb(p.rust, 0.8, 0.12 + R() * 0.12)); lg.addColorStop(1, rgb(p.rust, 0.6, 0));
+    g.fillStyle = lg; g.fillRect(x, y, w, h);
+  }
+  // 底部积泥 / 潮渍
+  const bg = g.createLinearGradient(0, 330, 0, 512);
+  bg.addColorStop(0, 'rgba(26,20,14,0)'); bg.addColorStop(0.62, 'rgba(30,22,15,0.34)'); bg.addColorStop(1, 'rgba(18,13,9,0.66)');
+  g.fillStyle = bg; g.fillRect(0, 325, 512, 187);
+  // 顶缘轻微泛白积尘
+  const tg = g.createLinearGradient(0, 0, 0, 40); tg.addColorStop(0, 'rgba(232,220,196,0.14)'); tg.addColorStop(1, 'rgba(232,220,196,0)');
+  g.fillStyle = tg; g.fillRect(0, 0, 512, 40);
+  // 锈斑团（底部角落更密）
+  const spots = [];
+  for (const [x0, y0] of [[34, 468], [470, 474], [86, 452], [430, 448], [250, 486]]) spots.push([x0 + (R() - 0.5) * 46, y0 + (R() - 0.5) * 34, 11 + R() * 16]);
+  for (let i = 0; i < 34; i++) spots.push([R() * 512, 60 + R() * 430, 2 + R() * 9]);
+  for (const [x, y, r] of spots) {
+    const rg = g.createRadialGradient(x, y, 0, x, y, r * 1.55);
+    rg.addColorStop(0, rgb(p.rust, 1.05, 0.55 + R() * 0.25)); rg.addColorStop(0.42, rgb(p.rust, 0.85, 0.28 + R() * 0.14)); rg.addColorStop(1, rgb(p.rust, 0.7, 0));
+    g.fillStyle = rg; g.beginPath(); g.ellipse(x, y, r * 1.15, r * (0.72 + R() * 0.6), R() * 3, 0, 6.283); g.fill();
+  }
+  // 细碎划痕与掉漆点
+  for (let i = 0; i < 90; i++) {
+    const x = R() * 512, y = 36 + R() * 450, w = 1 + R() * 16, h = 1 + R() * 2.2;
+    g.fillStyle = R() < 0.4 ? rgb(p.hi, 1.25, 0.12 + R() * 0.16) : rgb(p.lo, 0.7, 0.25 + R() * 0.3);
+    g.fillRect(x, y, w, h);
+  }
+  // 细颗粒
+  for (let i = 0; i < 1700; i++) {
+    const x = R() * 512, y = R() * 512;
+    g.fillStyle = R() < 0.5 ? `rgba(255,238,214,${(R() * 0.035).toFixed(3)})` : `rgba(0,0,0,${(R() * 0.05).toFixed(3)})`;
+    g.fillRect(x, y, 1 + R() * 2, 1 + R() * 2);
+  }
+  const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping; tex.anisotropy = Math.min(8, MAXANISO); tex.minFilter = THREE.LinearMipmapLinearFilter; tex.magFilter = THREE.LinearFilter;
+  return tex;
+}
+
+function makeMaterials(maps) {
+  const M = {};
+  for (const [key, def] of Object.entries(TEXDEF)) {
+    const m = maps[def.tex];
+    const mat = new THREE.MeshStandardMaterial({
+      map: m.diff, normalMap: m.nor, aoMap: m.arm, roughnessMap: m.arm, metalnessMap: m.arm,
+      roughness: 1.0, metalness: 1.0, aoMapIntensity: 1.0, normalScale: new THREE.Vector2(1.0, 1.0),
+      envMapIntensity: 0.62,
+    });
+    if (def.tint) mat.color.setHex(def.tint);
+    if (['ground', 'sand', 'asphalt', 'concfloor', 'cobble', 'concrete', 'corrugated', 'cgreen', 'cred', 'cblue', 'cochre', 'cgrey'].includes(key)) { mat.normalScale.set(1.5, 1.5); mat.aoMapIntensity = 1.25; }
+    if (['ground', 'sand'].includes(key)) {
+      // 潮湿地面：压低粗糙度、提高环境反射，黄昏天光在地面上形成湿亮反光；sand 与 ground 同贴图同色调，彻底消除接缝
+      mat.roughness = 0.80; mat.metalness = 0.72; mat.envMapIntensity = 1.0;
+      mat.color.multiplyScalar(0.72);
+    }
+    if (['asphalt', 'concfloor', 'cobble'].includes(key)) { mat.roughness = 0.86; mat.metalness = 0.72; mat.envMapIntensity = 1.0; mat.color.multiplyScalar(0.86); }
+    if (['cgreen', 'cred', 'cblue', 'cochre', 'cgrey'].includes(key)) { mat.normalScale.set(1.9, 1.9); mat.metalness = 0.34; mat.roughness = 0.92; mat.envMapIntensity = 0.55; mat.aoMapIntensity = 1.5; }
+    M[key] = mat;
+  }
+  // 柔边沙地贴花：径向羽化的 alpha 贴图，用来盖住不同地面材质之间的硬拼缝
+  {
+    const c = document.createElement('canvas'); c.width = c.height = 256; const g = c.getContext('2d');
+    g.fillStyle = '#000'; g.fillRect(0, 0, 256, 256);
+    const gr = g.createRadialGradient(128, 128, 12, 128, 128, 126);
+    gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(0.42, 'rgba(255,255,255,0.96)'); gr.addColorStop(0.68, 'rgba(255,255,255,0.55)'); gr.addColorStop(0.86, 'rgba(255,255,255,0.18)'); gr.addColorStop(1, 'rgba(255,255,255,0)');
+    g.fillStyle = gr; g.fillRect(0, 0, 256, 256);
+    g.globalCompositeOperation = 'destination-out';
+    let sd = 4242; const R = () => { sd = (sd * 1664525 + 1013904223) >>> 0; return sd / 4294967296; };
+    for (let i = 0; i < 90; i++) { const a = R() * 6.283, r = 86 + R() * 42; g.fillStyle = `rgba(0,0,0,${0.25 + R() * 0.45})`; g.beginPath(); g.arc(128 + Math.cos(a) * r, 128 + Math.sin(a) * r, 8 + R() * 18, 0, 6.283); g.fill(); }
+    const at = new THREE.CanvasTexture(c); at.anisotropy = 4;
+    const pm = M.sand.clone(); pm.alphaMap = at; pm.transparent = true; pm.depthWrite = false; pm.polygonOffset = true; pm.polygonOffsetFactor = -3; pm.polygonOffsetUnits = -3;
+    M.sandPatch = pm;
+  }
+  function fabricCanvas(bg, stripe, mode) {
+    const c = document.createElement('canvas'); c.width = c.height = 128; const g = c.getContext('2d');
+    g.fillStyle = bg; g.fillRect(0, 0, 128, 128);
+    if (mode === 'stripe') { g.fillStyle = stripe; for (let i = 0; i < 128; i += 32) g.fillRect(i, 0, 14, 128); }
+    else if (mode === 'band') { g.fillStyle = stripe; for (let i = 0; i < 128; i += 64) { g.fillRect(0, i + 12, 128, 10); g.fillRect(0, i + 30, 128, 4); } }
+    else { g.fillStyle = stripe; for (let i = 0; i < 128; i += 42) { g.fillRect(0, i, 128, 8); g.fillRect(i, 0, 8, 128); } }
+    // 污渍
+    for (let k = 0; k < 260; k++) { g.fillStyle = `rgba(${30 + Math.random() * 40},${22 + Math.random() * 30},${12 + Math.random() * 20},${Math.random() * 0.16})`; g.fillRect(Math.random() * 128, Math.random() * 128, Math.random() * 22, Math.random() * 14); }
+    const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 4; return t;
+  }
+  const FAB = { cloth1: ['#c9b99a', '#9a8460', 'band'], cloth2: ['#7c8c8c', '#5a4a3a', 'stripe'], cloth3: ['#8a4a3a', '#d0bc98', 'band'], awningA: ['#d8cbb0', '#b09a78', 'weave'], awningB: ['#a6493a', '#e0d2b8', 'stripe'], awningC: ['#4c6a72', '#d8cbb0', 'stripe'], tarp: ['#8d846e', '#6f6650', 'weave'], tarpRed: ['#8f4a3a', '#6f3a2e', 'weave'] };
+  for (const [k, [bg, st, mode]] of Object.entries(FAB)) {
+    const def = PLAINDEF[k] || {}; const m = new THREE.MeshStandardMaterial({ color: 0xffffff, map: fabricCanvas(bg, st, mode), roughness: def.rough ?? 0.94, metalness: 0, side: def.side ?? THREE.FrontSide, envMapIntensity: 0.3 });
+    // canvas 纹理按每 1m 重复
+    m.map.repeat.set(1, 1); M[k] = m;
+  }
+  for (const [key, def] of Object.entries(PLAINDEF)) {
+    if (M[key]) continue;
+    M[key] = new THREE.MeshStandardMaterial({
+      color: def.color, roughness: def.rough ?? 0.9, metalness: def.metal ?? 0.0,
+      emissive: def.emissive ?? 0x000000, emissiveIntensity: def.emissiveIntensity ?? 0,
+      side: def.side ?? THREE.FrontSide, envMapIntensity: 0.35,
+    });
+  }
+  // 集装箱专用旧漆钢板材质（程序化掉漆/锈流贴图 + 实体波纹几何；不再用亮白波纹贴图乘饱和色）
+  for (const [key, pal] of Object.entries(CONT_PAINT)) {
+    M[key] = new THREE.MeshStandardMaterial({
+      map: makeContainerPaintTex(pal), roughness: 0.76, metalness: 0.24,
+      envMapIntensity: 0.5, normalScale: new THREE.Vector2(1, 1),
+    });
+  }
+  return M;
+}
+
+// ------------------------------------------------------------
+//  几何辅助
+// ------------------------------------------------------------
+function uvBox(geo, w, h, d, tile) {
+  const uv = geo.attributes.uv; const arr = uv.array;
+  // BoxGeometry 顶点顺序: +x,-x,+y,-y,+z,-z (各4个顶点, 2三角)
+  const spans = [[d, h], [d, h], [w, d], [w, d], [w, h], [w, h]];
+  for (let f = 0; f < 6; f++) {
+    const su = spans[f][0] / tile, sv = spans[f][1] / tile;
+    for (let i = 0; i < 4; i++) { const idx = (f * 4 + i) * 2; arr[idx] *= su; arr[idx + 1] *= sv; }
+  }
+  uv.needsUpdate = true;
+}
+function uvFromPos(geo, tile) {
+  const uv = geo.attributes.uv, pos = geo.attributes.position;
+  for (let i = 0; i < uv.count; i++) uv.setXY(i, pos.getX(i) / tile, (pos.getY(i) + pos.getZ(i) * 0.6) / tile);
+  uv.needsUpdate = true;
+}
+
+// 真实梯形波纹板：沿 X 展开、面向 +Z；顶点独立 → 折角硬边，受光后波峰亮、波谷暗
+function makeCorrugatedPanel(width, height, depth = 0.085, pitch = 0.27) {
+  const half = width / 2, x0 = -half;
+  const valley = pitch * 0.30, slope = Math.min(0.036, pitch * 0.13), ridge = pitch - valley - slope * 2;
+  const pts = [{ x: x0, z: 0 }];
+  let x = x0;
+  while (x < half - 1e-4) {
+    let nx = Math.min(half, x + valley); pts.push({ x: nx, z: 0 }); x = nx; if (x >= half - 1e-4) break;
+    nx = Math.min(half, x + slope); pts.push({ x: nx, z: depth * ((nx - x) / slope) }); x = nx; if (x >= half - 1e-4) break;
+    nx = Math.min(half, x + ridge); pts.push({ x: nx, z: depth }); x = nx; if (x >= half - 1e-4) break;
+    nx = Math.min(half, x + slope); pts.push({ x: nx, z: depth * (1 - (nx - x) / slope) }); x = nx;
+  }
+  if (pts[pts.length - 1].x < half - 1e-4) pts.push({ x: half, z: 0 });
+  const pos = [], uv = [];
+  for (let i = 0; i < pts.length - 1; i++) {
+    const a = pts[i], b = pts[i + 1]; if (Math.abs(b.x - a.x) < 1e-5) continue;
+    const u0 = (a.x - x0) / width, u1 = (b.x - x0) / width;
+    pos.push(a.x, 0, a.z, b.x, 0, b.z, b.x, height, b.z, a.x, 0, a.z, b.x, height, b.z, a.x, height, a.z);
+    uv.push(u0, 0, u1, 0, u1, 1, u0, 0, u1, 1, u0, 1);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  g.computeVertexNormals();
+  return g;
+}
+
+// ------------------------------------------------------------
+//  世界构建
+// ------------------------------------------------------------
+export async function buildWorld(renderer, scene, opts = {}) {
+  const isMobile = !!opts.isMobile;
+  MAXANISO = Math.min(16, renderer.capabilities.getMaxAnisotropy());
+  const onProgress = opts.onProgress || (() => {});
+  const gltfLoader = new GLTFLoader();
+
+  // ---- 并行加载：HDRI / 贴图 / 道具原型 ----
+  const propNames = ['old_military_crate','wooden_crate_01','Barrel_01','barrel_03','concrete_road_barrier','concrete_road_barrier_02','street_lamp_01','ammo_box','medical_box','metal_jerrycan','covered_car','portable_generator','dead_tree_trunk','flood_lights'];
+  onProgress({ stage: 'sky', p: 0.04 });
+  const hdrPromise = new RGBELoader().loadAsync('./assets/hdri/sky.hdr');
+  const texPromise = loadTexMaps(renderer, (p) => onProgress({ stage: 'textures', p: 0.06 + p * 0.28 }));
+  const protoPromise = (async () => {
+    const protos = {}; let done = 0;
+    await Promise.all(propNames.map(async (n) => {
+      try {
+        const g = await gltfLoader.loadAsync(`./assets/models/props/${n}/${n}.gltf`);
+        g.scene.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; if (o.material) { o.material.envMapIntensity = 0.55; } } });
+        protos[n] = g.scene;
+      } catch (e) { console.warn('prop load fail', n, e); }
+      done++; onProgress({ stage: 'props', p: 0.34 + (done / propNames.length) * 0.26 });
+    }));
+    return protos;
+  })();
+
+  const [hdr, maps, protos] = await Promise.all([hdrPromise, texPromise, protoPromise]);
+  // 末世科技风道具：隔离闸门 / 收容中继塔 / 电力控制台
+  const sciProtos = {}; const sciNames = ['blast_door', 'containment_relay', 'power_console'];
+  await Promise.all(sciNames.map(async n => {
+    try {
+      const g = await gltfLoader.loadAsync(`./assets/models/scifi/${n}.glb`);
+      g.scene.traverse(o => {
+        if (o.isMesh) {
+          o.castShadow = true; o.receiveShadow = true; o.frustumCulled = false;
+          if (o.material) {
+            o.material.envMapIntensity = 0.75;
+            if (o.material.emissive && /glow|core|lens|screen|beacon|status|flame|amber/i.test(o.material.name || '')) o.material.emissiveIntensity = Math.max(o.material.emissiveIntensity || 1, 1.8);
+          }
+        }
+      });
+      sciProtos[n] = g.scene;
+    } catch (e) { console.warn('scifi prop fail', n, e); }
+  }));
+  onProgress({ stage: 'map', p: 0.62 });
+  await new Promise(r => setTimeout(r, 20));
+
+  // ---- 环境 ----
+  hdr.mapping = THREE.EquirectangularReflectionMapping;
+  scene.background = hdr; scene.environment = hdr; scene.environmentIntensity = 0.34;
+  scene.backgroundIntensity = 0.64;
+  const FOG_COLOR = 0xd4b085;
+  scene.fog = new THREE.FogExp2(FOG_COLOR, 0.0065);
+
+  const M = makeMaterials(maps);
+
+  const colliders = [];           // {x0,x1,z0,z1,y0,y1}
+  const buckets = new Map();       // matKey -> geo[]
+  const decalBuckets = new Map();  // decalKey -> geo[]
+  const mapRects = [];             // minimap 大结构 {x0,x1,z0,z1,kind}
+  const propQueue = [];
+  const spawnPoints = [];
+  const lamps = [];
+
+  function ni(g) { return g.index ? g.toNonIndexed() : g; }
+  function pushBucket(key, geo) { if (!buckets.has(key)) buckets.set(key, []); buckets.get(key).push(geo); }
+  function addCol(x0, x1, z0, z1, y0, y1) { colliders.push({ type: 'aabb', x0: Math.min(x0, x1), x1: Math.max(x0, x1), z0: Math.min(z0, z1), z1: Math.max(z0, z1), y0, y1 }); }
+  // 与可见网格同参数生成的有向盒碰撞体（XZ 平面旋转 ry，与 Three.js rotateY 一致）
+  function addObb(cx, cz, hx, hz, ry, y0, y1) {
+    if (hx <= 0.001 || hz <= 0.001 || y1 <= y0 + 0.001) return;
+    const cs = Math.cos(ry || 0), sn = Math.sin(ry || 0);
+    const ex = Math.abs(cs) * hx + Math.abs(sn) * hz, ez = Math.abs(sn) * hx + Math.abs(cs) * hz;
+    colliders.push({ type: 'obb', cx, cz, hx, hz, cos: cs, sin: sn, y0, y1, x0: cx - ex, x1: cx + ex, z0: cz - ez, z1: cz + ez });
+  }
+  // 圆形碰撞体（圆柱 / 树干），不再用外接方盒
+  function addCircle(cx, cz, r, y0, y1) {
+    if (r <= 0.001 || y1 <= y0 + 0.001) return;
+    colliders.push({ type: 'circle', cx, cz, r, y0, y1, x0: cx - r, x1: cx + r, z0: cz - r, z1: cz + r });
+  }
+  // 根据模型真实顶点计算低处（<=2.2m）占地范围，用于 GLTF 道具碰撞（比整体包围盒贴合，路灯光臂/吊线不会变成空气墙）
+  function propFootprint(proto, scale = 1, opts = {}) {
+    proto.updateMatrixWorld(true);
+    const bb = new THREE.Box3().setFromObject(proto);
+    const size = bb.getSize(new THREE.Vector3()), center = bb.getCenter(new THREE.Vector3());
+    let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity, n = 0;
+    const v = new THREE.Vector3(), lim = opts.maxH ?? 2.2;
+    const filter = opts.meshFilter || ((o) => !/cable|wire|rope/i.test(o.name || ''));
+    proto.traverse(o => {
+      if (!o.isMesh || !o.geometry || !o.geometry.attributes.position) return;
+      if (!filter(o)) return;
+      const pos = o.geometry.attributes.position;
+      for (let i = 0; i < pos.count; i++) {
+        v.fromBufferAttribute(pos, i).applyMatrix4(o.matrixWorld);
+        if ((v.y - bb.min.y) * scale > lim) continue;
+        const lx = v.x - center.x, lz = v.z - center.z;
+        if (lx < x0) x0 = lx; if (lx > x1) x1 = lx; if (lz < z0) z0 = lz; if (lz > z1) z1 = lz; n++;
+      }
+    });
+    if (!n) { x0 = -size.x / 2; x1 = size.x / 2; z0 = -size.z / 2; z1 = size.z / 2; }
+    return { size, center, fx: (x0 + x1) / 2, fz: (z0 + z1) / 2, hx: Math.max(0.02, (x1 - x0) / 2), hz: Math.max(0.02, (z1 - z0) / 2) };
+  }
+  // 将模型局部占地框（已居中缩放）旋转平移到世界并注册为 OBB
+  function addFootprint(fp, scale, x, z, ry, y, height, extraX = 0, extraZ = 0) {
+    const cs = Math.cos(ry || 0), sn = Math.sin(ry || 0);
+    const lx = fp.fx * scale, lz = fp.fz * scale;
+    const wcx = x + lx * cs + lz * sn, wcz = z - lx * sn + lz * cs;
+    addObb(wcx, wcz, fp.hx * scale + extraX, fp.hz * scale + extraZ, ry, y, y + height);
+  }
+
+  // 基础盒：y 为底面
+  function box(mat, w, h, d, x, y, z, ry = 0, o = {}) {
+    const tile = o.tile ?? TEXDEF[mat]?.tile ?? 2.5;
+    const g = new THREE.BoxGeometry(w, h, d);
+    if (TEXDEF[mat] || o.uv !== false) uvBox(g, w, h, d, tile);
+    if (ry) g.rotateY(ry);
+    g.translate(x, y + h / 2, z);
+    pushBucket(mat, ni(g));
+    if (o.solid !== false) addObb(x, z, w / 2, d / 2, ry, y, y + h);
+    if (o.map) mapRects.push({ x0: x - w / 2, x1: x + w / 2, z0: z - d / 2, z1: z + d / 2, kind: o.map === true ? 'bld' : o.map, ry });
+    return g;
+  }
+  function cyl(mat, rTop, rBot, h, x, y, z, seg = 10, o = {}) {
+    const g = new THREE.CylinderGeometry(rTop, rBot, h, seg);
+    g.translate(x, y + h / 2, z);
+    pushBucket(mat, ni(g));
+    if (o.solid) {
+      const slices = 4;
+      for (let k = 0; k < slices; k++) {
+        const ya = y + h * k / slices, yb = y + h * (k + 1) / slices;
+        const rrMid = rBot + (rTop - rBot) * ((k + 0.5) / slices);
+        addCircle(x, z, rrMid, ya, yb);
+      }
+    }
+    return g;
+  }
+  function plane(mat, w, h, x, y, z, rx = -Math.PI / 2, ry = 0, rz = 0, o = {}) {
+    const g = new THREE.PlaneGeometry(w, h);
+    if (o.tile && o.tile !== 1) { const uv = g.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * (w / o.tile), uv.getY(i) * (h / o.tile)); }
+    g.rotateX(rx); if (ry) g.rotateY(ry); if (rz) g.rotateZ(rz);
+    g.translate(x, y, z);
+    pushBucket(mat, ni(g));
+    return g;
+  }
+
+  // 拱形开洞墙：沿本地 X 展开，厚度 t，ry 旋转。openings: {x(局部中心), w, h(总高), sill(窗台高), arch, pass}
+  function archWall(mat, w, h, t, cx, y0, cz, ry = 0, openings = [], o = {}) {
+    const tile = TEXDEF[mat]?.tile ?? 2.6;
+    const shape = new THREE.Shape();
+    shape.moveTo(-w / 2, 0); shape.lineTo(w / 2, 0); shape.lineTo(w / 2, h); shape.lineTo(-w / 2, h); shape.lineTo(-w / 2, 0);
+    for (const op of openings) {
+      const path = new THREE.Path();
+      const xl = op.x - op.w / 2, xr = op.x + op.w / 2, ys = op.sill ?? 0, yt = (op.sill ?? 0) + op.h;
+      path.moveTo(xl, ys);
+      if (op.arch !== false) {
+        const r = op.w / 2, cy = yt - r;
+        path.lineTo(xl, cy);
+        path.absarc(op.x, cy, r, Math.PI, 0, true);
+        path.lineTo(xr, ys);
+      } else {
+        path.lineTo(xl, yt); path.lineTo(xr, yt); path.lineTo(xr, ys);
+      }
+      path.closePath();
+      shape.holes.push(path);
+    }
+    const g = new THREE.ExtrudeGeometry(shape, { depth: t, bevelEnabled: false, curveSegments: 8, steps: 1 });
+    g.translate(0, 0, -t / 2);
+    uvFromPos(g, tile);
+    g.rotateY(ry); g.translate(cx, y0, cz);
+    pushBucket(mat, ni(g));
+
+    // 碰撞：与墙面网格逐洞对齐（窗台/门楣/拱顶/墙垛分段），可见的洞不再被空气墙堵住，实墙也不会漏
+    const cs = Math.cos(ry), sn = Math.sin(ry);
+    const ops = openings.map(op => {
+      const l = Math.max(-w / 2, op.x - op.w / 2), r = Math.min(w / 2, op.x + op.w / 2);
+      const sill = Math.max(0, Math.min(h, op.sill ?? 0));
+      const top = Math.min(h, sill + op.h);
+      const arch = op.arch !== false && (top - sill) >= op.w / 2;
+      return { ...op, l, r, sill, top, arch, rad: Math.min(op.w / 2, (top - sill) / 2), cy: top - Math.min(op.w / 2, (top - sill) / 2) };
+    }).filter(op => op.r - op.l > 0.01 && op.top - op.sill > 0.01);
+    // 沿墙 X 方向切条：每个洞口边缘 + 拱形额外细分，保证洞口上方实墙的碰撞与可见拱线一致
+    const xs = [-w / 2, w / 2];
+    for (const op of ops) {
+      xs.push(op.l, op.r);
+      if (op.arch) for (let k = 1; k < 4; k++) xs.push(op.l + (op.r - op.l) * k / 4);
+    }
+    xs.sort((a, b) => a - b);
+    const ux = [];
+    for (const xv of xs) { if (!ux.length || Math.abs(xv - ux[ux.length - 1]) > 0.015) ux.push(xv); }
+    for (let i = 0; i < ux.length - 1; i++) {
+      const xa = ux[i], xb = ux[i + 1], xm = (xa + xb) / 2, segW = xb - xa;
+      if (segW < 0.012) continue;
+      // 当前竖条内被挖空的 Y 区间
+      const holes = [];
+      for (const op of ops) {
+        if (xm < op.l - 0.005 || xm > op.r + 0.005) continue;
+        let holeTop = op.top;
+        if (op.arch && op.rad > 0) {
+          const dx = Math.abs(xm - op.x);
+          holeTop = dx < op.rad ? Math.min(op.top, op.cy + Math.sqrt(Math.max(0, op.rad * op.rad - dx * dx))) : op.cy;
+        }
+        if (holeTop > op.sill + 0.01) holes.push([op.sill, Math.min(h, holeTop)]);
+      }
+      holes.sort((a, b) => a[0] - b[0]);
+      let curY = 0;
+      const addSpan = (ya, yb) => {
+        if (yb - ya <= 0.02) return;
+        const lx = xm, wcx = cx + lx * cs, wcz = cz - lx * sn;
+        addObb(wcx, wcz, segW / 2, t / 2, ry, y0 + ya, y0 + yb);
+      };
+      for (const [hb, ht] of holes) {
+        const hb2 = Math.max(0, Math.min(h, hb)), ht2 = Math.max(0, Math.min(h, ht));
+        if (hb2 > curY) addSpan(curY, hb2);
+        if (ht2 > curY) curY = ht2;
+      }
+      if (curY < h) addSpan(curY, h);
+    }
+    if (o.map) mapRects.push({ x0: cx - Math.max(w, t) / 2, x1: cx + Math.max(w, t) / 2, z0: cz - Math.max(w, t) / 2, z1: cz + Math.max(w, t) / 2, kind: 'bld', ry });
+  }
+
+  // 窗洞生成：len 长度内均匀 count 个
+  function wins(len, count, cfg = {}) {
+    const w = cfg.w ?? 0.95, h = cfg.h ?? 1.55, sill = cfg.sill ?? 1.15, arch = cfg.arch ?? true;
+    const out = []; const span = len - 1.4; const step = span / count;
+    for (let i = 0; i < count; i++) out.push({ x: -span / 2 + step * (i + 0.5), w, h, sill, arch, pass: false });
+    return out;
+  }
+  function winRows(len, h, rows, cfg = {}) {
+    const out = [];
+    for (let r = 0; r < rows; r++) {
+      const base = (cfg.sill ?? 1.15) + r * (cfg.rowH ?? 3.1);
+      if (base + (cfg.h ?? 1.5) > h - 0.4) continue;
+      for (const o of wins(len, rows === 1 ? 3 : (cfg.count ?? 3), cfg)) { o.sill = base; out.push(o); }
+    }
+    return out;
+  }
+
+  // 空心建筑：四面拱窗墙 + 地板 + 屋顶 + 女儿墙
+  // faces: {N,S,E,W} 各自 {mat, openings}，door 可放于任意面
+  function hollowBlock(cfg) {
+    const { x, z, w, d, h, mat, faces = {}, roofMat = 'concrete', t = 0.36, roofY = h, noRoof = false, mapKind = 'bld' } = cfg;
+    const mats = { N: faces.N?.mat ?? mat, S: faces.S?.mat ?? mat, E: faces.E?.mat ?? mat, W: faces.W?.mat ?? mat };
+    const ops = { N: faces.N?.openings ?? [], S: faces.S?.openings ?? [], E: faces.E?.openings ?? [], W: faces.W?.openings ?? [] };
+    // N=-z, S=+z (沿 X)；E=+x, W=-x (沿 Z)
+    archWall(mats.N, w, h, t, x, 0, z - d / 2, 0, ops.N, { map: mapKind });
+    archWall(mats.S, w, h, t, x, 0, z + d / 2, 0, ops.S, {});
+    archWall(mats.E, d, h, t, x + w / 2, 0, z, Math.PI / 2, ops.E, {});
+    archWall(mats.W, d, h, t, x - w / 2, 0, z, Math.PI / 2, ops.W, {});
+    // 地台
+    box(cfg.floorMat || 'concfloor', w - 0.2, 0.07, d - 0.2, x, 0.02, z, 0, { solid: true, tile: 3.0 });
+    if (!noRoof) {
+      box(roofMat, w + 0.55, 0.34, d + 0.55, x, roofY, z, 0, { solid: true, tile: 2.8 });
+      // 女儿墙
+      const pw = 0.28, ph = cfg.parapet ?? 0.75;
+      box(mat, w + 0.55, ph, pw, x, roofY + 0.34, z - d / 2 - 0.14, 0, { solid: true });
+      box(mat, w + 0.55, ph, pw, x, roofY + 0.34, z + d / 2 + 0.14, 0, { solid: true });
+      box(mat, pw, ph, d, x - w / 2 - 0.14, roofY + 0.34, z, 0, { solid: true });
+      box(mat, pw, ph, d, x + w / 2 + 0.14, roofY + 0.34, z, 0, { solid: true });
+    }
+    mapRects.push({ x0: x - w / 2, x1: x + w / 2, z0: z - d / 2, z1: z + d / 2, kind: 'bld' });
+    return cfg;
+  }
+  // 屋顶杂物
+  function roofClutter(x, z, y, w, d, kinds = ['tank', 'ac', 'dish']) {
+    for (const k of kinds) {
+      if (k === 'tank') {
+        const tx = x + rr(-w * 0.25, w * 0.25), tz = z + rr(-d * 0.25, d * 0.25);
+        cyl('rust', 0.9, 0.9, 1.8, tx, y + 0.35, tz, 12, { solid: true });
+        box('metalDark', 2.0, 0.12, 2.0, tx, y + 0.35 + 1.8, tz, rr(0, 1), { solid: true });
+        for (const [dx, dz] of [[-0.7, -0.7], [0.7, -0.7], [-0.7, 0.7], [0.7, 0.7]]) box('metalDark', 0.1, 1.1, 0.1, tx + dx, y + 0.35, tz + dz, 0, { solid: true });
+      } else if (k === 'ac') {
+        box('metalGal', 1.4, 0.9, 0.8, x + rr(-w * 0.3, w * 0.3), y + 0.35, z + rr(-d * 0.3, d * 0.3), rr(0, 1.5), { solid: true });
+      } else if (k === 'dish') {
+        const dx = x + rr(-w * 0.3, w * 0.3), dz = z + rr(-d * 0.3, d * 0.3);
+        cyl('metalGal', 0.05, 0.05, 1.2, dx, y + 0.35, dz, 6, { solid: true });
+        const g = new THREE.SphereGeometry(0.8, 10, 6, 0, Math.PI * 2, 0, Math.PI * 0.42);
+        g.rotateX(-1.0); g.translate(dx + 0.2, y + 1.65, dz);
+        pushBucket('metalGal', ni(g));
+        addCircle(dx + 0.2, dz, 0.55, y + 1.15, y + 2.1);
+      }
+    }
+  }
+
+  // 装饰：条纹雨棚
+  function awning(x, y, z, w, depth, ry = 0, matB = 'awningB') {
+    const g = new THREE.Group();
+    // 用两个三角斜面近似布篷：前后条纹交替
+    const n = 7, sw = w / n;
+    for (let i = 0; i < n; i++) {
+      const m = i % 2 ? matB : 'awningA';
+      const gg = new THREE.BoxGeometry(sw, 0.035, depth * 1.08);
+      gg.rotateX(-0.42);
+      const lx = -w / 2 + sw * (i + 0.5), ly = -Math.sin(0.42) * depth * 0.5 + 0.1;
+      gg.translate(lx, ly, depth * 0.5 * Math.cos(0.42));
+      gg.rotateY(ry);
+      gg.translate(x, y, z);
+      pushBucket(m, ni(gg));
+    }
+    // 支柱
+    const dx1 = Math.cos(ry), dz1 = -Math.sin(ry);
+    for (const s of [-1, 1]) {
+      box('metalDark', 0.07, y, 0.07, x + dx1 * s * (w / 2 - 0.1) + Math.sin(ry) * depth * 0.92, 0, z + dz1 * s * (w / 2 - 0.1) + Math.cos(ry) * depth * 0.92, 0, { solid: true });
+    }
+  }
+
+  // 木箱堆
+  function crateStack(x, z, n = 3, s = 1.0, y = 0) {
+    let cy = y;
+    for (let i = 0; i < n; i++) {
+      const sz = s * rr(0.75, 1.05);
+      box(i % 2 ? 'wood' : 'pbrick', sz, sz, sz, x + rr(-0.5, 0.5), cy, z + rr(-0.5, 0.5), rr(0, Math.PI * 0.5), { solid: true, tile: 1.2 });
+      cy += sz; if (i === 1) break;
+    }
+  }
+
+  // 电线杆 + 下垂电缆
+  const wireMat = new THREE.LineBasicMaterial({ color: 0x1c1a18, transparent: true, opacity: 0.85 });
+  const wireGeos = [];
+  function powerPole(x, z, h = 7.5, withLamp = false) {
+    cyl('wood', 0.13, 0.18, h, x, 0, z, 7, { solid: true });
+    box('wood', 2.2, 0.13, 0.13, x, h - 0.7, z, 0, { solid: false });
+    box('wood', 1.5, 0.11, 0.11, x, h - 1.5, z, 0, { solid: false });
+    for (const dx of [-0.95, 0, 0.95]) cyl('glass', 0.06, 0.08, 0.2, x + dx, h - 0.58, z, 6);
+    if (withLamp) {
+      box('metalDark', 1.1, 0.08, 0.08, x + 0.55, h - 2.3, z, 0, { solid: false });
+      box('emissive', 0.55, 0.12, 0.26, x + 1.05, h - 2.42, z, 0, { solid: false });
+      lamps.push([x + 1.05, h - 2.5, z]);
+    }
+    return { x, z, h };
+  }
+  function wire(a, b, sag = 1.2, dxa = 0, dxb = 0) {
+    const p0 = new THREE.Vector3(a.x + dxa, a.h - 0.58, a.z), p1 = new THREE.Vector3(b.x + dxb, b.h - 0.58, b.z);
+    const mid = p0.clone().lerp(p1, 0.5); mid.y -= sag;
+    const curve = new THREE.QuadraticBezierCurve3(p0, mid, p1);
+    wireGeos.push(curve.getPoints(14));
+  }
+  function cableBetween(ax, ay, az, bx, by, bz, sag = 0.8) {
+    const p0 = new THREE.Vector3(ax, ay, az), p1 = new THREE.Vector3(bx, by, bz);
+    const mid = p0.clone().lerp(p1, 0.5); mid.y -= sag;
+    wireGeos.push(new THREE.QuadraticBezierCurve3(p0, mid, p1).getPoints(10));
+  }
+
+  // 迷彩/织物 挂布
+  function hangingCloth(x, y, z, w, h, matKey = 'cloth1', ry = 0) {
+    // 略微波浪的平面
+    const g = new THREE.PlaneGeometry(w, h, 6, 4);
+    const pos = g.attributes.position;
+    for (let i = 0; i < pos.count; i++) { const px = pos.getX(i); pos.setZ(i, Math.sin(px * 2.3) * 0.06); }
+    g.computeVertexNormals();
+    g.rotateY(ry); g.translate(x, y - h / 2, z);
+    pushBucket(matKey, ni(g));
+  }
+
+  // 文字贴花（canvas）
+  const decalMats = {};
+  function decalTexture(text, o = {}) {
+    const key = text + '|' + JSON.stringify(o);
+    if (decalMats[key]) return decalMats[key];
+    const c = document.createElement('canvas'); c.width = 512; c.height = 128; const g = c.getContext('2d');
+    g.clearRect(0, 0, 512, 128);
+    g.font = `${o.weight || 900} ${o.size || 86}px "Arial Black", "PingFang SC", "Microsoft YaHei", Impact, sans-serif`;
+    g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.fillStyle = o.color || '#e8e2d2';
+    g.fillText(text, 256, 68);
+    // 做旧
+    const img = g.getImageData(0, 0, 512, 128), d = img.data;
+    for (let i = 0; i < d.length; i += 4) { if (d[i + 3] > 0 && Math.random() < (o.wear ?? 0.34)) { d[i + 3] = Math.random() * 90; } }
+    g.putImageData(img, 0, 0);
+    const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4;
+    const mat = new THREE.MeshStandardMaterial({ map: tex, transparent: true, roughness: 0.9, metalness: 0.0, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, envMapIntensity: 0.25 });
+    decalMats[key] = mat; return mat;
+  }
+  function decalPlane(text, w, h, x, y, z, ry = 0, o = {}) {
+    const mat = decalTexture(text, o);
+    const g = new THREE.PlaneGeometry(w, h);
+    g.rotateY(ry); g.translate(x, y, z);
+    const key = mat.uuid;
+    if (!decalBuckets.has(key)) decalBuckets.set(key, { mat, geos: [] });
+    decalBuckets.get(key).geos.push(ni(g));
+  }
+
+  // 地面平铺（大平面 + 分区地坪）
+  // 基础沙地：巨大平面延伸到地平线
+  {
+    const g = new THREE.PlaneGeometry(1400, 1400);
+    const uv = g.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * 140, uv.getY(i) * 140);
+    g.rotateX(-Math.PI / 2); g.translate(0, -0.06, 0);
+    pushBucket('ground', ni(g));
+  }
+
+  // 天空穹顶（沙尘暖色地平线 + 灰蓝天顶 + 太阳光晕）
+  const SUN_DIR0 = new THREE.Vector3(0.60, 0.20, 0.38).normalize();
+  {
+    const skyMat = new THREE.ShaderMaterial({
+      side: THREE.BackSide, depthWrite: false, fog: false,
+      uniforms: { sunDir: { value: SUN_DIR0.clone() }, cHorizon: { value: new THREE.Color(0xe8b57a) }, cMid: { value: new THREE.Color(0x9fa39e) }, cTop: { value: new THREE.Color(0x4a5a66) } },
+      vertexShader: `precision highp float; varying vec3 vDir; void main(){ vDir = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+      fragmentShader: `precision highp float; varying vec3 vDir; uniform vec3 sunDir, cHorizon, cMid, cTop;
+        float hash21(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
+        float vnoise(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.0-2.0*f);
+          float a = hash21(i), b = hash21(i+vec2(1.0,0.0)), c = hash21(i+vec2(0.0,1.0)), d = hash21(i+vec2(1.0,1.0));
+          return mix(mix(a,b,f.x), mix(c,d,f.x), f.y); }
+        float fbm(vec2 p){ float v = 0.0, a = 0.5; for(int i=0;i<4;i++){ v += a*vnoise(p); p = p*2.03 + vec2(17.3, 9.1); a *= 0.5; } return v; }
+        void main(){
+          vec3 d = normalize(vDir); float h = clamp(d.y, -0.2, 1.0);
+          float t1 = smoothstep(-0.02, 0.22, h); float t2 = smoothstep(0.10, 0.78, h);
+          vec3 col = mix(cHorizon, cMid, t1); col = mix(col, cTop, t2);
+          vec3 sd = normalize(sunDir);
+          float s = max(dot(d, sd), 0.0);
+          // 太阳盘 + 双层光晕 + 地平线暖霾
+          col += vec3(1.0, 0.82, 0.58) * (pow(s, 700.0) * 2.1 + pow(s, 120.0) * 0.40 + pow(s, 10.0) * 0.13 + pow(s, 2.2) * 0.06);
+          col += vec3(1.0, 0.72, 0.45) * pow(s, 4.0) * 0.08 * smoothstep(0.42, 0.0, d.y);
+          // 暴雨夜空：只保留平滑的云带暗纹（纯三角函数，无噪声哈希、无高倍 UV，任何手机 GPU 都不会出块状伪影）
+          if (d.y > 0.015) {
+            float band = sin(d.x * 3.1 + d.z * 1.7) * 0.5 + sin(d.x * 5.3 - d.z * 2.9 + 1.3) * 0.3 + sin(d.x * 1.4 + d.z * 4.1 + 2.1) * 0.2;
+            float band2 = sin(d.x * 8.0 - d.z * 6.0 + band * 1.6);
+            float cloud = smoothstep(0.18, 0.72, band * 0.55 + band2 * 0.22 + 0.35) * smoothstep(0.02, 0.24, d.y);
+            col = mix(col, vec3(0.42, 0.40, 0.38), cloud * 0.42);
+          }
+          // 地平线以下压暗融入雾色
+          col = mix(col, cHorizon * 0.86, smoothstep(0.02, -0.10, d.y));
+          gl_FragColor = vec4(col, 1.0);
+        }`,
+    });
+    const dome = new THREE.Mesh(new THREE.SphereGeometry(900, 32, 16), skyMat);
+    dome.renderOrder = -10; dome.frustumCulled = false; scene.add(dome);
+    scene.background = new THREE.Color(0xb3a795);
+  }
+
+  // 远景山脉：三层起伏山脊环
+  {
+    const mMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1, metalness: 0, flatShading: true, envMapIntensity: 0.12, vertexColors: true });
+    function ridgeRing(radius, hMax, hMin, topColor, botColor, seed, steps = 180) {
+      const pos = [], col = []; const tc = new THREE.Color(topColor), bc = new THREE.Color(botColor);
+      const hAt = (a) => {
+        let v = 0.45 + 0.26 * Math.sin(a * 3 + seed) + 0.2 * Math.sin(a * 7.3 + seed * 2.1) + 0.14 * Math.sin(a * 13.7 + seed * 0.7) + 0.08 * Math.sin(a * 29 + seed * 3.3) + 0.05 * Math.sin(a * 53 + seed * 1.9);
+        v = Math.max(0.06, Math.min(1.25, v));
+        const rj = 1 + 0.07 * Math.sin(a * 2 + seed) + 0.035 * Math.sin(a * 5.3 + seed * 2);
+        return { h: hMin + (hMax - hMin) * v, r: radius * rj };
+      };
+      const pushV = (a, rr, y, c1, c2, t) => { // t: 0 底 1 顶
+        pos.push(Math.sin(a) * rr, y, Math.cos(a) * rr);
+        const cc = c1.clone().lerp(c2, t); col.push(cc.r, cc.g, cc.b);
+      };
+      for (let i = 0; i < steps; i++) {
+        const a0 = (i / steps) * Math.PI * 2, a1 = ((i + 1) / steps) * Math.PI * 2;
+        const p0 = hAt(a0), p1 = hAt(a1);
+        const tiers = 4;
+        for (let k = 0; k < tiers; k++) {
+          const t0 = k / tiers, t1 = (k + 1) / tiers;
+          const r00 = p0.r * (1 - 0.24 * t0), r01 = p0.r * (1 - 0.24 * t1), r10 = p1.r * (1 - 0.24 * t0), r11 = p1.r * (1 - 0.24 * t1);
+          const y00 = -6 + (p0.h + 6) * t0, y01 = -6 + (p0.h + 6) * t1, y10 = -6 + (p1.h + 6) * t0, y11 = -6 + (p1.h + 6) * t1;
+          const sh0 = 0.86 + 0.14 * Math.sin(a0 * 9 + k), sh1 = 0.86 + 0.14 * Math.sin(a1 * 9 + k);
+          const c00 = bc.clone().lerp(tc, t0 * sh0), c01 = bc.clone().lerp(tc, t1 * sh0), c10 = bc.clone().lerp(tc, t0 * sh1), c11 = bc.clone().lerp(tc, t1 * sh1);
+          // 两个三角形
+          pushV(a0, r00, y00, c00, c00, 0); pushV(a1, r10, y10, c10, c10, 0); pushV(a1, r11, y11, c11, c11, 0);
+          pushV(a0, r00, y00, c00, c00, 0); pushV(a1, r11, y11, c11, c11, 0); pushV(a0, r01, y01, c01, c01, 0);
+        }
+      }
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); g.computeVertexNormals();
+      const mesh = new THREE.Mesh(g, mMat); mesh.frustumCulled = false; scene.add(mesh);
+    }
+    ridgeRing(420, 78, 26, 0x8d7f6c, 0x7c6f5d, 1.3, 260);
+    ridgeRing(600, 150, 50, 0x8a7f72, 0x81766a, 4.1, 240);
+    ridgeRing(820, 250, 90, 0x8b8580, 0x837d78, 7.7, 220);
+  }
+
+  // ============================================================
+  //  路面 / 广场 / 码头地坪
+  // ============================================================
+  function slab(mat, x0, x1, z0, z1, y = 0.01, tile = 4) {
+    const w = x1 - x0, d = z1 - z0;
+    const g = new THREE.BoxGeometry(w, 0.06, d);
+    uvBox(g, w, 0.06, d, tile || TEXDEF[mat].tile);
+    g.translate((x0 + x1) / 2, y - 0.03 + 0.03, (z0 + z1) / 2);
+    pushBucket(mat, ni(g));
+  }
+  // 主权大道（南北）
+  slab('asphalt', -8.5, 8.5, -104, 104, 0.015, 5.5);
+  // 港口路（东西，穿过断桥下方）
+  slab('asphalt', -104, 104, -21.5, -10.5, 0.02, 5.5);
+  // 老城广场
+  slab('cobble', -79, -33, 36, 70, 0.03, 2.8);
+  // 港区地坪
+  slab('concfloor', 9.5, 104, -104, -24, 0.02, 4.5);
+  // 西港仓库区地坪
+  slab('concfloor', -104, -9.5, -104, -26, 0.02, 4.5);
+  // 老城其余地面：压一层沙土
+  slab('sand', -104, -9.5, -24, 104, 0.012, 4.5);
+
+  // 道路标线
+  for (let z = -100; z < 104; z += 6) { if (z > -24 && z < -8) continue; box('paintW', 0.18, 0.012, 2.4, 0, 0.045, z, 0, { solid: false, uv: false }); }
+  for (let x = -100; x < 104; x += 6) { if (x > -10 && x < 10) continue; box('paintW', 2.4, 0.012, 0.16, x, 0.05, -16, 0, { solid: false, uv: false }); }
+  // 港区停车/堆场黄线
+  for (let x = 14; x < 102; x += 5) box('paintY', 0.12, 0.014, 30, x, 0.05, -98, 0, { solid: false, uv: false });
+  for (let i = 0; i < 9; i++) box('paintY', 5.0, 0.014, 0.12, 44 + i * 5, 0.05, -14.5, 0, { solid: false, uv: false });
+
+  // 沙堆/沙浪（打破柏油边缘）
+  function sandPatch(x, z, w, d, ry = 0, y = 0.055) {
+    // 羽化边缘的沙地贴花：不再用硬边矩形，让沙土自然渗入柏油/石板/混凝土
+    const g = new THREE.PlaneGeometry(w, d, 4, 4);
+    const pa = g.attributes.position;
+    let sd2 = (x * 131 + z * 977) | 0; const rx = () => { sd2 = (sd2 * 1664525 + 1013904223) | 0; return (sd2 >>> 0) / 4294967296; };
+    for (let i = 0; i < pa.count; i++) {
+      const ix = Math.round(pa.getX(i) / (w / 4)), iy = Math.round(pa.getY(i) / (d / 4));
+      if (Math.abs(ix) > 1 || Math.abs(iy) > 1) { pa.setX(i, pa.getX(i) * (0.90 + rx() * 0.15)); pa.setY(i, pa.getY(i) * (0.90 + rx() * 0.15)); }
+    }
+    const uv = g.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * (w / 3.4), uv.getY(i) * (d / 3.4));
+    g.rotateX(-Math.PI / 2); if (ry) g.rotateY(ry); g.translate(x, y, z);
+    pushBucket('sandPatch', ni(g));
+    mapRects.push({ x0: x - w / 2, x1: x + w / 2, z0: z - d / 2, z1: z + d / 2, kind: 'sand' });
+  }
+  sandPatch(-9.5, 78, 12, 34, 0.15); sandPatch(10, 16, 10, 26, -0.1); sandPatch(-2, -62, 9, 22, 0.05);
+  sandPatch(-56, 24, 28, 9, 0.05); sandPatch(34, -23, 14, 7, 0); sandPatch(-88, 22, 20, 24, 0.1); sandPatch(58, 72, 40, 30, 0.1, 0.04);
+  sandPatch(-24, 88, 22, 24, 0.05);
+  // 老城广场 / 主干道 / 港区地坪交界处的过渡沙带：打散直线拼缝
+  sandPatch(-33.5, 53, 16, 46, 0.06, 0.04); sandPatch(-78.5, 52, 17, 42, -0.08, 0.04);
+  sandPatch(-56, 35.5, 56, 14, 0.03, 0.045); sandPatch(-56, 70.5, 58, 15, -0.04, 0.045);
+  sandPatch(-12, 58, 15, 56, 0.05, 0.035); sandPatch(-11.5, 92, 16, 34, -0.06, 0.035);
+  sandPatch(11.5, 34, 15, 46, 0.05, 0.03); sandPatch(-11.5, -52, 14, 52, 0.05, 0.03);
+  sandPatch(11.5, -72, 15, 54, -0.05, 0.03); sandPatch(-58, -25.5, 62, 12, 0.02, 0.03);
+  sandPatch(56, -23.5, 44, 11, -0.02, 0.03);
+
+  // ============================================================
+  //  细节贴花（程序化贴图）：污渍 / 油渍 / 裂缝 / 井盖 / 警示带 / 导向箭头 / 积水 / 墙渍 / 海报 / 涂鸦
+  // ============================================================
+  const detailBuckets = new Map(); // mat -> { mat, ro, geos }
+  {
+    let sd = 1337; const R = () => { sd = (sd * 1664525 + 1013904223) >>> 0; return sd / 4294967296; };
+    const mkTex = (w, h, draw) => { const c = document.createElement('canvas'); c.width = w; c.height = h; const g = c.getContext('2d'); draw(g, w, h); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; return t; };
+    const blot = (g, x, y, r, c0, c1) => { const gr = g.createRadialGradient(x, y, 0, x, y, r); gr.addColorStop(0, c0); gr.addColorStop(1, c1); g.fillStyle = gr; g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2); g.fill(); };
+    const texGrunge = mkTex(256, 256, (g) => { g.clearRect(0, 0, 256, 256); for (let i = 0; i < 34; i++) blot(g, R() * 256, R() * 256, 18 + R() * 58, `rgba(42,33,24,${0.10 + R() * 0.15})`, 'rgba(42,33,24,0)'); for (let i = 0; i < 10; i++) blot(g, R() * 256, R() * 256, 8 + R() * 20, `rgba(18,14,10,${0.14 + R() * 0.18})`, 'rgba(18,14,10,0)'); });
+    const texOil = mkTex(256, 256, (g) => {
+      g.clearRect(0, 0, 256, 256);
+      blot(g, 128, 128, 118, 'rgba(8,8,10,0.82)', 'rgba(8,8,10,0)');
+      for (let i = 0; i < 14; i++) { const a = R() * 6.28, d = 30 + R() * 70; blot(g, 128 + Math.cos(a) * d, 128 + Math.sin(a) * d, 18 + R() * 34, 'rgba(6,6,8,0.7)', 'rgba(6,6,8,0)'); }
+      g.globalCompositeOperation = 'source-atop'; const hi = g.createLinearGradient(60, 40, 190, 200); hi.addColorStop(0, 'rgba(90,110,140,0)'); hi.addColorStop(0.5, 'rgba(110,130,160,0.25)'); hi.addColorStop(1, 'rgba(90,110,140,0)'); g.fillStyle = hi; g.fillRect(0, 0, 256, 256); g.globalCompositeOperation = 'source-over';
+    });
+    const texCrack = mkTex(256, 256, (g) => {
+      g.clearRect(0, 0, 256, 256); g.strokeStyle = 'rgba(14,12,10,0.7)'; g.lineCap = 'round';
+      for (let k = 0; k < 4; k++) {
+        let x = R() * 256, y = 256, a = -Math.PI / 2 + (R() - 0.5) * 0.9; g.lineWidth = 2.2 + R() * 1.6; g.beginPath(); g.moveTo(x, y);
+        for (let s = 0; s < 14; s++) { a += (R() - 0.5) * 0.9; x += Math.cos(a) * 18; y += Math.sin(a) * 18; g.lineTo(x, y); if (R() < 0.3) { g.stroke(); g.lineWidth *= 0.7; g.moveTo(x, y); } }
+        g.stroke();
+      }
+    });
+    const texManhole = mkTex(256, 256, (g) => {
+      g.clearRect(0, 0, 256, 256); g.fillStyle = 'rgba(10,9,8,0.5)'; g.beginPath(); g.arc(128, 128, 124, 0, 6.29); g.fill();
+      g.fillStyle = '#33302c'; g.beginPath(); g.arc(128, 128, 112, 0, 6.29); g.fill();
+      g.strokeStyle = '#15130f'; g.lineWidth = 8; g.beginPath(); g.arc(128, 128, 112, 0, 6.29); g.stroke(); g.lineWidth = 4; g.beginPath(); g.arc(128, 128, 86, 0, 6.29); g.stroke();
+      g.lineWidth = 7; for (let i = -3; i <= 3; i++) { g.beginPath(); g.moveTo(128 + i * 24, 46); g.lineTo(128 + i * 24, 210); g.stroke(); g.beginPath(); g.moveTo(46, 128 + i * 24); g.lineTo(210, 128 + i * 24); g.stroke(); }
+      for (let i = 0; i < 12; i++) { const a = i / 12 * 6.283; blot(g, 128 + Math.cos(a) * 98, 128 + Math.sin(a) * 98, 7, 'rgba(90,58,34,0.55)', 'rgba(90,58,34,0)'); }
+    });
+    const texHazard = mkTex(256, 64, (g) => {
+      g.fillStyle = '#c79b22'; g.fillRect(0, 0, 256, 64); g.fillStyle = '#1a1714';
+      for (let i = -2; i < 8; i++) { g.beginPath(); g.moveTo(i * 40, 0); g.lineTo(i * 40 + 20, 0); g.lineTo(i * 40 + 52, 64); g.lineTo(i * 40 + 32, 64); g.closePath(); g.fill(); }
+      g.globalCompositeOperation = 'destination-out'; for (let i = 0; i < 120; i++) { g.fillStyle = `rgba(0,0,0,${0.15 + R() * 0.5})`; g.fillRect(R() * 256, R() * 64, 2 + R() * 7, 2 + R() * 4); } g.globalCompositeOperation = 'source-over';
+    });
+    const texArrow = mkTex(128, 256, (g) => {
+      g.clearRect(0, 0, 128, 256); g.fillStyle = 'rgba(222,214,196,0.85)'; g.beginPath(); g.moveTo(64, 12); g.lineTo(112, 100); g.lineTo(80, 100); g.lineTo(80, 244); g.lineTo(48, 244); g.lineTo(48, 100); g.lineTo(16, 100); g.closePath(); g.fill();
+      g.globalCompositeOperation = 'destination-out'; for (let i = 0; i < 90; i++) { g.fillStyle = `rgba(0,0,0,${0.2 + R() * 0.55})`; g.fillRect(R() * 128, R() * 256, 2 + R() * 8, 2 + R() * 6); } g.globalCompositeOperation = 'source-over';
+    });
+    const texPuddle = mkTex(256, 256, (g) => {
+      g.clearRect(0, 0, 256, 256);
+      for (let i = 0; i < 26; i++) { const a = R() * 6.28, d = R() * 62; blot(g, 128 + Math.cos(a) * d, 128 + Math.sin(a) * d * 0.86, 30 + R() * 44, 'rgba(255,255,255,0.36)', 'rgba(255,255,255,0)'); }
+      blot(g, 128, 128, 98, 'rgba(255,255,255,0.30)', 'rgba(255,255,255,0)');
+    });
+    const poster = (title, sub, bg, fg, ac) => mkTex(192, 256, (g) => {
+      g.fillStyle = bg; g.fillRect(0, 0, 192, 256); g.strokeStyle = ac; g.lineWidth = 10; g.strokeRect(8, 8, 176, 240);
+      g.fillStyle = fg; g.textAlign = 'center'; g.font = '900 46px "Arial Black", Impact, "Microsoft YaHei", sans-serif'; g.fillText(title, 96, 82);
+      g.font = '700 19px "Arial Black", "Microsoft YaHei", sans-serif'; g.fillText(sub, 96, 118); g.fillStyle = ac; g.fillRect(28, 136, 136, 6);
+      g.fillStyle = fg; for (let i = 0; i < 5; i++) g.fillRect(30, 156 + i * 15, 60 + R() * 72, 5);
+      g.globalCompositeOperation = 'destination-out'; for (let i = 0; i < 30; i++) { g.fillStyle = `rgba(0,0,0,${0.22 + R() * 0.6})`; g.beginPath(); g.arc(R() * 192, R() * 256, 4 + R() * 14, 0, 6.29); g.fill(); }
+      g.globalCompositeOperation = 'source-over'; g.fillStyle = 'rgba(30,24,18,0.20)'; g.fillRect(0, 0, 192, 256);
+    });
+    const graff = (text, color) => mkTex(512, 192, (g) => {
+      g.clearRect(0, 0, 512, 192); g.save(); g.translate(256, 108); g.rotate(-0.05); g.textAlign = 'center'; g.textBaseline = 'middle'; g.font = '900 124px "Arial Black", Impact, sans-serif';
+      g.shadowColor = color; g.shadowBlur = 14; g.fillStyle = color; g.fillText(text, 0, 0); g.shadowBlur = 0;
+      g.globalCompositeOperation = 'destination-out'; for (let i = 0; i < 420; i++) { g.fillStyle = `rgba(0,0,0,${0.15 + R() * 0.55})`; g.fillRect((R() - 0.5) * 480, (R() - 0.5) * 150, 1 + R() * 4, 1 + R() * 4); }
+      g.restore(); g.fillStyle = color; g.globalAlpha = 0.5; for (let i = 0; i < 9; i++) { const x = 60 + R() * 392; g.fillRect(x, 128 + R() * 20, 2 + R() * 3, 14 + R() * 42); } g.globalAlpha = 1;
+    });
+    const texDrip = mkTex(256, 256, (g) => {
+      g.clearRect(0, 0, 256, 256);
+      for (let i = 0; i < 46; i++) { const x = R() * 256, w = 3 + R() * 14, top = R() * 90, len = 90 + R() * 150; const gr = g.createLinearGradient(0, top, 0, top + len); gr.addColorStop(0, 'rgba(42,34,24,0)'); gr.addColorStop(0.35, `rgba(42,34,24,${0.16 + R() * 0.22})`); gr.addColorStop(1, 'rgba(30,26,18,0)'); g.fillStyle = gr; g.fillRect(x, top, w, len); }
+      g.fillStyle = 'rgba(46,52,30,0.20)'; g.fillRect(0, 210, 256, 46);
+      for (let i = 0; i < 30; i++) blot(g, R() * 256, 232 + R() * 20, 10 + R() * 24, 'rgba(38,44,26,0.28)', 'rgba(38,44,26,0)');
+    });
+    const texBio = mkTex(256, 256, (g) => {
+      g.clearRect(0, 0, 256, 256); g.fillStyle = '#d3ab24'; g.beginPath(); g.arc(128, 118, 104, 0, 6.29); g.fill();
+      g.strokeStyle = '#14130f'; g.lineWidth = 9; g.beginPath(); g.arc(128, 118, 104, 0, 6.29); g.stroke();
+      g.strokeStyle = '#14130f'; g.lineWidth = 15; g.lineCap = 'round';
+      for (let i = 0; i < 3; i++) { const a = i * 2.094 - 1.5708; g.beginPath(); g.arc(128 + Math.cos(a) * 36, 118 + Math.sin(a) * 36, 38, a - 1.12, a + 1.12); g.stroke(); }
+      g.fillStyle = '#14130f'; g.beginPath(); g.arc(128, 118, 21, 0, 6.29); g.fill();
+      g.font = '900 30px "Microsoft YaHei", "Arial Black", sans-serif'; g.textAlign = 'center'; g.fillText('生物危害', 128, 250);
+      g.globalCompositeOperation = 'destination-out'; for (let i = 0; i < 70; i++) { g.fillStyle = `rgba(0,0,0,${0.15 + R() * 0.5})`; g.fillRect(R() * 256, R() * 256, 2 + R() * 7, 2 + R() * 5); } g.globalCompositeOperation = 'source-over';
+    });
+    const texQuar = mkTex(192, 256, (g) => {
+      g.fillStyle = '#15191a'; g.fillRect(0, 0, 192, 256); g.fillStyle = '#d6b228'; g.fillRect(0, 0, 192, 54);
+      g.fillStyle = '#14130f'; g.font = '900 38px "Microsoft YaHei", "Arial Black", sans-serif'; g.textAlign = 'center'; g.fillText('隔离区', 96, 41);
+      g.fillStyle = '#ddd5bd'; g.font = '700 18px "Arial Black", sans-serif'; g.fillText('QUARANTINE · 07', 96, 84);
+      g.strokeStyle = '#e06a2a'; g.lineWidth = 10; for (let i = 0; i < 3; i++) { const a = i * 2.094 - 1.5708; g.beginPath(); g.arc(96 + Math.cos(a) * 27, 140 + Math.sin(a) * 27, 27, a - 1.1, a + 1.1); g.stroke(); }
+      g.fillStyle = '#e06a2a'; g.beginPath(); g.arc(96, 140, 11, 0, 6.29); g.fill();
+      g.fillStyle = '#ddd5bd'; g.font = '700 15px "Microsoft YaHei", sans-serif'; g.fillText('感染者活动区 · 禁止通行', 96, 196);
+      g.fillStyle = '#d6b228'; g.fillRect(20, 214, 152, 7); g.fillStyle = '#ddd5bd'; g.font = '700 13px sans-serif'; g.fillText('BLACKSITE PROTOCOL / ASH-04', 96, 238);
+      g.globalCompositeOperation = 'destination-out'; for (let i = 0; i < 26; i++) { g.fillStyle = `rgba(0,0,0,${0.2 + R() * 0.6})`; g.beginPath(); g.arc(R() * 192, R() * 256, 4 + R() * 14, 0, 6.29); g.fill(); } g.globalCompositeOperation = 'source-over';
+    });
+    const texToxic = mkTex(256, 256, (g) => { g.clearRect(0, 0, 256, 256); for (let i = 0; i < 26; i++) { const a = R() * 6.28, d = R() * 66; blot(g, 128 + Math.cos(a) * d, 128 + Math.sin(a) * d * 0.85, 24 + R() * 36, 'rgba(150,245,70,0.30)', 'rgba(150,245,70,0)'); } for (let i = 0; i < 10; i++) blot(g, 128 + (R() - 0.5) * 120, 128 + (R() - 0.5) * 120, 5 + R() * 10, 'rgba(220,255,120,0.26)', 'rgba(220,255,120,0)'); });
+    const defs = {
+      grunge: { tex: texGrunge, rough: 0.96, metal: 0.0, env: 0.22 },
+      bio: { tex: texBio, rough: 0.9, metal: 0.0, env: 0.2 },
+      quar: { tex: texQuar, rough: 0.9, metal: 0.0, env: 0.2 },
+      toxic: { tex: texToxic, rough: 0.32, metal: 0.25, env: 0.95, color: 0xa8ff6a },
+      post4: { tex: poster('黑域', 'BLACKSITE 协议', '#1a1e1e', '#dfd8c2', '#c9df32'), rough: 0.92, metal: 0.0, env: 0.2 },
+      post5: { tex: poster('防疫', '感染区 禁止通行', '#1a1816', '#e8dcc0', '#d8682a'), rough: 0.92, metal: 0.0, env: 0.2 },
+      tag4: { tex: graff('BLACKSITE', '#cfe23a'), rough: 0.9, metal: 0.0, env: 0.15 },
+      oil: { tex: texOil, rough: 0.20, metal: 0.55, env: 0.95 },
+      crack: { tex: texCrack, rough: 0.95, metal: 0.0, env: 0.2 },
+      manhole: { tex: texManhole, rough: 0.52, metal: 0.72, env: 0.75 },
+      hazard: { tex: texHazard, rough: 0.85, metal: 0.05, env: 0.25 },
+      arrow: { tex: texArrow, rough: 0.88, metal: 0.0, env: 0.22 },
+      puddle: { tex: texPuddle, rough: 0.24, metal: 0.28, env: 0.42, color: 0x59666a },
+      drip: { tex: texDrip, rough: 0.95, metal: 0.0, env: 0.15 },
+      post1: { tex: poster('黑域', 'TIDE 港务招聘', '#d6ccb0', '#2b2620', '#9c3626'), rough: 0.92, metal: 0.0, env: 0.2 },
+      post2: { tex: poster('通缉', 'WANTED · 悬赏', '#c9b88f', '#241d18', '#7a2318'), rough: 0.92, metal: 0.0, env: 0.2 },
+      post3: { tex: poster('修理', 'REPAIR 24H', '#d9c25a', '#1d1a16', '#26221c'), rough: 0.92, metal: 0.0, env: 0.2 },
+      tag1: { tex: graff('ASH', '#c8402e'), rough: 0.9, metal: 0.0, env: 0.15 },
+      tag2: { tex: graff('NO GODS', '#d8d2c2'), rough: 0.9, metal: 0.0, env: 0.15 },
+      tag3: { tex: graff('TIDE', '#3fb9d6'), rough: 0.9, metal: 0.0, env: 0.15 },
+    };
+    const dm = {};
+    for (const [k, d] of Object.entries(defs)) {
+      const p = { map: d.tex, transparent: true, roughness: d.rough, metalness: d.metal, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3, envMapIntensity: d.env };
+      if (d.color) p.color = new THREE.Color(d.color);
+      dm[k] = new THREE.MeshStandardMaterial(p);
+    }
+    const detail = (k, w, h, x, y, z, rx = 0, ry = 0) => {
+      const g = new THREE.PlaneGeometry(w, h); if (rx) g.rotateX(rx); if (ry) g.rotateY(ry); g.translate(x, y, z);
+      const mat = dm[k]; if (!detailBuckets.has(mat)) detailBuckets.set(mat, { mat, geos: [] });
+      detailBuckets.get(mat).geos.push(g.toNonIndexed());
+    };
+    const gd = (k, w, d, x, z, y, rot = 0) => detail(k, w, d, x, y, z, -Math.PI / 2, rot); // 地面贴花
+    const wd = (k, w, h, x, y, z, ry = 0) => { // 墙面贴花：自动外推 0.03 防止闪面
+      const ox = Math.sin(ry) * 0.03, oz = Math.cos(ry) * 0.03; detail(k, w, h, x + ox, y, z + oz, 0, ry);
+    };
+    const YA = 0.056, YC = 0.062, YP = 0.072, YS = 0.054; // 柏油 / 港区混凝土 / 广场石板 / 沙土 表面高度
+    // —— 主权大道（柏油路）——
+    for (const [x, z] of [[2.6, 62], [-3, 34], [1.8, 4], [-2.2, -36], [3, -76], [0.5, 96]]) gd('manhole', 1.05, 1.05, x, z, YA, R() * 6);
+    for (const [x, z, s] of [[-2, 71, 2.4], [2.5, 48, 2.0], [-3.5, 20, 2.8], [1.5, -3, 2.2], [-2, -44, 2.6], [3, -66, 2.0], [-4, 12, 2.4], [3.8, 30, 1.8], [-1, 83, 2.2]]) gd('oil', s, s * 0.85, x, z, YA, R() * 6);
+    for (let i = 0; i < 16; i++) { const z = -96 + i * 12.4 + R() * 4; gd('grunge', 5 + R() * 5, 6 + R() * 7, (R() - 0.5) * 12, z, YA + 0.001, R() * 6); }
+    for (let i = 0; i < 9; i++) { const z = -88 + i * 21 + R() * 6; gd('crack', 2.2 + R() * 2.2, 2.2 + R() * 2.2, (R() - 0.5) * 13, z, YA + 0.002, R() * 6); }
+    gd('arrow', 1.15, 3.0, -2.2, 68, YA + 0.003, Math.PI); gd('arrow', 1.15, 3.0, 2.2, 56, YA + 0.003, 0); gd('arrow', 1.15, 3.0, -2.2, -46, YA + 0.003, Math.PI); gd('arrow', 1.15, 3.0, 2.2, -58, YA + 0.003, 0);
+    for (let x = -5.4; x <= 5.4; x += 2.7) gd('hazard', 2.6, 0.55, x, 79.4, YA + 0.004, 0); // 检查站警戒线
+    for (const [x, z, w, d, r] of [[-4.5, 58, 4.6, 2.6, 0.3], [3.8, 26, 5.0, 2.2, -0.2], [-1.5, -8, 4.2, 2.4, 0.1], [2.8, -58, 4.6, 2.6, -0.3], [-5, -84, 3.4, 2.0, 0.4], [4.6, 88, 3.0, 1.8, 0.2], [-2.5, 14, 3.2, 1.7, -0.4], [5.6, 44, 2.6, 1.6, 0.5]]) gd('puddle', w, d, x, z, YA + 0.005, r);
+    // —— 港区（集装箱码头/仓库区 混凝土）——
+    for (const [x, z] of [[40, -36], [66, -66], [20, -58], [84, -34], [-44, -36], [-76, -62], [-30, -88]]) gd('manhole', 1.1, 1.1, x, z, YC, R() * 6);
+    for (const [x, z, s] of [[24, -30, 2.6], [50, -56, 2.8], [70, -80, 2.2], [16, -70, 2.6], [64, -30, 2.2], [-60, -36, 2.6], [-40, -72, 2.4], [-86, -46, 2.2], [-18, -62, 2.4], [90, -62, 2.2]]) gd('oil', s, s * 0.85, x, z, YC, R() * 6);
+    for (let i = 0; i < 14; i++) gd('grunge', 6 + R() * 6, 6 + R() * 8, 14 + R() * 88, -28 - R() * 72, YC + 0.001, R() * 6);
+    for (let i = 0; i < 8; i++) gd('grunge', 6 + R() * 6, 6 + R() * 8, -100 + R() * 88, -28 - R() * 72, YC + 0.001, R() * 6);
+    for (let i = 0; i < 7; i++) gd('crack', 2.4 + R() * 2.4, 2.4 + R() * 2.4, (R() < 0.5 ? 12 + R() * 90 : -98 + R() * 86), -28 - R() * 72, YC + 0.002, R() * 6);
+    for (const [x, z, w, d, r] of [[18, -34, 5.2, 3.0, 0.2], [36, -60, 6.0, 3.2, -0.3], [58, -40, 4.6, 2.4, 0.5], [30, -88, 5.0, 2.6, 0.1], [78, -52, 5.4, 2.8, -0.2], [48, -74, 3.6, 2.0, 0.4], [88, -84, 4.0, 2.2, 0.6], [-72, -48, 5.0, 2.8, 0.3], [-82, -74, 4.4, 2.4, -0.4], [-30, -40, 4.0, 2.2, 0.2], [-54, -84, 5.0, 2.6, -0.1], [-24, -88, 3.4, 2.0, 0.5], [12, -90, 3.2, 1.9, 0.2]]) gd('puddle', w, d, x, z, YC + 0.004, r);
+    for (let x = 16; x <= 26; x += 2.6) gd('hazard', 2.5, 0.5, x, -27.2, YC + 0.003, 0); // 港区入口警戒线
+    // —— 老城广场（石板）——
+    gd('manhole', 1.0, 1.0, -58, 44, YP, 0.4); gd('manhole', 1.0, 1.0, -50, 64, YP, 2.1);
+    for (let i = 0; i < 8; i++) gd('grunge', 4 + R() * 4, 4 + R() * 5, -76 + R() * 40, 39 + R() * 28, YP + 0.001, R() * 6);
+    for (let i = 0; i < 4; i++) gd('crack', 2 + R() * 2, 2 + R() * 2, -74 + R() * 38, 40 + R() * 26, YP + 0.002, R() * 6);
+    for (const [x, z, w, d, r] of [[-62, 48, 4.0, 2.4, 0.2], [-48, 58, 3.4, 2.0, -0.3], [-54, 63, 2.8, 1.6, 0.5]]) gd('puddle', w, d, x, z, YP + 0.004, r);
+    // —— 老城沙土区 ——
+    for (let i = 0; i < 6; i++) gd('grunge', 4 + R() * 5, 4 + R() * 5, -100 + R() * 88, 26 + R() * 74, YS + 0.001, R() * 6);
+    gd('puddle', 3.4, 2.0, -88, 62, YS + 0.004, 0.3); gd('puddle', 2.8, 1.6, -22, 48, YS + 0.004, -0.2);
+    // —— 墙面：水渍 / 海报 / 涂鸦（贴在已有招牌同一墙面，向外推 3cm）——
+    wd('drip', 1.4, 3.6, -6.5, 1.8, 82.56, 0); wd('drip', 1.4, 3.6, 6.5, 1.8, 82.56, 0);
+    wd('post2', 1.15, 1.55, 6.5, 3.6, 82.56, 0); wd('post1', 1.15, 1.55, -6.5, 3.6, 82.56, 0);
+    // —— 末世科技/隔离区标识 ——
+    wd('bio', 1.55, 1.55, -6.5, 2.35, 82.56, 0); wd('quar', 1.25, 1.65, 6.5, 2.35, 82.56, 0);
+    wd('bio', 1.5, 1.5, 82.0, 3.3, -72.92, 0); wd('quar', 1.3, 1.7, 80.6, 2.5, -72.92, 0);
+    wd('bio', 1.5, 1.5, 67.6, 2.7, 71.08, 0); wd('quar', 1.3, 1.7, 69.4, 2.7, 71.08, 0);
+    wd('post4', 1.2, 1.6, -38.6, 2.4, -67.8, 0); wd('post5', 1.2, 1.6, 46.0, 1.9, -27.0, 0);
+    wd('tag4', 4.4, 1.5, 0, 6.25, 82.75, 0);
+    for (const [x, z, w, d, r] of [[2.4, 79.2, 4.6, 3.2, 0.3], [-5.2, 90.5, 3.6, 2.6, 0.9], [26, -32, 5.2, 3.4, 0.4], [-56, -50, 4.6, 3.0, 1.1], [44, -70, 4.2, 2.8, 0.2], [-64, 58, 4.0, 2.6, 0.6]]) gd('toxic', w, d, x, z, (z > 70 ? YA : (z > 0 ? YP : YC)) + 0.005, r);
+    wd('tag1', 2.4, 0.9, -12.0, 1.5, 82.77, 0); wd('tag3', 2.6, 1.0, 12.2, 1.2, 82.77, 0);
+    wd('drip', 5.0, 2.2, 82, 1.1, -72.92, 0); wd('post1', 1.1, 1.5, 78.7, 2.5, -72.92, 0); wd('post3', 1.1, 1.5, 85.3, 2.5, -72.92, 0); wd('tag2', 3.2, 1.2, 88.4, 4.2, -72.92, 0);
+    wd('drip', 7.0, 2.2, 70, 1.0, 71.08, 0); wd('post3', 1.2, 1.6, 66.3, 2.7, 71.08, 0); wd('post2', 1.2, 1.6, 73.7, 2.7, 71.08, 0); wd('tag1', 3.4, 1.3, 77.6, 3.6, 71.08, 0);
+    wd('drip', 8.0, 2.0, -30, 1.0, -67.8, 0); wd('post1', 1.15, 1.55, -34.4, 2.4, -67.8, 0); wd('post2', 1.15, 1.55, -26.0, 2.4, -67.8, 0); wd('tag3', 3.6, 1.4, -22.0, 3.2, -67.8, 0);
+    wd('drip', 9.0, 2.6, 0, 1.3, -100.78, 0); wd('post2', 1.2, 1.6, 3.6, 2.6, -100.78, 0); wd('tag1', 3.6, 1.4, -4.2, 3.3, -100.78, 0);
+  }
+
+  // ============================================================
+  //  南部检查站（出生点）
+  // ============================================================
+  {
+    // 横跨大道的警戒门架（残破）
+    box('concrete', 1.1, 7.2, 1.1, -6.5, 0, 82, 0, { solid: true });
+    box('concrete', 1.1, 7.2, 1.1, 6.5, 0, 82, 0, { solid: true });
+    box('corrugated', 15.5, 1.1, 0.35, 0, 7.2, 82, 0, { solid: false, tile: 3 });
+    box('dark', 13.5, 0.25, 0.1, 0, 7.05, 82.25, 0, { solid: false });
+    decalPlane('黑域协议 · 南部检查站', 7.6, 0.9, 0, 6.9, 82.34, 0, { color: '#d8cfb8', size: 54 });
+    // 门架两侧破墙
+    box('white', 10, 2.6, 0.5, -12.5, 0, 82.5, 0, { solid: true, map: 'wall' });
+    box('white', 8, 1.8, 0.5, 12.5, 0, 82.5, 0, { solid: true, map: 'wall' });
+    // 检查站岗亭（可进入）
+    hollowBlock({ x: 15, z: 92, w: 4.2, d: 4.2, h: 3.2, mat: 'concrete', roofMat: 'corrugated',
+      faces: { W: { mat: 'concrete', openings: [{ x: 0.2, w: 1.5, h: 2.4, sill: 0, arch: false, pass: true }, { x: -1.1, w: 0.8, h: 0.9, sill: 1.5, arch: false, pass: false }] }, S: { mat: 'white', openings: wins(4.2, 1, { w: 1.4, h: 1.0, sill: 1.4, arch: false }) } } });
+    crateStack(17.5, 95.5, 3, 0.9);
+    // 沙袋掩体（一排排小沙色软包）
+    function sandbags(x, z, n, ry, layer = 2) {
+      const g = new THREE.SphereGeometry(0.5, 8, 6);
+      for (let i = 0; i < n; i++) for (let l = 0; l < layer; l++) {
+        const gg = g.clone(); gg.scale(1.02, 0.36, 0.62); gg.rotateY(ry + rr(-0.12, 0.12));
+        gg.translate(x + Math.cos(ry) * (i * 0.86 - (n - 1) * 0.43) + Math.sin(ry) * l * 0.16, 0.15 + l * 0.24, z - Math.sin(ry) * (i * 0.86 - (n - 1) * 0.43) + Math.cos(ry) * l * 0.16);
+        pushBucket('sandbag', ni(gg));
+      }
+      const hw = (n - 1) * 0.43 + 0.51, hd = 0.33 + 0.05 + (layer - 1) * 0.05;
+      addObb(x + Math.sin(ry) * (layer - 1) * 0.08, z + Math.cos(ry) * (layer - 1) * 0.08, hw, hd, ry, 0.14, 0.33 + (layer - 1) * 0.24);
+    }
+    sandbags(-3.8, 88, 5, 0.05, 2); sandbags(3.8, 88, 5, -0.05, 2); sandbags(-4, 76.5, 6, 0, 2);
+    // 军用帐篷（帆布）
+    for (const [tx, tz, mat] of [[-10.5, 90, 'tarp'], [9.5, 96.5, 'tarp']]) {
+      const g = new THREE.CylinderGeometry(0, 2.9, 2.6, 4, 1, false); g.rotateY(Math.PI / 4); g.translate(tx, 1.3, tz);
+      pushBucket(mat, ni(g));
+      for (let k = 0; k < 4; k++) { const ya = 2.6 * k / 4, yb = 2.6 * (k + 1) / 4; const hw = 2.05 * (1 - ya / 2.6); addObb(tx, tz, hw, hw, 0, ya, yb); }
+    }
+    propQueue.push({ n: 'covered_car', x: -4.5, z: 96, ry: 0.25, s: 1.0 });
+    propQueue.push({ n: 'covered_car', x: 22, z: 79.5, ry: 1.4, s: 1.0 });
+    propQueue.push({ n: 'concrete_road_barrier', x: 1.5, z: 86.5, ry: 0.1, s: 1 });
+    propQueue.push({ n: 'concrete_road_barrier', x: -6.2, z: 73.5, ry: 1.55, s: 1 });
+    propQueue.push({ n: 'concrete_road_barrier', x: 6.2, z: 73.5, ry: 1.55, s: 1 });
+    propQueue.push({ n: 'old_military_crate', x: 11.8, z: 89.5, ry: 0.3, s: 1.0 });
+    propQueue.push({ n: 'Barrel_01', x: -8.2, z: 86.5, ry: 0.2, s: 1.0 });
+    propQueue.push({ n: 'barrel_03', x: -9.0, z: 87.4, ry: 1.2, s: 1.0 });
+    propQueue.push({ n: 'portable_generator', x: 19.5, z: 87.5, ry: -0.5, s: 1.0 });
+    propQueue.push({ n: 'metal_jerrycan', x: 13.2, z: 94.6, ry: 0.8, s: 1.0 });
+    // 广告牌
+    box('metalDark', 0.25, 5.5, 0.25, -19, 0, 98, 0, { solid: true }); box('metalDark', 0.25, 5.5, 0.25, -13, 0, 98, 0, { solid: true });
+    box('corrugated', 7.2, 2.6, 0.15, -16, 5.0, 98, 0, { solid: false, tile: 2.8 });
+    decalPlane('危险区域 · 禁止通行', 6.6, 1.2, -16, 6.6, 98.1, 0, { color: '#c9a43a', size: 52 });
+    decalPlane('RESTRICTED ZONE', 6.6, 0.8, -16, 5.6, 98.1, 0, { color: '#d9d2c0', size: 46 });
+  }
+
+  // ============================================================
+  //  老城广场（核心战斗区）
+  // ============================================================
+  {
+    // B1 商队旅馆：广场北侧，两层拱廊建筑（南面朝向广场）
+    const w1 = 24, d1 = 12, h1 = 7.4, x1 = -56, z1 = 28.5;
+    const arcade = [];
+    for (let i = 0; i < 5; i++) arcade.push({ x: -9.2 + i * 4.6, w: 2.9, h: 2.9, sill: 0, arch: true, pass: false });
+    for (const o of wins(w1, 5, { w: 1.25, h: 1.7, sill: 4.5 })) arcade.push(o);
+    hollowBlock({ x: x1, z: z1, w: w1, d: d1, h: h1, mat: 'white', roofMat: 'concrete', faces: {
+      S: { mat: 'white', openings: arcade },
+      N: { mat: 'cream', openings: winRows(w1, h1, 2, { arch: false, w: 1.1, h: 1.4 }) },
+      E: { mat: 'cream', openings: winRows(d1, h1, 2, { arch: true }) },
+      W: { mat: 'cream', openings: winRows(d1, h1, 2, { arch: true }) },
+    }});
+    // 拱廊柱（加厚视觉） & 阴影凹进
+    for (let i = 0; i < 6; i++) box('brick', 0.55, 3.0, 0.6, x1 - 11.5 + i * 4.6, 0, z1 + 6.25, 0, { solid: true });
+    // 木梁出檐
+    for (let i = 0; i < 16; i++) box('wood', 0.16, 0.18, 0.9, x1 - 11 + i * 1.45, h1 - 0.35, z1 + 6.45, 0, { solid: false, tile: 1.6 });
+    // 二层木阳台 + 遮阳篷
+    box('wood', 13, 0.16, 1.4, x1 - 4, 4.0, z1 + 6.9, 0, { solid: false, tile: 1.4 });
+    for (let i = 0; i < 14; i++) box('wood', 0.08, 0.9, 0.08, x1 - 10.4 + i * 1.0, 4.16, z1 + 7.55, 0, { solid: false });
+    box('wood', 13, 0.1, 0.1, x1 - 4, 5.05, z1 + 7.55, 0, { solid: false });
+    hangingCloth(x1 - 4, 5.0, z1 + 7.05, 5.5, 3.2, 'cloth3', 0);
+    hangingCloth(x1 + 5, 5.1, z1 + 7.1, 3.6, 4.0, 'cloth2', 0);
+    // 遮阳篷（广场摊位）
+    awning(x1 - 8.5, 2.7, z1 + 6.6, 3.4, 2.2, Math.PI, 'awningB');
+    awning(x1 + 2.5, 2.7, z1 + 6.6, 3.0, 2.0, Math.PI, 'awningC');
+    roofClutter(x1, z1, h1 + 0.34, w1, d1, ['tank', 'ac', 'dish']);
+
+    // B2 广场东侧建筑（砖墙 + 奶油墙）
+    const x2 = -28, z2 = 52, w2 = 11, d2 = 19, h2 = 8.6;
+    hollowBlock({ x: x2, z: z2, w: w2, d: d2, h: h2, mat: 'cream', roofMat: 'concrete', faces: {
+      W: { mat: 'brick', openings: [{ x: 4.5, w: 1.8, h: 2.7, sill: 0, arch: true, pass: true }, ...wins(d2, 4, { w: 1.0, h: 1.6, sill: 1.1 }), ...wins(d2, 3, { w: 1.0, h: 1.6, sill: 4.6 }).map(o => ({ ...o, x: o.x * 0.85 }))].filter((o, i, a) => i === 0 || Math.abs(o.x - 4.5) > 1.8 || o.sill > 0) },
+      E: { mat: 'cream', openings: winRows(d2, h2, 2, { arch: false, w: 1.1, h: 1.5 }) },
+      S: { mat: 'brick', openings: winRows(w2, h2, 2, { arch: true, count: 2 }) },
+      N: { mat: 'cream', openings: winRows(w2, h2, 2, { arch: true, count: 2 }) },
+    }});
+    awning(x2 - 5.8, 3.0, z2 - 3, 3.2, 2.3, -Math.PI / 2, 'awningB');
+    awning(x2 - 5.8, 3.0, z2 + 4, 2.8, 2.1, -Math.PI / 2, 'awningA');
+    box('wood', 0.16, 0.16, 6, x2 - 5.9, 5.4, z2 - 3, 0, { solid: false });
+    for (let i = 0; i < 4; i++) box('wood', 0.08, 0.08, 1.3, x2 - 5.9 + Math.sin(0) * 0, 5.0, z2 - 5.7 + i * 1.4, 0, { solid: false });
+    roofClutter(x2, z2, h2 + 0.34, w2, d2, ['ac', 'dish']);
+
+    // B3 广场西侧白墙建筑（带外楼梯到二层露台 => 可跑上去）
+    const x3 = -84, z3 = 50, w3 = 12, d3 = 20, h3 = 6.4;
+    hollowBlock({ x: x3, z: z3, w: w3, d: d3, h: h3, mat: 'white', roofMat: 'concrete', faces: {
+      E: { mat: 'white', openings: [{ x: -5.5, w: 1.9, h: 2.6, sill: 0, arch: true, pass: true }, ...wins(d3, 4, { w: 1.0, h: 1.6, sill: 1.25 })] },
+      W: { mat: 'cream', openings: winRows(d3, h3, 2, { arch: false, count: 3 }) },
+      N: { mat: 'cream', openings: winRows(w3, h3, 2, { arch: true, count: 2 }) },
+      S: { mat: 'white', openings: wins(w3, 2, { w: 1.1, h: 1.6, sill: 1.2 }) },
+    }});
+    // 屋顶露台：外挂钢梯（从南侧地面直升，简化为 22 级台阶沿 +z 方向）
+    {
+      const sx = x3 + 7.3; let y = 0;
+      const steps = 24, rise = (h3 + 0.34) / steps, dep = 0.42;
+      for (let i = 0; i < steps; i++) {
+        box('concrete', 1.5, 0.14, dep + 0.04, sx, i * rise, z3 + 4 + i * dep, 0, { solid: true, tile: 2 });
+      }
+      // 楼梯护墙 / 扶手
+      for (let i = 0; i < 6; i++) box('metalDark', 0.06, 1.0, 0.06, sx + 0.78, 0.4 + i * 1.15, z3 + 4.2 + i * 1.7, 0, { solid: false });
+      box('metalDark', 0.05, 0.05, 9.5, sx + 0.78, 1.85 + 5.3, z3 + 8.5, 0, { solid: false });
+    }
+    awning(x3 + 6.2, 3.0, z3 - 4, 3.2, 2.2, Math.PI / 2, 'awningC');
+    roofClutter(x3, z3, h3 + 0.34, w3, d3, ['tank', 'ac']);
+
+    // B4 广场南侧（可进入的商铺 · 有室内掩体）
+    const x4 = -54, z4 = 75, w4 = 20, d4 = 11, h4 = 6.2;
+    hollowBlock({ x: x4, z: z4, w: w4, d: d4, h: h4, mat: 'cream', roofMat: 'concrete', faces: {
+      N: { mat: 'white', openings: [{ x: -0.5, w: 2.2, h: 2.8, sill: 0, arch: true, pass: true }, ...wins(w4, 4, { w: 1.0, h: 1.5, sill: 1.15 }).filter(o => Math.abs(o.x + 0.5) > 2.0)] },
+      S: { mat: 'cream', openings: [{ x: 5.5, w: 1.6, h: 2.5, sill: 0, arch: true, pass: true }, ...wins(w4, 3, { w: 1.0, h: 1.4, sill: 1.2, arch: false })] },
+      E: { mat: 'brick', openings: winRows(d4, h4, 2, { arch: true, count: 2 }) },
+      W: { mat: 'brick', openings: winRows(d4, h4, 2, { arch: true, count: 2 }) },
+    }});
+    // 室内：木箱/货架/柜台
+    box('wood', 5.5, 1.1, 0.9, x4 - 4.5, 0.05, z4 + 1.2, 0.1, { solid: true, tile: 1.4 });
+    crateStack(x4 + 4.2, z4 + 1.5, 3, 1.0); crateStack(x4 + 6.8, z4 - 2.2, 2, 0.9);
+    box('wood', 0.3, 3.0, 5.0, x4 - 1.5, 0.05, z4 - 3.2, 0, { solid: true, tile: 1.4 });
+    awning(x4 + 2.5, 3.0, z4 - 5.8, 4.2, 2.4, 0, 'awningA');
+    hangingCloth(x4 + 7.5, 4.9, z4 - 5.65, 3.2, 3.4, 'cloth1', 0);
+
+    // B5 转角旅店（地标高楼，带木格窗阳台）
+    const x5 = -35, z5 = 21.5, w5 = 11, d5 = 10, h5 = 12.5;
+    hollowBlock({ x: x5, z: z5, w: w5, d: d5, h: h5, mat: 'brick', roofMat: 'concrete', faces: {
+      S: { mat: 'cream', openings: [{ x: 0, w: 1.8, h: 2.7, sill: 0, arch: true, pass: true }, ...winRows(w5, h5, 3, { arch: true, count: 3, sill: 1.2, rowH: 3.4 })] },
+      E: { mat: 'brick', openings: winRows(d5, h5, 3, { arch: false, count: 3, sill: 1.2, rowH: 3.4 }) },
+      W: { mat: 'brick', openings: winRows(d5, h5, 3, { arch: false, count: 3, sill: 1.2, rowH: 3.4 }) },
+      N: { mat: 'cream', openings: winRows(w5, h5, 3, { arch: true, count: 2, sill: 1.2, rowH: 3.4 }) },
+    }});
+    for (const fy of [4.0, 7.4, 10.6]) {
+      box('wood', 3.6, 0.12, 0.9, x5, fy, z5 + 5.55, 0, { solid: false, tile: 1.2 });
+      for (let i = 0; i < 5; i++) box('wood', 0.07, 1.0, 0.07, x5 - 1.6 + i * 0.8, fy + 0.1, z5 + 5.95, 0, { solid: false });
+      box('wood', 3.6, 0.09, 0.09, x5, fy + 1.1, z5 + 5.95, 0, { solid: false });
+    }
+    roofClutter(x5, z5, h5 + 0.34, w5, d5, ['tank', 'dish']);
+
+    // 广场中心：干涸喷泉 / 纪念碑
+    cyl('concrete', 4.4, 4.6, 0.75, -56, 0, 52, 24, { solid: true });
+    cyl('cobble', 3.9, 3.9, 0.1, -56, 0.76, 52, 24, { solid: false, tile: 2 });
+    cyl('dark2', 3.3, 3.3, 0.5, -56, 0.2, 52, 24, { solid: false });
+    cyl('concrete', 0.85, 1.1, 2.4, -56, 0.75, 52, 10, { solid: true });
+    cyl('concrete', 1.5, 0.9, 0.4, -56, 3.15, 52, 10, { solid: false });
+    cyl('metalDark', 0.07, 0.09, 3.2, -56, 3.5, 52, 6, { solid: false });
+    // 长椅 / 木箱 / 摊位
+    for (const [bx, bz, bry] of [[-70, 47, 0.4], [-44, 58, -0.5], [-67, 63, 1.2]]) {
+      box('wood', 2.2, 0.12, 0.6, bx, 0.5, bz, bry, { solid: false, tile: 1.2 });
+      box('wood', 2.2, 0.5, 0.1, bx - Math.sin(bry) * 0.3, 0.62, bz - Math.cos(bry) * 0.3, bry, { solid: false, tile: 1.2 });
+      box('metalDark', 0.1, 0.5, 0.5, bx - Math.cos(bry) * 0.8, 0, bz + Math.sin(bry) * 0.8, bry, { solid: false });
+      box('metalDark', 0.1, 0.5, 0.5, bx + Math.cos(bry) * 0.8, 0, bz - Math.sin(bry) * 0.8, bry, { solid: false });
+      addObb(bx, bz, 1.1, 0.38, bry, 0, 1.12);
+    }
+    // 市集摊位（带彩色遮阳篷）
+    const stalls = [[-68, 39, 0.2, 'awningB'], [-47, 40, -0.25, 'awningC'], [-66, 57, 1.3, 'awningA'], [-45, 65, 2.9, 'awningB']];
+    for (const [sx, sz, sry, am] of stalls) {
+      box('wood', 2.8, 0.9, 1.5, sx, 0.0, sz, sry, { solid: true, tile: 1.3 });
+      awning(sx, 2.75, sz, 3.0, 2.4, sry + Math.PI, am);
+      box('wood', 0.09, 2.75, 0.09, sx + Math.cos(sry) * 1.3, 0, sz - Math.sin(sry) * 1.3, 0, { solid: true });
+      box('wood', 0.09, 2.75, 0.09, sx - Math.cos(sry) * 1.3, 0, sz + Math.sin(sry) * 1.3, 0, { solid: true });
+      // 摊上的货物
+      for (let k = 0; k < 4; k++) box(k % 2 ? 'tarpRed' : 'wood', 0.4, 0.22, 0.4, sx + rr(-0.9, 0.9), 0.9, sz + rr(-0.3, 0.3), rr(0, 1.5), { solid: true, tile: 1 });
+    }
+    // 木箱堆 & 棕榈树
+    propQueue.push({ n: 'wooden_crate_01', x: -61, z: 43, ry: 0.3, s: 1.1 });
+    propQueue.push({ n: 'wooden_crate_01', x: -60, z: 44.2, ry: -0.2, s: 0.9 });
+    propQueue.push({ n: 'old_military_crate', x: -41, z: 48, ry: 0.6, s: 1.05 });
+    propQueue.push({ n: 'old_military_crate', x: -40.2, z: 49.2, ry: 1.1, s: 1.0 });
+    propQueue.push({ n: 'Barrel_01', x: -71, z: 52, ry: 0.2, s: 1 });
+    propQueue.push({ n: 'barrel_03', x: -70.1, z: 52.8, ry: 1.3, s: 1 });
+    propQueue.push({ n: 'barrel_03', x: -38.5, z: 63.5, ry: 0.4, s: 1 });
+    propQueue.push({ n: 'metal_jerrycan', x: -58.5, z: 66, ry: 0.8, s: 1 });
+    propQueue.push({ n: 'wooden_crate_01', x: -75.5, z: 64.5, ry: 0.9, s: 1.2 });
+    propQueue.push({ n: 'covered_car', x: -63.5, z: 68.5, ry: 0.35, s: 1.0 });
+    // 棕榈树
+    for (const [px, pz, ph] of [[-73.5, 42, 7.5], [-39.5, 42.5, 6.8], [-71, 67.5, 8], [-41.5, 68, 7.2], [-31, 41, 7], [-80, 38, 7.8]]) palmTree(px, pz, ph);
+  }
+
+  // 棕榈树（树干+叶片，使用贴图材质）
+  function palmTree(x, z, h = 7.5) {
+    // 树干：几段弯曲圆柱
+    let px = x, py = 0, ang = rr(-0.08, 0.08);
+    const segs = 7, sh = h / segs;
+    for (let i = 0; i < segs; i++) {
+      const g = new THREE.CylinderGeometry(0.2 - i * 0.017, 0.24 - i * 0.017, sh * 1.04, 7);
+      g.rotateZ(ang * (i + 1) * 0.6); g.translate(px + Math.sin(ang * (i + 1) * 0.6) * sh * 0.4, py + sh / 2, z);
+      const uv = g.attributes.uv; for (let k = 0; k < uv.count; k++) uv.setXY(k, uv.getX(k) * 2, uv.getY(k) * 0.8);
+      pushBucket('wood', ni(g));
+      px += Math.sin(ang * (i + 1) * 0.6) * sh * 0.6; py += sh;
+    }
+    addCircle(x, z, 0.26, 0, h * 0.78);
+    // 叶片：用细长弯曲的三角带做棕榈叶（双面）
+    const nL = 11;
+    for (let i = 0; i < nL; i++) {
+      const a = (i / nL) * Math.PI * 2 + rr(-0.15, 0.15), len = rr(3.0, 4.0), droop = rr(0.9, 1.5);
+      const pts = [];
+      const dirx = Math.cos(a), dirz = Math.sin(a);
+      for (let s = 0; s <= 6; s++) {
+        const t = s / 6; const w = Math.sin(Math.PI * Math.min(1, t * 1.15)) * 0.5 * (1 - t * 0.35);
+        const cx = px + dirx * len * t, cz = z + dirz * len * t, cy = py + t * 0.9 - droop * t * t + 0.2;
+        // 垂直于方向向量
+        pts.push([cx - dirz * w, cy, cz + dirx * w, cx + dirz * w, cy, cz - dirx * w]);
+      }
+      const g = new THREE.BufferGeometry(); const verts = [];
+      for (let s = 0; s < 6; s++) { const [a1, b1, c1, d1, e1, f1] = pts[s]; const [a2, b2, c2, d2, e2, f2] = pts[s + 1]; verts.push(a1, b1, c1, a2, b2, c2, d2, e2, f2, a1, b1, c1, d2, e2, f2, d1, e1, f1); }
+      g.setAttribute('position', new THREE.Float32BufferAttribute(verts, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array(verts.length / 3 * 2), 2)); g.computeVertexNormals();
+      pushBucket('leaf', g);
+      // 第二层叶片，颜色深一点（用 cloth1 调色不行，复用深色材质）
+    }
+  }
+
+  // ============================================================
+  //  老城北街 / 集市（z -24..34，x -104..-12）
+  // ============================================================
+  {
+    // 沿街两侧连续老楼
+    const rowS = [
+      { x: -95, w: 14, d: 12, h: 7.6, mat: 'cream' },
+      { x: -66, w: 15, d: 13, h: 8.8, mat: 'white' },
+      { x: -49, w: 11, d: 11, h: 6.6, mat: 'brick' },
+      { x: -21, w: 15, d: 20, h: 9.2, mat: 'cream' },
+    ];
+    for (const b of rowS) {
+      const zc = b.x === -21 ? 2 : 8;
+      hollowBlock({ x: b.x, z: zc + (b.x === -49 ? 0 : 0), w: b.w, d: b.d, h: b.h, mat: b.mat, roofMat: 'concrete', faces: {
+        S: { mat: b.mat === 'white' ? 'cream' : b.mat, openings: [{ x: -b.w * 0.15, w: 1.8, h: 2.6, sill: 0, arch: true, pass: true }, ...winRows(b.w, b.h, 2, { arch: true, count: 3, sill: 1.15, rowH: 3.2 })] },
+        N: { mat: b.mat === 'white' ? 'cream' : b.mat, openings: winRows(b.w, b.h, 2, { arch: false, count: 3, sill: 1.2, rowH: 3.2 }) },
+        E: { mat: 'plasterbrick', openings: winRows(b.d, b.h, 2, { arch: false, count: 2, sill: 1.2, rowH: 3.2 }) },
+        W: { mat: 'plasterbrick', openings: winRows(b.d, b.h, 2, { arch: false, count: 2, sill: 1.2, rowH: 3.2 }) },
+      }});
+      roofClutter(b.x, zc, b.h + 0.34, b.w, b.d, [rnd() < 0.5 ? 'tank' : 'ac', 'dish']);
+      if (rnd() < 0.8) awning(b.x + rr(-2, 2), 2.8, zc + b.d / 2 + 0.1, 3.2, 2.2, 0, rnd() < 0.5 ? 'awningB' : 'awningC');
+    }
+    // 北侧一排（靠港口路）
+    const rowN = [
+      { x: -90, w: 16, d: 10, h: 6.8, mat: 'white' },
+      { x: -66, w: 13, d: 11, h: 9.4, mat: 'brick' },
+      { x: -45, w: 15, d: 9, h: 7.0, mat: 'cream' },
+    ];
+    for (const b of rowN) {
+      const zc = -22.5 + 0;
+      hollowBlock({ x: b.x, z: zc - 0.5, w: b.w, d: b.d, h: b.h, mat: b.mat, roofMat: 'concrete', faces: {
+        N: { mat: b.mat, openings: winRows(b.w, b.h, 2, { arch: false, count: 3, sill: 1.2, rowH: 3.2 }) },
+        S: { mat: b.mat === 'brick' ? 'cream' : b.mat, openings: [{ x: b.w * 0.1, w: 1.9, h: 2.6, sill: 0, arch: true, pass: true }, ...winRows(b.w, b.h, 2, { arch: true, count: 3, sill: 1.2, rowH: 3.2 })] },
+        E: { mat: 'plasterbrick', openings: winRows(b.d, b.h, 2, { arch: false, count: 2, sill: 1.2, rowH: 3.2 }) },
+        W: { mat: 'plasterbrick', openings: winRows(b.d, b.h, 2, { arch: false, count: 2, sill: 1.2, rowH: 3.2 }) },
+      }});
+      roofClutter(b.x, zc - 0.5, b.h + 0.34, b.w, b.d, ['tank', 'ac']);
+    }
+    // 街心隔离带 + 广告牌 + 木箱掩体
+    for (const [bx, bz, bry] of [[-58, 21, 0.1], [-40, 22, -0.15], [-76, 22, 0.08]]) {
+      box('concrete', 1.0, 0.85, 3.2, bx, 0, bz, bry, { solid: true, tile: 2 });
+      box('tarpRed', 0.95, 0.05, 3.1, bx, 0.85, bz, bry, { solid: false });
+    }
+    propQueue.push({ n: 'old_military_crate', x: -55.5, z: 28, ry: 0.4, s: 1.1 });
+    propQueue.push({ n: 'wooden_crate_01', x: -54.3, z: 29.1, ry: -0.3, s: 1.0 });
+    propQueue.push({ n: 'Barrel_01', x: -84, z: 17, ry: 0.2, s: 1 });
+    propQueue.push({ n: 'barrel_03', x: -83, z: 17.8, ry: 1.1, s: 1 });
+    propQueue.push({ n: 'concrete_road_barrier', x: -33, z: 24.5, ry: 0.05, s: 1 });
+    propQueue.push({ n: 'concrete_road_barrier', x: -36, z: 24.5, ry: 0.05, s: 1 });
+    propQueue.push({ n: 'covered_car', x: -73, z: 24.5, ry: -0.15, s: 1.0 });
+    propQueue.push({ n: 'portable_generator', x: -64, z: 20.5, ry: 0.9, s: 1.0 });
+    // 木制过街天桥/藤架（南侧两楼之间 x=-58..-46）
+    for (let i = 0; i < 5; i++) box('wood', 0.22, 0.22, 4.2, -58 + i * 3, 4.9, 21.5, 0, { solid: false, tile: 1.6 });
+    box('wood', 13.5, 0.14, 1.4, -52, 5.1, 21.5, 0, { solid: false, tile: 1.4 });
+    for (let i = 0; i < 12; i++) box('wood', 0.07, 0.85, 0.07, -58.6 + i * 1.15, 5.24, 22.15, 0, { solid: false });
+    box('wood', 13.5, 0.08, 0.08, -52, 6.1, 22.15, 0, { solid: false });
+    hangingCloth(-52, 6.15, 21.5, 7.5, 2.2, 'cloth2', 0);
+    hangingCloth(-50.5, 6.1, 21.6, 3.2, 1.7, 'cloth3', 0);
+
+    // 钟楼（老城西北地标）
+    const tx = -93, tz = 15, tw = 6.5, th = 27;
+    box('plasterbrick', tw, th, tw, tx, 0, tz, 0, { solid: true, tile: 3.0, map: 'bld' });
+    box('concrete', tw + 0.8, 0.6, tw + 0.8, tx, 9, tz, 0, { solid: false });
+    box('concrete', tw + 0.9, 0.7, tw + 0.9, tx, 18, tz, 0, { solid: false });
+    // 四面拱窗（贴片式）
+    for (const [ox, oz, ry] of [[0, -tw / 2 - 0.02, Math.PI], [0, tw / 2 + 0.02, 0], [tw / 2 + 0.02, 0, Math.PI / 2], [-tw / 2 - 0.02, 0, -Math.PI / 2]]) {
+      for (const wy of [11.5, 20.5]) {
+        const g = new THREE.PlaneGeometry(1.5, 2.6); g.rotateY(ry); g.translate(tx + ox, wy, tz + oz); pushBucket('dark', ni(g));
+        // 拱顶半圆
+        const h = new THREE.CircleGeometry(0.75, 12, 0, Math.PI); h.rotateY(ry); h.translate(tx + ox + (ry === 0 || ry === Math.PI ? 0 : 0), wy + 1.3, tz + oz + (ry === 0 || ry === Math.PI ? 0.002 : 0)); pushBucket('dark', h.toNonIndexed());
+      }
+    }
+    // 钟面
+    { const g = new THREE.CircleGeometry(1.05, 20); g.rotateY(0); g.translate(tx, 23.8, tz + tw / 2 + 0.03); pushBucket('awningA', ni(g));
+      const g2 = new THREE.CircleGeometry(0.95, 20); g2.translate(tx, 23.8, tz + tw / 2 + 0.035); pushBucket('sand', g2.toNonIndexed());
+      box('metalDark', 0.08, 0.8, 0.04, tx, 23.8, tz + tw / 2 + 0.05, 0, { solid: false }); box('metalDark', 0.6, 0.07, 0.04, tx + 0.25, 23.8, tz + tw / 2 + 0.05, 0, { solid: false }); }
+    // 尖顶
+    { const g = new THREE.ConeGeometry(tw * 0.78, 5.2, 4); g.rotateY(Math.PI / 4); g.translate(tx, th + 2.6, tz); pushBucket('corrugated', ni(g)); }
+    // 底部小门（装饰）
+    { const g = new THREE.PlaneGeometry(1.8, 2.8); g.translate(tx, 1.4, tz + tw / 2 + 0.02); pushBucket('dark', ni(g)); }
+
+    // 西北角封闭的配电房
+    hollowBlock({ x: -99, z: -2, w: 7, d: 8, h: 4.2, mat: 'concrete', roofMat: 'corrugated', faces: { E: { mat: 'concrete', openings: [{ x: 0, w: 1.4, h: 2.3, sill: 0, arch: false, pass: true }] } } });
+  }
+
+  // ============================================================
+  //  塌陷住宅区（西南）
+  // ============================================================
+  {
+    // 3 栋残破楼：用不等高墙体 + 楼板断裂制造废墟感
+    function ruin(x, z, w, d, h, mat) {
+      // 外框 L 形残墙
+      const h1 = h, h2 = h * rr(0.45, 0.7), h3 = h * rr(0.3, 0.55);
+      box(mat, w, h1, 0.45, x, 0, z - d / 2, 0, { solid: true, tile: 2.8 });
+      box(mat, 0.45, h1, d * 0.55, x - w / 2, 0, z - d / 4, 0, { solid: true, tile: 2.8 });
+      box(mat, 0.45, h2, d * 0.5, x - w / 2, 0, z + d / 4, 0, { solid: true, tile: 2.8 });
+      box(mat, w * 0.6, h3, 0.45, x - w * 0.2, 0, z + d / 2, 0, { solid: true, tile: 2.8 });
+      box(mat, 0.45, h3 * 0.8, d * 0.4, x + w / 2, 0, z - d * 0.3, 0, { solid: true, tile: 2.8 });
+      // 断楼板
+      const slabW = w * 0.55, slabD = d * 0.5, slabX = x - w * 0.15, slabY = h * 0.5, slabZ = z + d * 0.05;
+      const g = new THREE.BoxGeometry(slabW, 0.28, slabD); g.rotateZ(0.06); g.rotateX(-0.22); g.translate(slabX, slabY, slabZ); pushBucket('concrete', ni(g));
+      // 断楼板本身参与碰撞（按倾斜面分段贴合），不再用地面上的错误空气盒
+      const nSl = 6;
+      for (let k = 0; k < nSl; k++) {
+        const zc = -slabD / 2 + slabD * (k + 0.5) / nSl, dz = slabD / nSl;
+        const yc = slabY + zc * Math.sin(0.22);
+        const ht = 0.14 * Math.cos(0.22) + (dz / 2) * Math.sin(0.22) + Math.sin(0.06) * slabW * 0.5 + 0.03;
+        addObb(slabX, slabZ + zc * Math.cos(0.22), slabW / 2, dz * 0.5 * Math.cos(0.22), 0, yc - ht, yc + ht);
+      }
+      // 裸露钢筋
+      for (let i = 0; i < 8; i++) box('rebar', 0.05, rr(0.8, 2.0), 0.05, x + rr(-w / 2, w / 2), rr(h2 * 0.6, h1), z + rr(-d / 2, d / 2), rr(0, 1), { solid: false });
+      // 瓦砾堆
+      for (let i = 0; i < 10; i++) box(i % 3 ? 'concrete' : 'plasterbrick', rr(0.6, 1.6), rr(0.25, 0.6), rr(0.6, 1.4), x + rr(-w * 0.6, w * 0.6), 0, z + rr(-d * 0.6, d * 0.6), rr(0, 3), { solid: true, tile: 1.8 });
+      mapRects.push({ x0: x - w / 2, x1: x + w / 2, z0: z - d / 2, z1: z + d / 2, kind: 'ruin' });
+    }
+    ruin(-88, 86, 16, 14, 8.5, 'white');
+    ruin(-66, 91, 13, 11, 7.0, 'cream');
+    ruin(-96, 66, 12, 12, 9.0, 'brick');
+    // 塌陷坑（沙地 + 断裂路面）
+    for (let i = 0; i < 7; i++) { const g = new THREE.CylinderGeometry(rr(2.2, 3.2), rr(3.5, 5), 0.35, 9); g.rotateY(rr(0, 3)); g.translate(-76 + rr(-4, 4), 0.12 + i * 0.07, 82 + rr(-3, 3)); pushBucket('concrete', ni(g)); }
+    propQueue.push({ n: 'concrete_road_barrier', x: -78, z: 72, ry: 0.6, s: 1 });
+    propQueue.push({ n: 'covered_car', x: -73, z: 94.5, ry: 0.7, s: 1.0 });
+    propQueue.push({ n: 'dead_tree_trunk', x: -82, z: 79.5, ry: 0.4, s: 1 });
+    propQueue.push({ n: 'dead_tree_trunk', x: -97, z: 95, ry: 1.2, s: 1.1 });
+    propQueue.push({ n: 'Barrel_01', x: -92, z: 76, ry: 0.5, s: 1 });
+    propQueue.push({ n: 'wooden_crate_01', x: -63, z: 82, ry: 0.3, s: 1.1 });
+    propQueue.push({ n: 'old_military_crate', x: -59.5, z: 94.5, ry: 0.9, s: 1.05 });
+    propQueue.push({ n: 'concrete_road_barrier', x: -60, z: 78.5, ry: 1.2, s: 1 });
+  }
+
+  // ============================================================
+  //  高架断桥（东西走向，z≈-16，桥面 y=6.2，中段断裂）
+  // ============================================================
+  const BRIDGE_Y = 6.2, BRIDGE_Z = -16, BRIDGE_W = 7.0;
+  {
+    // 西段：x 8 → 50；东段：x 62 → 96；中间 50..62 断裂
+    function deck(x0, x1, gap) {
+      const w = x1 - x0, cx = (x0 + x1) / 2;
+      box('concrete', w, 0.55, BRIDGE_W, cx, BRIDGE_Y - 0.55, BRIDGE_Z, 0, { solid: true, tile: 3, map: 'bridge' });
+      // 护栏（南侧留出楼梯出口缺口）
+      box('concrete', w, 0.95, 0.32, cx, BRIDGE_Y, BRIDGE_Z - BRIDGE_W / 2 + 0.16, 0, { solid: true, tile: 2.4 });
+      if (gap) {
+        const [g0, g1] = gap;
+        if (g0 > x0) box('concrete', g0 - x0, 0.95, 0.32, (x0 + g0) / 2, BRIDGE_Y, BRIDGE_Z + BRIDGE_W / 2 - 0.16, 0, { solid: true, tile: 2.4 });
+        if (g1 < x1) box('concrete', x1 - g1, 0.95, 0.32, (g1 + x1) / 2, BRIDGE_Y, BRIDGE_Z + BRIDGE_W / 2 - 0.16, 0, { solid: true, tile: 2.4 });
+      } else box('concrete', w, 0.95, 0.32, cx, BRIDGE_Y, BRIDGE_Z + BRIDGE_W / 2 - 0.16, 0, { solid: true, tile: 2.4 });
+      // 路面沥青铺装
+      plane('asphalt', w - 0.6, BRIDGE_W - 0.75, cx, BRIDGE_Y + 0.012, BRIDGE_Z, -Math.PI / 2, 0, 0, { tile: 4.5 });
+      for (let x = x0 + 1.2; x < x1 - 1; x += 3.4) box('paintW', 1.6, 0.012, 0.14, x, BRIDGE_Y + 0.03, BRIDGE_Z, 0, { solid: false, uv: false });
+    }
+    const STAIR_Z = -10.2;
+    deck(8, 50, [15.2, 19.8]); deck(62, 96, [79.6, 84.2]);
+    // 桥墩
+    for (const px of [16, 32, 46, 66, 80, 92]) {
+      box('concrete', 1.5, BRIDGE_Y - 0.55, 4.8, px, 0, BRIDGE_Z, 0, { solid: true, tile: 3 });
+      box('concrete', 3.2, 0.5, BRIDGE_W + 0.8, px, BRIDGE_Y - 1.05, BRIDGE_Z, 0, { solid: false });
+      decalPlane(px < 50 ? 'H-07' : 'H-08', 2.2, 0.7, px, 3.4, BRIDGE_Z + 2.44, 0, { color: '#3a332a', size: 60, wear: 0.2 });
+    }
+    // 断口：垂落钢筋与断裂块
+    for (const [gx, dir] of [[50, 1], [62, -1]]) {
+      for (let i = 0; i < 9; i++) {
+        const bw = rr(0.8, 1.6), bh = 0.35, bd = rr(1.0, 2.2), rz = dir * rr(0.25, 0.75), rx = rr(-0.2, 0.2);
+        const bx = gx + dir * rr(-0.4, 0.9), by = BRIDGE_Y - rr(0.2, 1.3), bz = BRIDGE_Z + rr(-2.4, 2.4);
+        const g = new THREE.BoxGeometry(bw, bh, bd);
+        g.rotateZ(rz); g.rotateX(rx); g.translate(bx, by, bz);
+        pushBucket('concrete', ni(g));
+        const ey = (bh / 2) * Math.cos(rz) + (bw / 2) * Math.abs(Math.sin(rz)) + (bd / 2) * Math.abs(Math.sin(rx));
+        addObb(bx, bz, (bw / 2) * Math.cos(rz) + (bh / 2) * Math.abs(Math.sin(rz)), (bd / 2) * Math.cos(rx) + (bh / 2) * Math.abs(Math.sin(rx)), 0, by - ey, by + ey);
+      }
+      for (let i = 0; i < 14; i++) box('rebar', 0.05, rr(1.2, 3.0), 0.05, gx + dir * rr(0.1, 1.0), BRIDGE_Y + rr(-0.6, 0.4), BRIDGE_Z + rr(-3, 3), rr(-0.3, 0.3), { solid: false });
+    }
+    // 西端楼梯：台阶自 x 9.2 向东升高 24 级至 y=6.2，位于桥南侧（z=-10.2），顶部通过平台接桥面缺口
+    {
+      const steps = 24, rise = BRIDGE_Y / steps, dep = 0.30, sx0 = 9.2, zc = STAIR_Z, sw = 2.4;
+      for (let i = 0; i < steps; i++) box('concrete', dep + 0.05, rise, sw, sx0 + i * dep, i * rise, zc, 0, { solid: true, tile: 2 });
+      const lx = sx0 + steps * dep + 1.55;
+      box('concrete', 3.4, 0.3, 4.2, lx, BRIDGE_Y - 0.3, -10.6, 0, { solid: true, tile: 2.4 });
+      for (let i = 0; i < 8; i++) box('metalDark', 0.06, 1.0, 0.06, sx0 + i * 0.95, i * 0.86, zc - sw / 2 + 0.05, 0, { solid: true });
+      const rail = new THREE.BoxGeometry(7.8, 0.07, 0.07); rail.rotateZ(Math.atan2(BRIDGE_Y, 7.2)); rail.translate(sx0 + 3.6, BRIDGE_Y / 2 + 0.95, zc - sw / 2 + 0.05); pushBucket('metalDark', ni(rail));
+    }
+    // 东端楼梯：自 x 90.2 向西下行
+    {
+      const steps = 24, rise = BRIDGE_Y / steps, dep = 0.30, sx0 = 90.2, zc = STAIR_Z, sw = 2.4;
+      for (let i = 0; i < steps; i++) box('concrete', dep + 0.05, rise, sw, sx0 - i * dep, i * rise, zc, 0, { solid: true, tile: 2 });
+      const lx = sx0 - steps * dep - 1.55;
+      box('concrete', 3.4, 0.3, 4.2, lx, BRIDGE_Y - 0.3, -10.6, 0, { solid: true, tile: 2.4 });
+      for (let i = 0; i < 8; i++) box('metalDark', 0.06, 1.0, 0.06, sx0 - i * 0.95, i * 0.86, zc - sw / 2 + 0.05, 0, { solid: true });
+      const rail = new THREE.BoxGeometry(7.8, 0.07, 0.07); rail.rotateZ(-Math.atan2(BRIDGE_Y, 7.2)); rail.translate(sx0 - 3.6, BRIDGE_Y / 2 + 0.95, zc - sw / 2 + 0.05); pushBucket('metalDark', ni(rail));
+    }
+    // 桥下：被遗弃的卡车/掩体
+    propQueue.push({ n: 'covered_car', x: 36, z: -18.5, ry: 1.5, s: 1.05 });
+    propQueue.push({ n: 'covered_car', x: 72, z: -14.5, ry: 1.65, s: 1.05 });
+    propQueue.push({ n: 'concrete_road_barrier', x: 27, z: -12.2, ry: 1.5, s: 1 });
+    propQueue.push({ n: 'concrete_road_barrier', x: 44, z: -19, ry: 1.5, s: 1 });
+    propQueue.push({ n: 'old_military_crate', x: 58, z: -15, ry: 0.6, s: 1.2 });
+    propQueue.push({ n: 'wooden_crate_01', x: 59.4, z: -17.2, ry: 0.2, s: 1.1 });
+    // 断桥两端桥面上的掩体
+    propQueue.push({ n: 'concrete_road_barrier', x: 44, z: -16, ry: 0.05, s: 0.75, y: BRIDGE_Y });
+    propQueue.push({ n: 'old_military_crate', x: 66, z: -16, ry: 0.3, s: 0.9, y: BRIDGE_Y });
+  }
+
+  // ============================================================
+  //  集装箱码头（东北）
+  // ============================================================
+  const CONT_MATS = ['cgreen', 'cred', 'cblue', 'cochre', 'cgrey'];
+  const CONT_LABELS = ['TIDE', '黑域物流', 'HX-704', 'DANGER', 'TIDE 港务', 'NO.31'];
+  function container(x, z, ry, ci, y = 0, label = -1) {
+    const cw = 6.058, ch = 2.591, cd = 2.438;
+    const key = CONT_MATS[((ci % CONT_MATS.length) + CONT_MATS.length) % CONT_MATS.length];
+    const cs = Math.cos(ry), sn = Math.sin(ry);
+    const lx = (px, pz) => [x + px * cs + pz * sn, z - px * sn + pz * cs];
+    const addGeo = (g, mat = key) => { if (ry) g.rotateY(ry); g.translate(x, y, z); pushBucket(mat, ni(g)); };
+    const lbox = (w, h, d, px, py, pz, mat = key, tile = 2.0) => {
+      const g = new THREE.BoxGeometry(w, h, d);
+      if (TEXDEF[mat]) uvBox(g, w, h, d, tile);
+      g.translate(px, py + h / 2, pz); addGeo(g, mat);
+    };
+    // 碰撞与新小地图矩形
+    const hx = (cw * Math.abs(cs) + cd * Math.abs(sn)) / 2, hz = (cw * Math.abs(sn) + cd * Math.abs(cs)) / 2;
+    addObb(x, z, cw / 2, cd / 2, ry, y, y + ch);
+    mapRects.push({ x0: x - hx, x1: x + hx, z0: z - hz, z1: z + hz, kind: 'cont', ry });
+    // 内芯（挡住缝隙，不参与外表面）
+    { const g = new THREE.BoxGeometry(cw - 0.30, ch - 0.20, cd - 0.34); g.translate(0, ch / 2, 0); addGeo(g, key); }
+    // 顶板
+    lbox(cw - 0.30, 0.05, cd - 0.30, 0, ch - 0.07, 0, key, 1.8);
+    // 四角立柱 / 上下边梁（与箱体同色漆面）
+    for (const sx of [-1, 1]) for (const sz of [-1, 1]) lbox(0.16, ch, 0.16, sx * (cw / 2 - 0.08), 0, sz * (cd / 2 - 0.08));
+    for (const sz of [-1, 1]) { lbox(cw - 0.32, 0.15, 0.13, 0, ch - 0.15, sz * (cd / 2 - 0.065)); lbox(cw - 0.32, 0.18, 0.16, 0, 0, sz * (cd / 2 - 0.08)); }
+    for (const sx of [-1, 1]) { lbox(0.13, 0.15, cd - 0.32, sx * (cw / 2 - 0.065), ch - 0.15, 0); lbox(0.16, 0.18, cd - 0.32, sx * (cw / 2 - 0.08), 0, 0); }
+    // 角件（深色铸钢块）
+    for (const sx of [-1, 1]) for (const sz of [-1, 1]) for (const py of [0, ch - 0.12]) lbox(0.175, 0.12, 0.175, sx * (cw / 2 - 0.0875), py, sz * (cd / 2 - 0.0875), 'metalDark', 1.4);
+    // 四面真实梯形波纹钢板
+    const wallW = cw - 0.30, wallH = ch - 0.32, wallY = 0.165, ridgeH = 0.085;
+    const zBase = cd / 2 - 0.025 - ridgeH;
+    { const g = makeCorrugatedPanel(wallW, wallH, ridgeH, 0.27); g.translate(0, wallY, zBase); addGeo(g); }
+    { const g = makeCorrugatedPanel(wallW, wallH, ridgeH, 0.27); g.rotateY(Math.PI); g.translate(0, wallY, -zBase); addGeo(g); }
+    const endW = cd - 0.30, endD = 0.075, xBase = cw / 2 - 0.025 - endD;
+    { const g = makeCorrugatedPanel(endW, wallH, endD, 0.22); g.rotateY(Math.PI / 2); g.translate(xBase, wallY, 0); addGeo(g); }
+    { const g = makeCorrugatedPanel(endW, wallH, endD, 0.22); g.rotateY(-Math.PI / 2); g.translate(-xBase, wallY, 0); addGeo(g); }
+    // 门端（+X）：中缝、锁杆、锁扣、把手、铰链
+    lbox(0.036, wallH + 0.03, 0.06, cw / 2 - 0.030, wallY - 0.015, 0, 'metalDark', 1.4);
+    for (const rz of [-0.88, -0.34, 0.34, 0.88]) {
+      const w = lx(cw / 2 + 0.012, rz);
+      cyl('metalGal', 0.027, 0.027, ch - 0.30, w[0], y + 0.15, w[1], 6);
+      lbox(0.07, 0.075, 0.11, cw / 2 + 0.006, 0.21, rz, 'metalGal', 1.2);
+      lbox(0.07, 0.075, 0.11, cw / 2 + 0.006, ch - 0.31, rz, 'metalGal', 1.2);
+      lbox(0.055, 0.075, 0.30, cw / 2 + 0.045, 1.02, rz + (rz > 0 ? -0.12 : 0.12), 'metalGal', 1.2);
+    }
+    for (const sz of [-1, 1]) for (const py of [0.30, 1.12, 1.94]) lbox(0.09, 0.15, 0.085, cw / 2 + 0.004, py, sz * (cd / 2 - 0.25), 'metalDark', 1.2);
+    // 做旧箱号 / 港务标识（小尺寸、磨损更重）
+    if (label >= 0 || rnd() < 0.46) {
+      const txt = CONT_LABELS[(label >= 0 ? label : ri(0, CONT_LABELS.length - 1)) % CONT_LABELS.length];
+      const isCn = /[\u4e00-\u9fa5]/.test(txt), isWarn = txt === 'DANGER';
+      const w = isCn ? 1.72 : 1.36, h = isCn ? 0.46 : 0.40;
+      for (const side of [-1, 1]) {
+        const [dx, dz] = lx(-side * 0.92, side * (cd / 2 + 0.012));
+        decalPlane(txt, w, h, dx, y + 1.72, dz, ry + (side > 0 ? 0 : Math.PI), { color: isWarn ? '#bd5839' : '#d6cfbb', size: isCn ? 42 : 52, wear: 0.52 });
+      }
+    }
+  }
+  {
+    // 堆场行：沿 x 方向排布，留出 5m 通道
+    const rows = [-38, -48, -60, -72, -84, -95];
+    for (let r = 0; r < rows.length; r++) {
+      const z = rows[r];
+      for (let c = 0; c < 4; c++) {
+        const x = 30 + c * 15.5 + (r % 2 ? 3 : 0);
+        const ci = ri(0, 4);
+        container(x, z, 0, ci, 0, ri(0, 5));
+        if (rnd() < 0.42) container(x + rr(-0.15, 0.15), z + rr(-0.08, 0.08), rr(-0.04, 0.04), ri(0, 4), 2.59, ri(0, 5));
+        if (rnd() < 0.08) container(x, z, 0, ri(0, 4), 5.18);
+      }
+      // 每行之间放一些横放的箱体制造转角/掩体
+      if (r % 2 === 0) container(23.5, z - 4.8, Math.PI / 2, ri(0, 4), 0);
+      else container(88.5, z - 4.5, Math.PI / 2, ri(0, 4), 0);
+    }
+    // 入口处独立集装箱（靠近高架桥）
+    container(18.5, -28.5, 0.0, 2, 0, 1); container(25.5, -28.5, 0.0, 1, 0, 0);
+    container(19, -31, Math.PI / 2, 3, 0, 2);
+    container(56, -27.5, 0, 0, 0, 0); container(55.5, -30.5, 0, 4, 0, 1);
+
+    // 龙门吊 TIDE（集装箱码头地标，横跨堆场）
+    {
+      const gz = -42, gx1 = 34, gx2 = 74, gh = 21;
+      const legLen = Math.hypot(gh, 4.2), tilt = Math.atan2(4.2, gh);
+      for (const gx of [gx1, gx2]) {
+        for (const dz of [-1, 1]) {
+          const leg = new THREE.BoxGeometry(0.95, legLen, 0.95);
+          leg.rotateX(dz * tilt);
+          leg.translate(gx, gh / 2, gz - dz * 2.1);
+          pushBucket('steelPaint', ni(leg));
+          // 底脚
+          box('steelPaint', 2.1, 0.9, 2.6, gx, 0, gz - dz * 4.2, 0, { solid: true, tile: 2.5 });
+        }
+        // 横梁（连接两侧腿）
+        box('steelPaint', 0.7, 0.7, 8.2, gx, 8.4, gz, 0, { solid: false, tile: 2.5 });
+        box('steelPaint', 0.6, 0.6, 3.2, gx, 15.2, gz, 0, { solid: false, tile: 2.5 });
+        // 斜撑（X 形，在侧立面）
+        for (const dz of [-1, 1]) {
+          const br = new THREE.BoxGeometry(0.35, 8.6, 0.35); br.rotateX(dz * 0.72); br.translate(gx, 12.0, gz - dz * 1.6); pushBucket('steelPaint', ni(br));
+        }
+      }
+      // 主梁（双梁）+ 走道
+      box('steelPaint', gx2 - gx1 + 13, 1.6, 1.25, (gx1 + gx2) / 2, gh - 0.7, gz - 1.7, 0, { solid: true, tile: 2.5 });
+      box('steelPaint', gx2 - gx1 + 13, 1.6, 1.25, (gx1 + gx2) / 2, gh - 0.7, gz + 1.7, 0, { solid: true, tile: 2.5 });
+      box('steelPaint', gx2 - gx1 + 13, 0.28, 4.6, (gx1 + gx2) / 2, gh + 0.9, gz, 0, { solid: true, tile: 2.5 });
+      // 主梁之间的端横梁
+      for (const gx of [gx1 - 6, gx2 + 6, (gx1 + gx2) / 2]) box('steelPaint', 0.5, 0.6, 4.6, gx, gh - 0.3, gz, 0, { solid: true, tile: 2.5 });
+      // 吊车小车 + 吊具 + 吊着的集装箱
+      box('metalDark', 3.2, 1.1, 3.8, 48, gh - 1.9, gz, 0, { solid: true, uv: false });
+      for (const dx of [-1.1, 1.1]) for (const dz of [-0.8, 0.8]) box('metalDark', 0.09, 7.2, 0.09, 48 + dx, gh - 8.6, gz + dz, 0, { solid: false, uv: false });
+      box('metalDark', 2.7, 0.25, 2.8, 48, gh - 8.85, gz, 0, { solid: false, uv: false });
+      container(48, gz, 0, 3, gh - 8.85 - 2.6);
+      // TIDE 招牌（朝南，从出生点方向可见）
+      box('metalDark', 12.5, 3.2, 0.25, (gx1 + gx2) / 2, gh - 3.6, gz + 2.55, 0, { solid: true, uv: false });
+      decalPlane('TIDE 港务', 11.4, 2.5, (gx1 + gx2) / 2, gh - 2.0, gz + 2.7, 0, { color: '#e8e2d0', size: 92 });
+      decalPlane('TIDE', 10.5, 2.6, (gx1 + gx2) / 2, gh - 2.0, gz - 2.7, Math.PI, { color: '#e8e2d0', size: 100 });
+      // 航标灯
+      box('lampRed', 0.3, 0.3, 0.3, (gx1 + gx2) / 2, gh + 1.2, gz, 0, { solid: false });
+      // 楼梯塔（爬梯）
+      for (let i = 0; i < 8; i++) box('steelPaint', 1.1, 0.08, 0.5, gx2 + 0.75, 2.2 + i * 0.62, gz + 4.2 + (i % 2) * 0.3, 0, { solid: false, tile: 2 });
+    }
+
+    // 码头办公楼（可进入）
+    hollowBlock({ x: 82, z: -78, w: 13, d: 10, h: 4.6, mat: 'concrete', roofMat: 'concrete', faces: {
+      W: { mat: 'cream', openings: [{ x: -1, w: 1.6, h: 2.4, sill: 0, arch: false, pass: true }, ...wins(10, 2, { w: 1.2, h: 1.3, sill: 1.3, arch: false, count: 2 })].filter((o, i, a) => i === 0 || Math.abs(o.x + 1) > 1.6) },
+      S: { mat: 'cream', openings: wins(13, 3, { w: 1.2, h: 1.3, sill: 1.3, arch: false }) },
+      E: { mat: 'concrete', openings: wins(10, 2, { w: 1.0, h: 1.2, sill: 1.4, arch: false }) },
+      N: { mat: 'concrete', openings: wins(13, 2, { w: 1.0, h: 1.2, sill: 1.4, arch: false }) },
+    }});
+    decalPlane('港务调度', 3.6, 0.9, 82, 4.0, -72.92, 0, { color: '#d8cfb8', size: 66 });
+    box('wood', 4.0, 1.0, 0.9, 80, 0.05, -76.5, 0.1, { solid: true, tile: 1.3 });
+    crateStack(85.5, -80, 2, 0.9);
+    roofClutter(82, -78, 4.94, 13, 10, ['ac', 'dish']);
+
+    // 堆场里的道具
+    propQueue.push({ n: 'concrete_road_barrier', x: 28, z: -52, ry: 0.05, s: 1 });
+    propQueue.push({ n: 'concrete_road_barrier', x: 56, z: -65.5, ry: 1.55, s: 1 });
+    propQueue.push({ n: 'concrete_road_barrier', x: 70, z: -88, ry: 0.1, s: 1 });
+    propQueue.push({ n: 'old_military_crate', x: 42, z: -54, ry: 0.4, s: 1.15 });
+    propQueue.push({ n: 'old_military_crate', x: 43.3, z: -55, ry: 0.9, s: 1.0 });
+    propQueue.push({ n: 'Barrel_01', x: 60, z: -78, ry: 0.4, s: 1 });
+    propQueue.push({ n: 'barrel_03', x: 61, z: -78.8, ry: 1.2, s: 1 });
+    propQueue.push({ n: 'Barrel_01', x: 61.2, z: -77.7, ry: 2.0, s: 1 });
+    propQueue.push({ n: 'portable_generator', x: 30, z: -90, ry: 0.2, s: 1.05 });
+    propQueue.push({ n: 'flood_lights', x: 24, z: -33, ry: 0.4, s: 1.0 });
+    propQueue.push({ n: 'flood_lights', x: 64, z: -63.5, ry: 2.6, s: 1.0 });
+    propQueue.push({ n: 'street_lamp_01', x: 12, z: -30, ry: 0, s: 1.0 });
+    propQueue.push({ n: 'street_lamp_01', x: 50, z: -32, ry: 0, s: 1.0 });
+    propQueue.push({ n: 'street_lamp_01', x: 96, z: -32, ry: 0, s: 1.0 });
+    propQueue.push({ n: 'covered_car', x: 28, z: -70, ry: 0.2, s: 1.0 });
+    propQueue.push({ n: 'wooden_crate_01', x: 78, z: -64, ry: 0.3, s: 1.15 });
+    propQueue.push({ n: 'wooden_crate_01', x: 76.6, z: -63.4, ry: 0.9, s: 1.0 });
+
+    // 码头边大型仓库（可进入：东侧 + 南侧两个大门）
+    const wx = 22, wz = -88, ww = 24, wd = 26, wh = 8.2;
+    hollowBlock({ x: wx, z: wz, w: ww, d: wd, h: wh, mat: 'corrugated', roofMat: 'corrugated', faces: {
+      N: { mat: 'corrugated', openings: wins(ww, 3, { w: 1.8, h: 1.4, sill: 4.6, arch: false }) },
+      S: { mat: 'corrugated', openings: [{ x: -3, w: 5.0, h: 4.6, sill: 0, arch: false, pass: true }, { x: 4.5, w: 5.0, h: 4.6, sill: 0, arch: false, pass: true }] },
+      E: { mat: 'corrugated', openings: [{ x: 2, w: 5.0, h: 4.6, sill: 0, arch: false, pass: true }, ...wins(wd, 3, { w: 1.8, h: 1.4, sill: 4.8, arch: false })].filter((o, i) => i === 0 || Math.abs(o.x - 2) > 3) },
+      W: { mat: 'corrugated', openings: wins(wd, 3, { w: 1.8, h: 1.4, sill: 4.8, arch: false }) },
+    }});
+    decalPlane('TIDE · 03 号仓', 10, 1.8, wx, 6.6, wz + wd / 2 + 0.2, 0, { color: '#d9d2bd', size: 78 });
+    // 仓库内货架/木箱/油桶
+    for (const sx of [-7, -1.5, 5]) {
+      for (const sz of [-8, -2, 4]) {
+        const hh = rr(2.2, 4.4);
+        box('metalDark', 2.6, hh, 1.1, wx + sx, 0.05, wz + sz, 0.05, { solid: true, uv: false });
+        box('wood', 2.4, 0.5, 1.0, wx + sx, 0.05 + hh * 0.45, wz + sz, 0.05, { solid: false, tile: 1.3 });
+        box('pbrick', 2.2, 0.5, 0.9, wx + sx, 0.05 + hh * 0.8, wz + sz, 0.05, { solid: false, tile: 1.3 });
+      }
+    }
+    crateStack(wx + 8, wz + 6, 3, 1.2); crateStack(wx + 9.5, wz - 4, 2, 1.1);
+    propQueue.push({ n: 'portable_generator', x: wx - 8.5, z: wz + 8, ry: 0.4, s: 1.05 });
+    propQueue.push({ n: 'Barrel_01', x: wx + 9.5, z: wz + 9.5, ry: 0.1, s: 1 });
+    propQueue.push({ n: 'barrel_03', x: wx + 8.8, z: wz + 10.3, ry: 0.8, s: 1 });
+    propQueue.push({ n: 'flood_lights', x: wx, z: wz + 2, ry: 1.2, s: 0.8 });
+
+    // 港口远景：巨型岸桥 + 货轮剪影（东北外海方位，纯装饰）
+    const farMat = new THREE.MeshStandardMaterial({ color: 0x5f6a70, roughness: 0.9, metalness: 0.2 });
+    const fg = [];
+    const addFar = (g, x, y, z) => { g.translate(x, y, z); fg.push(ni(g)); };
+    for (const [cx, cz] of [[150, -140], [185, -125]]) {
+      addFar(new THREE.BoxGeometry(4, 58, 4), cx, 29, cz); addFar(new THREE.BoxGeometry(4, 58, 4), cx, 29, cz + 16);
+      addFar(new THREE.BoxGeometry(4, 46, 4), cx + 12, 23, cz); addFar(new THREE.BoxGeometry(4, 46, 4), cx + 12, 23, cz + 16);
+      addFar(new THREE.BoxGeometry(64, 5, 6), cx + 14, 55, cz + 8);
+      addFar(new THREE.BoxGeometry(2, 30, 2), cx + 40, 42, cz + 8);
+    }
+    addFar(new THREE.BoxGeometry(120, 16, 26), 190, 4, -175);
+    addFar(new THREE.BoxGeometry(36, 18, 20), 168, 20, -176);
+    const farMesh = new THREE.Mesh(BGU.mergeGeometries(fg, false), farMat); farMesh.frustumCulled = false; scene.add(farMesh);
+  }
+
+  // ============================================================
+  //  西港仓库区（西北）
+  // ============================================================
+  {
+    // 大仓库 W1（可进入，南侧+东侧开口）
+    const wx = -60, wz = -78, ww = 28, wd = 28, wh = 8.8;
+    hollowBlock({ x: wx, z: wz, w: ww, d: wd, h: wh, mat: 'corrugated', roofMat: 'corrugated', faces: {
+      S: { mat: 'corrugated', openings: [{ x: -7, w: 5.2, h: 4.8, sill: 0, arch: false, pass: true }, { x: 2, w: 5.2, h: 4.8, sill: 0, arch: false, pass: true }, ...wins(ww, 3, { w: 1.8, h: 1.4, sill: 5.2, arch: false, count: 3 }).filter(o => Math.abs(o.x + 7) > 4 && Math.abs(o.x - 2) > 4)] },
+      E: { mat: 'corrugated', openings: [{ x: 0, w: 5.2, h: 4.8, sill: 0, arch: false, pass: true }, ...wins(wd, 3, { w: 1.8, h: 1.4, sill: 5.2, arch: false, count: 3 }).filter(o => Math.abs(o.x) > 4)] },
+      N: { mat: 'corrugated', openings: wins(ww, 3, { w: 1.8, h: 1.4, sill: 5.2, arch: false }) },
+      W: { mat: 'corrugated', openings: wins(wd, 3, { w: 1.8, h: 1.4, sill: 5.2, arch: false }) },
+    }});
+    decalPlane('TIDE LOGISTICS', 12, 1.7, wx, 6.9, wz + wd / 2 + 0.21, 0, { color: '#d9d2bd', size: 86 });
+    for (const sx of [-9, -2.5, 4, 10]) for (const sz of [-9, -2, 5]) {
+      const hh = rr(2.4, 5.0);
+      box('metalDark', 2.4, hh, 1.2, wx + sx, 0.05, wz + sz, 0.04, { solid: true, uv: false });
+      box(i2c(sx) ? 'wood' : 'pbrick', 2.2, 0.6, 1.1, wx + sx, 0.05 + hh * 0.5, wz + sz, 0.04, { solid: false, tile: 1.3 });
+    }
+    function i2c(v) { return Math.abs(Math.round(v)) % 2 === 0; }
+    // 叉车替代：发电机、木箱
+    crateStack(wx + 1, wz + 10, 3, 1.2); crateStack(wx + 10, wz - 9, 2, 1.1);
+    propQueue.push({ n: 'portable_generator', x: wx - 10, z: wz + 10.5, ry: 0.3, s: 1.1 });
+    propQueue.push({ n: 'flood_lights', x: wx, z: wz + 4, ry: -Math.PI / 2, s: 0.8 });
+    propQueue.push({ n: 'Barrel_01', x: wx + 3, z: wz - 11, ry: 0.2, s: 1 });
+    propQueue.push({ n: 'barrel_03', x: wx + 3.8, z: wz - 10.2, ry: 0.9, s: 1 });
+
+    // W2 封闭仓库（配楼）
+    hollowBlock({ x: -30, z: -80, w: 20, d: 24, h: 7.8, mat: 'corrugated', roofMat: 'concrete', faces: {
+      S: { mat: 'corrugated', openings: [{ x: 1, w: 4.6, h: 4.4, sill: 0, arch: false, pass: true }, ...wins(20, 3, { w: 1.6, h: 1.3, sill: 4.9, arch: false }).filter(o => Math.abs(o.x - 1) > 4)] },
+      N: { mat: 'corrugated', openings: wins(20, 2, { w: 1.6, h: 1.3, sill: 4.9, arch: false }) },
+      E: { mat: 'corrugated', openings: wins(24, 2, { w: 1.6, h: 1.3, sill: 4.9, arch: false }) },
+      W: { mat: 'corrugated', openings: wins(24, 2, { w: 1.6, h: 1.3, sill: 4.9, arch: false }) },
+    }});
+    decalPlane('HX-704 仓储', 9, 1.5, -30, 6.4, -67.8, 0, { color: '#d9d2bd', size: 82 });
+    crateStack(-26, -74, 3, 1.1); crateStack(-34, -86, 2, 1.2);
+
+    // 西港散布的集装箱与废车
+    container(-86, -70, Math.PI / 2, 2, 0, 2); container(-86, -63.5, Math.PI / 2, 4, 0, 0); container(-86.2, -67, Math.PI / 2, 1, 2.59, 1);
+    container(-78, -98, 0, 3, 0, 0); container(-68, -98, 0, 0, 0, 2); container(-58, -98, 0, 4, 0, 1);
+    container(-14, -38, Math.PI / 2, 1, 0, 3); container(-14, -52, Math.PI / 2, 0, 0, 5);
+    container(-44, -40, 0, 2, 0, 4); container(-36, -44, 0, 0, 0, 0); container(-40, -40, Math.PI / 2, 3, 0, 1);
+    container(-90, -34, 0, 3, 0, 2); container(-80, -34, 0, 2, 0, 1);
+    propQueue.push({ n: 'covered_car', x: -72, z: -36, ry: 0.4, s: 1.05 });
+    propQueue.push({ n: 'covered_car', x: -64, z: -34.5, ry: -0.3, s: 1.0 });
+    propQueue.push({ n: 'covered_car', x: -90, z: -52, ry: 1.2, s: 1.05 });
+    propQueue.push({ n: 'concrete_road_barrier', x: -50, z: -44, ry: 0.2, s: 1 });
+    propQueue.push({ n: 'concrete_road_barrier', x: -53, z: -44, ry: 0.2, s: 1 });
+    propQueue.push({ n: 'old_military_crate', x: -38, z: -62, ry: 0.5, s: 1.1 });
+    propQueue.push({ n: 'wooden_crate_01', x: -36.8, z: -61.2, ry: 0.1, s: 1.0 });
+    propQueue.push({ n: 'Barrel_01', x: -73, z: -52, ry: 0.2, s: 1 });
+    propQueue.push({ n: 'barrel_03', x: -72.1, z: -52.8, ry: 0.9, s: 1 });
+    propQueue.push({ n: 'portable_generator', x: -48, z: -36, ry: 0.9, s: 1.05 });
+    propQueue.push({ n: 'flood_lights', x: -20, z: -64, ry: 0.2, s: 0.95 });
+    propQueue.push({ n: 'street_lamp_01', x: -12, z: -28, ry: 0, s: 1 });
+    propQueue.push({ n: 'street_lamp_01', x: -95, z: -90, ry: 0, s: 1 });
+
+    // 报废大巴（在主权大道西侧、港口路边）
+    box('corrugated', 2.6, 2.8, 10.5, -13.5, 0.05, -2, 0.06, { solid: true, tile: 2.6 });
+    box('dark', 2.5, 0.9, 9.8, -13.5, 1.45, -2, 0.06, { solid: false });
+    box('concrete', 2.8, 0.25, 10.8, -13.5, 2.85, -2, 0.06, { solid: false });
+  }
+
+  // ============================================================
+  //  主权大道两侧 & 中央广场延伸 / 北门 / 东侧街区
+  // ============================================================
+  {
+    // 大道东侧（老城广场对面 → 桥下 → 码头入口）的沿街建筑
+    hollowBlock({ x: 18, z: 40, w: 14, d: 22, h: 8.4, mat: 'cream', roofMat: 'concrete', faces: {
+      W: { mat: 'cream', openings: [{ x: 3, w: 1.8, h: 2.6, sill: 0, arch: true, pass: true }, ...winRows(22, 8.4, 2, { arch: true, count: 4, sill: 1.15, rowH: 3.2 })] },
+      E: { mat: 'brick', openings: winRows(22, 8.4, 2, { arch: false, count: 3 }) },
+      S: { mat: 'white', openings: winRows(14, 8.4, 2, { arch: true, count: 3 }) },
+      N: { mat: 'white', openings: winRows(14, 8.4, 2, { arch: false, count: 3 }) },
+    }});
+    awning(10.8, 3.0, 35, 3.4, 2.3, Math.PI / 2, 'awningC');
+    roofClutter(18, 40, 8.74, 14, 22, ['tank', 'ac']);
+    hollowBlock({ x: 21, z: 68, w: 18, d: 16, h: 6.8, mat: 'white', roofMat: 'concrete', faces: {
+      W: { mat: 'white', openings: [{ x: 2, w: 1.9, h: 2.6, sill: 0, arch: true, pass: true }, ...winRows(16, 6.8, 2, { arch: true, count: 3 })] },
+      E: { mat: 'cream', openings: winRows(16, 6.8, 2, { arch: false, count: 3 }) },
+      S: { mat: 'cream', openings: winRows(18, 6.8, 2, { arch: true, count: 3 }) },
+      N: { mat: 'cream', openings: winRows(18, 6.8, 2, { arch: true, count: 3 }) },
+    }});
+    roofClutter(21, 68, 7.14, 18, 16, ['ac', 'dish']);
+    // 东侧广场空地（桥南）：废墟 + 掩体
+    sandPatch(40, 30, 46, 44, 0.02, 0.045);
+    box('white', 12, 3.6, 0.5, 40, 0, 46, 0.1, { solid: true });
+    box('white', 0.5, 2.4, 9, 46, 0, 40, 0.1, { solid: true });
+    for (let i = 0; i < 10; i++) box(i % 2 ? 'concrete' : 'plasterbrick', rr(0.7, 1.6), rr(0.3, 0.7), rr(0.7, 1.5), 40 + rr(-7, 7), 0, 42 + rr(-5, 5), rr(0, 3), { solid: i < 4, tile: 1.8 });
+    propQueue.push({ n: 'covered_car', x: 36, z: 26, ry: 0.5, s: 1.0 });
+    propQueue.push({ n: 'concrete_road_barrier', x: 34, z: 36, ry: 0.3, s: 1 });
+    propQueue.push({ n: 'old_military_crate', x: 44, z: 32, ry: 0.7, s: 1.1 });
+    propQueue.push({ n: 'wooden_crate_01', x: 45.2, z: 33, ry: 0.2, s: 1.0 });
+    propQueue.push({ n: 'dead_tree_trunk', x: 54, z: 42, ry: 0.9, s: 1.1 });
+    propQueue.push({ n: 'Barrel_01', x: 31, z: 42, ry: 0.3, s: 1 });
+    propQueue.push({ n: 'barrel_03', x: 31.8, z: 41.4, ry: 0.8, s: 1 });
+
+    // 东南角汽修厂废墟
+    hollowBlock({ x: 70, z: 62, w: 20, d: 18, h: 5.6, mat: 'concrete', roofMat: 'corrugated', faces: {
+      W: { mat: 'corrugated', openings: [{ x: -2, w: 5.2, h: 4.2, sill: 0, arch: false, pass: true }, { x: 5, w: 4.6, h: 4.2, sill: 0, arch: false, pass: true }] },
+      S: { mat: 'concrete', openings: wins(20, 3, { w: 1.4, h: 1.2, sill: 1.4, arch: false }) },
+      N: { mat: 'concrete', openings: wins(20, 3, { w: 1.4, h: 1.2, sill: 1.4, arch: false }) },
+      E: { mat: 'concrete', openings: wins(18, 2, { w: 1.2, h: 1.1, sill: 1.5, arch: false }) },
+    }});
+    decalPlane('REPAIR · 汽修', 6.5, 1.0, 70, 4.6, 71.08, 0, { color: '#c9a43a', size: 70 });
+    crateStack(66, 60, 2, 1.1); propQueue.push({ n: 'portable_generator', x: 75, z: 60, ry: 0.4, s: 1.0 });
+    propQueue.push({ n: 'Barrel_01', x: 64, z: 67, ry: 0.4, s: 1 }); propQueue.push({ n: 'barrel_03', x: 64.8, z: 67.8, ry: 0.2, s: 1 });
+    propQueue.push({ n: 'covered_car', x: 76, z: 71.5, ry: 1.3, s: 1.0 });
+    roofClutter(70, 62, 5.94, 20, 18, ['ac']);
+
+    // 东南远端：低矮民房（边界遮挡）
+    hollowBlock({ x: 90, z: 86, w: 20, d: 18, h: 6.4, mat: 'cream', roofMat: 'concrete', faces: {
+      W: { mat: 'white', openings: winRows(18, 6.4, 2, { arch: true, count: 3 }) },
+      S: { mat: 'cream', openings: winRows(20, 6.4, 2, { arch: false, count: 3 }) },
+      N: { mat: 'cream', openings: winRows(20, 6.4, 2, { arch: true, count: 3 }) },
+      E: { mat: 'brick', openings: winRows(18, 6.4, 2, { arch: false, count: 2 }) },
+    }});
+    roofClutter(90, 86, 6.74, 20, 18, ['tank', 'ac']);
+    sandPatch(52, 88, 44, 26, 0.06, 0.04);
+
+    // 北门（主权大道北端，封闭的关卡）
+    box('concrete', 1.2, 8.5, 1.2, -6.8, 0, -101, 0, { solid: true });
+    box('concrete', 1.2, 8.5, 1.2, 6.8, 0, -101, 0, { solid: true });
+    box('corrugated', 15.5, 1.3, 0.4, 0, 8.5, -101, 0, { solid: false, tile: 3 });
+    decalPlane('北港闸口 · 封闭', 7, 0.95, 0, 8.3, -100.78, 0, { color: '#c9a43a', size: 60 });
+    for (let i = 0; i < 6; i++) box('concrete', 1.0, rr(1.2, 2.4), 1.0, -5 + i * 2.0 + rr(-0.3, 0.3), 0, -100 + rr(-0.6, 0.6), rr(0, 1), { solid: true, tile: 2 });
+    propQueue.push({ n: 'concrete_road_barrier', x: -3.5, z: -96, ry: 0.1, s: 1 });
+    propQueue.push({ n: 'concrete_road_barrier', x: 0, z: -96.5, ry: -0.1, s: 1 });
+    propQueue.push({ n: 'concrete_road_barrier', x: 3.5, z: -96, ry: 0.05, s: 1 });
+
+    // 大道上的路灯（两侧）
+    for (const z of [58, 18, -36, -70, 98]) {
+      for (const x of [-10.8, 10.8]) {
+        box('metalDark', 0.14, 7.2, 0.14, x, 0, z, 0, { solid: true });
+        box('metalDark', 1.8, 0.1, 0.1, x + (x < 0 ? 0.9 : -0.9), 7.1, z, 0, { solid: true });
+        box('emissive', 0.6, 0.14, 0.28, x + (x < 0 ? 1.6 : -1.6), 6.98, z, 0, { solid: true });
+      }
+    }
+    // 电线杆 + 电线（老城街道）
+    const poles = [];
+    const pp = [[-9.8, 60, 7.5], [-9.8, 34, 7.5], [-9.8, 8, 7.5], [-9.8, -18, 7.5], [-24, 32, 7.2], [-48, 32, 7.2], [-72, 32, 7.2], [-96, 32, 7.2], [9.8, 54, 7.5], [9.8, 26, 7.5]];
+    for (const [x, z, h] of pp) poles.push(powerPole(x, z, h, false));
+    wire(poles[0], poles[1], 1.0, -0.9, -0.9); wire(poles[1], poles[2], 1.0, 0.9, 0.9); wire(poles[2], poles[3], 1.0, 0.9, 0.9);
+    wire(poles[1], poles[4], 0.8, -0.9, 0.9); wire(poles[4], poles[5], 1.0, -0.9, -0.9); wire(poles[5], poles[6], 1.0, 0.9, 0.9); wire(poles[6], poles[7], 1.0, -0.9, -0.9);
+    wire(poles[0], poles[8], 1.6, 0.9, -0.9); wire(poles[8], poles[9], 1.0, 0.9, 0.9);
+    for (const p of poles) for (const dx of [-0.95, 0, 0.95]) { /* 瓷瓶处的线已在 wire() 中 */ }
+    cableBetween(-9.8, 7.0, 60, -28, 8.2, 54, 1.2); cableBetween(9.8, 7.0, 54, 26, 8.6, 48, 1.3);
+    cableBetween(-56, 10.0, 28.5, -46, 7.2, 31, 0.9); cableBetween(-84, 8.6, 42, -72, 7.0, 32, 0.8);
+  }
+
+  // ============================================================
+  //  边界：断裂围墙 + 废墟 + 沙丘
+  // ============================================================
+  {
+    const B = 105;
+    // 南边界 z=106（玩家身后）
+    for (let x = -104; x < 104; x += 13) {
+      const w = rr(9, 12), h = rr(2.2, 4.2);
+      box(rnd() < 0.4 ? 'concrete' : 'white', w, h, 0.45, x + w / 2, 0, B + 1, 0, { solid: true, tile: 2.8 });
+    }
+    // 西边界 x=-106
+    for (let z = -104; z < 104; z += 14) {
+      const d = rr(10, 13), h = rr(2.4, 4.6);
+      box(rnd() < 0.5 ? 'plasterbrick' : 'concrete', 0.45, h, d, -B - 1, 0, z + d / 2, 0, { solid: true, tile: 2.8 });
+    }
+    // 东边界 x=106（集装箱/围墙混合）
+    for (let z = -104; z < 104; z += 14) {
+      const d = rr(10, 13), h = rr(2.4, 4.4);
+      box(rnd() < 0.5 ? 'corrugated' : 'concrete', 0.45, h, d, B + 1, 0, z + d / 2, 0, { solid: true, tile: 2.8 });
+    }
+    // 北边界 z=-106（围挡）
+    for (let x = -104; x < 104; x += 13) {
+      const w = rr(9, 12), h = rr(2.4, 4.0);
+      box(rnd() < 0.5 ? 'corrugated' : 'concrete', w, h, 0.45, x + w / 2, 0, -B - 1, 0, { solid: true, tile: 2.8 });
+    }
+    // 远处沙丘/岩石，让边界之外不是空的
+    for (let i = 0; i < 26; i++) {
+      const a = (i / 26) * Math.PI * 2, r = rr(118, 150);
+      const x = Math.sin(a) * r, z = Math.cos(a) * r, s = rr(10, 22);
+      const g = new THREE.SphereGeometry(s, 8, 5, 0, Math.PI * 2, 0, Math.PI * 0.5); g.scale(1, rr(0.18, 0.34), 1); g.translate(x, -1.5, z);
+      pushBucket('sand', ni(g));
+    }
+  }
+
+  // 电线几何体
+  if (wireGeos.length) {
+    const wg = [];
+    for (const pts of wireGeos) { for (let i = 0; i < pts.length - 1; i++) { wg.push(pts[i].x, pts[i].y, pts[i].z, pts[i + 1].x, pts[i + 1].y, pts[i + 1].z); } }
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(wg, 3));
+    scene.add(new THREE.LineSegments(g, wireMat));
+  }
+
+  // 主权大道两侧的集装箱（真实波纹钢板 + 上下堆叠；与码头堆场同款细节）
+  {
+    const conts = [[-6.9, 47, 0.06, 0], [7.0, 43, -0.05, 1], [-7.2, 37, 0.02, 2], [7.3, 33, 0.08, 3], [-7.0, 27, -0.04, 0], [7.1, 22, 0.06, 4], [-7.3, 16, 0.03, 5], [7.2, 10, -0.05, 2], [-7.1, -2, 0.05, 6], [7.2, -9, 0.0, 1], [-7.3, -16, -0.03, 7], [6.9, -23, 0.04, 3], [7.2, 70, 0.02, 4], [-7.1, 72, -0.05, 5]];
+    for (const [x, z, ry, ci] of conts) {
+      const ryn = ry + Math.PI / 2;
+      container(x, z, ryn, ci % 5, 0, -1);
+      if ((ci + Math.round(Math.abs(z))) % 3 === 0) {
+        const topCi = (ci + 2) % 5;
+        container(x + ((ci % 2) ? 0.015 : -0.015), z + ((ci % 2) ? -0.03 : 0.03), ryn + ((ci % 2) ? 0.018 : -0.018), topCi, 2.59, -1);
+      }
+    }
+  }
+
+  // ---- 合并静态几何 ----
+  let triCount = 0;
+  for (const [key, geos] of buckets) {
+    if (!geos.length) continue;
+    const mat = M[key]; if (!mat) continue;
+    const merged = BGU.mergeGeometries(geos, false);
+    if (!merged) { console.warn('merge fail', key); continue; }
+    merged.computeBoundingSphere();
+    triCount += (merged.attributes.position.count / 3) | 0;
+    const isGround = ['ground', 'sand', 'sandPatch', 'asphalt', 'cobble', 'concfloor', 'paintW', 'paintY'].includes(key);
+    const mesh = new THREE.Mesh(merged, mat);
+    mesh.castShadow = !isGround; mesh.receiveShadow = true; mesh.frustumCulled = false; mesh.matrixAutoUpdate = false;
+    scene.add(mesh);
+    geos.length = 0;
+  }
+  for (const { mat, geos } of decalBuckets.values()) {
+    if (!geos.length) continue;
+    const merged = BGU.mergeGeometries(geos, false);
+    const mesh = new THREE.Mesh(merged, mat); mesh.frustumCulled = false; mesh.matrixAutoUpdate = false; mesh.renderOrder = 2; scene.add(mesh);
+  }
+  for (const { mat, geos } of detailBuckets.values()) {
+    if (!geos.length) continue;
+    const merged = BGU.mergeGeometries(geos, false);
+    const mesh = new THREE.Mesh(merged, mat); mesh.frustumCulled = false; mesh.matrixAutoUpdate = false; mesh.renderOrder = 1; scene.add(mesh);
+  }
+
+  // ---- 实例化 Poly Haven 扫描道具 ----
+  onProgress({ stage: 'props2', p: 0.74 });
+  {
+    const byName = new Map();
+    for (const p of propQueue) { if (!byName.has(p.n)) byName.set(p.n, []); byName.get(p.n).push(p); }
+    const dummy = new THREE.Object3D();
+    for (const [name, list] of byName) {
+      const proto = protos[name]; if (!proto) continue;
+      proto.updateMatrixWorld(true);
+      const bbox = new THREE.Box3().setFromObject(proto);
+      const size = bbox.getSize(new THREE.Vector3()), center = bbox.getCenter(new THREE.Vector3());
+      const meshes = []; proto.traverse(o => { if (o.isMesh) meshes.push(o); });
+      for (const m of meshes) {
+        if (!m.geometry.boundingSphere) m.geometry.computeBoundingSphere();
+        const inst = new THREE.InstancedMesh(m.geometry, m.material, list.length);
+        inst.castShadow = true; inst.receiveShadow = true; inst.frustumCulled = false;
+        const rel = new THREE.Matrix4().copy(proto.matrixWorld).invert().multiply(m.matrixWorld);
+        list.forEach((p, i) => {
+          const s = p.s ?? 1, ry = p.ry ?? 0, y = p.y ?? 0;
+          const M4 = new THREE.Matrix4().compose(new THREE.Vector3(p.x - center.x * s * 0, y - bbox.min.y * s, p.z), new THREE.Quaternion().setFromEuler(new THREE.Euler(0, ry, 0)), new THREE.Vector3(s, s, s));
+          // 需要把模型在 xz 上居中：先平移 -center.x/-center.z（在缩放/旋转前）
+          const cen = new THREE.Matrix4().makeTranslation(-center.x, 0, -center.z);
+          M4.multiply(cen);
+          inst.setMatrixAt(i, M4.clone().multiply(rel));
+        });
+        inst.instanceMatrix.needsUpdate = true;
+        scene.add(inst);
+      }
+      // 碰撞：按模型真实低处顶点占地生成随旋转/缩放同步的 OBB（排除电缆，路灯光臂等高处外伸不会变成地面空气墙）
+      const fp = propFootprint(proto, 1, { maxH: 1.9 });
+      for (const p of list) {
+        if (p.nocollide) continue;
+        const s = p.s ?? 1, ry = p.ry ?? 0, y = p.y ?? 0;
+        addFootprint(fp, s, p.x, p.z, ry, y, size.y * s);
+      }
+    }
+  }
+
+  // ---- 末世科技道具摆放 + 应急信标 ----
+  {
+    const beaconTex = (() => { const c = document.createElement('canvas'); c.width = c.height = 64; const g = c.getContext('2d'); const gr = g.createRadialGradient(32, 32, 0, 32, 32, 32); gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(0.25, 'rgba(255,150,110,0.9)'); gr.addColorStop(1, 'rgba(255,60,30,0)'); g.fillStyle = gr; g.fillRect(0, 0, 64, 64); return new THREE.CanvasTexture(c); })();
+    const placeSci = (n, x, z, ry = 0, s = 1, cw, cd, ch) => {
+      const proto = sciProtos[n]; if (!proto) return null;
+      proto.updateMatrixWorld(true);
+      const bbox = new THREE.Box3().setFromObject(proto); const size = bbox.getSize(new THREE.Vector3()), c = bbox.getCenter(new THREE.Vector3());
+      const inner = proto.clone(true); inner.position.set(-c.x, -bbox.min.y, -c.z);
+      const holder = new THREE.Group(); holder.add(inner); holder.position.set(x, 0, z); holder.rotation.y = ry; holder.scale.setScalar(s); scene.add(holder);
+      const fp = propFootprint(proto, s, { maxH: 2.2, meshFilter: () => true });
+      addFootprint(fp, s, x, z, ry, 0, size.y * s);
+      return { holder, size };
+    };
+    // 检查站：收容中继塔（青绿辉光地标）+ 电力控制台 + 隔离闸门
+    placeSci('containment_relay', 10.2, 88.6, 0.35, 0.9, 0.55, 0.55, 2.2);
+    placeSci('power_console', -9.2, 92.0, 0.5, 0.95, 0.45, 0.35, 1.6);
+    placeSci('blast_door', 12.6, 82.0, 0, 0.95, 0.25, 1.45, 3.2);
+    // 广场 / 港区入口
+    placeSci('containment_relay', -58.5, 52.5, 0.3, 1.0, 0.55, 0.55, 2.4);
+    placeSci('blast_door', 28.2, -27.0, 0, 1.05, 0.25, 1.6, 3.4);
+    placeSci('containment_relay', 20.5, -30.5, 1.1, 1.0, 0.55, 0.55, 2.4);
+    const addBeacon = (x, y, z, sc = 1.2, color = 0xff3a22) => {
+      const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: beaconTex, color, transparent: true, opacity: 0.95, blending: THREE.AdditiveBlending, depthWrite: false, fog: false, toneMapped: false }));
+      sp.scale.setScalar(sc); sp.position.set(x, y, z); scene.add(sp); return sp;
+    };
+    addBeacon(-5.6, 7.0, 82.15); addBeacon(5.6, 7.0, 82.15);
+    addBeacon(12.6, 3.35, 82.9, 1.1); addBeacon(28.2, 3.5, -26.2, 1.2);
+    addBeacon(10.2, 2.35, 88.6, 1.0, 0x76ffd0);
+  }
+
+  // ---- 光照 ----
+  const hemi = new THREE.HemisphereLight(0xe2c9a4, 0x463a30, 0.56);
+  scene.add(hemi);
+  const sun = new THREE.DirectionalLight(0xffb877, 1.85);
+  const SUN_DIR = new THREE.Vector3(0.60, 0.20, 0.38).normalize();
+  sun.castShadow = true;
+  // 全图阴影：阴影相机覆盖整个 208m 地图（±106m），走到哪都有影子，不再出现“有的地方有影、有的没影”
+  const SHADOW_SIZE = isMobile ? 2048 : 4096;
+  sun.shadow.mapSize.set(SHADOW_SIZE, SHADOW_SIZE);
+  sun.shadow.camera.near = 1; sun.shadow.camera.far = 380;
+  const SH = 132; sun.shadow.camera.left = -SH; sun.shadow.camera.right = SH; sun.shadow.camera.top = SH; sun.shadow.camera.bottom = -SH;
+  sun.shadow.camera.updateProjectionMatrix();
+  sun.shadow.bias = -0.00055; sun.shadow.normalBias = 0.08; sun.shadow.radius = 5;
+  scene.add(sun); scene.add(sun.target);
+  // 冷色天光补光（背光面偏蓝灰，拉出末日冷暖对比）
+  const fill = new THREE.DirectionalLight(0x87a2c2, 0.44); fill.position.set(-0.55, 0.42, -0.72); scene.add(fill);
+  // 反向暖橙轮廓补光（太阳低角度反打，让建筑边缘和敌人轮廓从雾里分离）
+  const rim = new THREE.DirectionalLight(0xffa050, 0.50); rim.position.set(-0.35, 0.25, 0.9); scene.add(rim);
+
+  // ---- 尘埃微粒 ----
+  const dustCount = isMobile ? 140 : 280;
+  const dustGeo = new THREE.BufferGeometry(); const dpos = new Float32Array(dustCount * 3); const dseed = new Float32Array(dustCount);
+  for (let i = 0; i < dustCount; i++) { dpos[i * 3] = rr(-40, 40); dpos[i * 3 + 1] = rr(0.2, 9); dpos[i * 3 + 2] = rr(-40, 40); dseed[i] = rnd() * 10; }
+  dustGeo.setAttribute('position', new THREE.BufferAttribute(dpos, 3));
+  const dustCv = document.createElement('canvas'); dustCv.width = dustCv.height = 32; const dctx = dustCv.getContext('2d');
+  const gr = dctx.createRadialGradient(16, 16, 0, 16, 16, 16); gr.addColorStop(0, 'rgba(255,240,215,0.9)'); gr.addColorStop(1, 'rgba(255,240,215,0)'); dctx.fillStyle = gr; dctx.fillRect(0, 0, 32, 32);
+  const dustTex = new THREE.CanvasTexture(dustCv);
+  const dustMat = new THREE.PointsMaterial({ map: dustTex, size: 0.085, transparent: true, opacity: 0.26, depthWrite: false, blending: THREE.NormalBlending, sizeAttenuation: true, color: 0xd9c8ad, fog: true });
+  const dust = new THREE.Points(dustGeo, dustMat); dust.frustumCulled = false; scene.add(dust);
+  // 雨丝：LineSegments 细线雨（不用近镜头会变成大色块的 Point Sprite）
+  const rainCount = isMobile ? 700 : 1400;
+  const rainBase = new Float32Array(rainCount * 3); const rainSpd = new Float32Array(rainCount);
+  const rainPos = new Float32Array(rainCount * 6);
+  for (let i = 0; i < rainCount; i++) { rainBase[i * 3] = rr(-28, 28); rainBase[i * 3 + 1] = rr(0, 22); rainBase[i * 3 + 2] = rr(-28, 28); rainSpd[i] = rr(15, 24); }
+  const rainGeo = new THREE.BufferGeometry(); rainGeo.setAttribute('position', new THREE.BufferAttribute(rainPos, 3));
+  const rainMat = new THREE.LineBasicMaterial({ color: 0x9cc0da, transparent: true, opacity: 0.26, depthWrite: false, blending: THREE.AdditiveBlending, fog: true });
+  const rain = new THREE.LineSegments(rainGeo, rainMat); rain.frustumCulled = false; scene.add(rain);
+
+  // ---- 生成点（用于敌人刷新 / 提示） ----
+  const spawn = [
+    [-56, 52], [-70, 40], [-42, 62], [-56, 30], [-86, 60], [-64, 22], [-90, 10], [-40, 10], [-20, 30], [-20, 60], [-75, 90], [-60, 95],
+    [-30, 88], [18, 35], [24, 62], [44, 34], [64, 46], [74, 68], [92, 40], [30, 76], [16, -16], [38, -16], [66, -16], [86, -16],
+    [28, -34], [46, -46], [60, -56], [78, -66], [92, -50], [34, -76], [62, -92], [84, -92], [52, -80],
+    [-24, -40], [-48, -48], [-70, -46], [-88, -56], [-34, -62], [-18, -78], [-52, -96], [-74, -96], [-92, -82], [-16, -30],
+    [0, 60], [0, 20], [0, -30], [0, -70],
+  ];
+  for (const [x, z] of spawn) spawnPoints.push({ x, z });
+
+  // 世界更新（太阳阴影跟随玩家 + 尘埃）
+  const _sunT = new THREE.Vector3();
+  // 港口集装箱堆场 + 高杆泛光灯：暖调黄昏港区（Saltline 氛围）
+  {
+    const glowTex = (() => { const c = document.createElement('canvas'); c.width = c.height = 64; const g = c.getContext('2d'); const gr = g.createRadialGradient(32, 32, 0, 32, 32, 32); gr.addColorStop(0, 'rgba(255,244,220,1)'); gr.addColorStop(0.22, 'rgba(255,214,150,0.85)'); gr.addColorStop(1, 'rgba(255,170,90,0)'); g.fillStyle = gr; g.fillRect(0, 0, 64, 64); return new THREE.CanvasTexture(c); })();
+    const poleMat = new THREE.MeshStandardMaterial({ color: 0x1c2022, roughness: 0.6, metalness: 0.7 });
+    const lampMat = new THREE.MeshBasicMaterial({ color: 0xffe2b0, toneMapped: false, fog: true });
+    for (const [x, z] of [[-9.5, 53], [9.5, 41], [-9.6, 26], [9.6, 16], [-9.4, -4], [9.4, -12], [-9.5, 78], [9.6, 82]]) {
+      const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.13, 8.2, 8), poleMat); pole.position.set(x, 4.1, z); pole.castShadow = true; scene.add(pole);
+      const arm = new THREE.Mesh(new THREE.BoxGeometry(1.3, 0.12, 0.12), poleMat); arm.position.set(x - Math.sign(x) * 0.6, 8.1, z); scene.add(arm);
+      const lamp = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.16, 0.34), lampMat); lamp.position.set(x - Math.sign(x) * 1.1, 8.0, z); scene.add(lamp);
+      const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color: 0xffcf9a, transparent: true, opacity: 0.8, blending: THREE.AdditiveBlending, depthWrite: false, fog: true, toneMapped: false })); sp.scale.setScalar(3.2); sp.position.set(x - Math.sign(x) * 1.1, 8.0, z); scene.add(sp);
+    }
+  }
+
+  function update(dt, px, pz, time) {
+    // 阴影相机跟随玩家（量化到 2m，减少阴影抖动）
+    _sunT.set(Math.round(px * 2) / 2, 0, Math.round(pz * 2) / 2);
+    sun.target.position.copy(_sunT);
+    sun.position.copy(_sunT).addScaledVector(SUN_DIR, 190);
+    sun.target.updateMatrixWorld();
+    // 尘埃围绕玩家缓慢漂移
+    const pos = dustGeo.attributes.position;
+    for (let i = 0; i < dustCount; i++) {
+      let x = pos.getX(i) + (Math.sin(time * 0.25 + dseed[i]) * 0.35 + 0.25) * dt;
+      let y = pos.getY(i) + (Math.cos(time * 0.4 + dseed[i] * 1.7) * 0.12 + 0.05) * dt;
+      let z = pos.getZ(i) - 0.32 * dt;
+      if (x - px > 42) x -= 84; else if (x - px < -42) x += 84;
+      if (z - pz > 42) z -= 84; else if (z - pz < -42) z += 84;
+      if (y > 17) y = 0.3; else if (y < 0.1) y = 15;
+      pos.setXYZ(i, x, y, z);
+    }
+    pos.needsUpdate = true;
+    // 雨丝下落 + 绕玩家循环（细线：每滴 2 个顶点）
+    for (let i = 0; i < rainCount; i++) {
+      let x = rainBase[i * 3] - 2.0 * dt, y = rainBase[i * 3 + 1] - rainSpd[i] * dt, z = rainBase[i * 3 + 2] + 0.9 * dt;
+      if (y < 0) { y += 22; x = px + rr(-28, 28); z = pz + rr(-28, 28); }
+      if (x - px > 28) x -= 56; else if (x - px < -28) x += 56;
+      if (z - pz > 28) z -= 56; else if (z - pz < -28) z += 56;
+      rainBase[i * 3] = x; rainBase[i * 3 + 1] = y; rainBase[i * 3 + 2] = z;
+      const k = i * 6; rainPos[k] = x; rainPos[k + 1] = y; rainPos[k + 2] = z;
+      rainPos[k + 3] = x + 0.05; rainPos[k + 4] = y - 0.62; rainPos[k + 5] = z - 0.025;
+    }
+    rainGeo.attributes.position.needsUpdate = true;
+  }
+
+  function setQuality(q) {
+    const low = q === 'low';
+    const sz = low ? 1024 : (q === 'medium' ? 3072 : (isMobile ? 2048 : 4096));
+    sun.shadow.mapSize.set(sz, sz);
+    if (sun.shadow.map) { sun.shadow.map.dispose(); sun.shadow.map = null; }
+    sun.castShadow = !low;
+  }
+  function districtAt(x, z) {
+    let best = null, bestD = 1e9;
+    for (const d of DISTRICTS) { if (x >= d.x0 && x <= d.x1 && z >= d.z0 && z <= d.z1) { const cx = (d.x0 + d.x1) / 2, cz = (d.z0 + d.z1) / 2; const dd = Math.hypot(x - cx, z - cz) + (d.id === 'mainroad' ? 30 : 0); if (dd < bestD) { bestD = dd; best = d; } } }
+    return best || DISTRICTS[0];
+  }
+
+  onProgress({ stage: 'map', p: 0.9 });
+  return { colliders, mapRects, spawnPoints, districts: DISTRICTS, sun, hemi, fill, rim, dust, update, setQuality, districtAt, sunDir: SUN_DIR, FOG_COLOR, triCount, mats: M };
+}

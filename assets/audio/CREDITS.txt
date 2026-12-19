@@ -1,0 +1,37 @@
+BLACKSITE audio credits (build 33)
+
+1) Weapon fire samples (pistol_1/2, smg_1/2, rifle_1/2, shotgun_1/2, sniper_1/2, enemy_1/2)
+Built from extracted Counter-Strike: Global Offensive weapon fire WAV files (Valve Corporation),
+sourced from the public archival repository https://github.com/sourcesounds/csgo (sound/weapons/...).
+Processing (v33): layered FPS gunshot design — dry muzzle core from the original game WAV plus
+pitch-shaped transient crack, low-mid punch/body noise, downward-swept sub thump, mechanical clack,
+parallel tanh saturation, tone shaping, a restrained synthetic room/hall reverb impulse (longer
+slap-back tail for the AX-338 anti-materiel sniper), soft-knee limiting and loudness normalization.
+Encoded to 44.1 kHz stereo MP3. For this non-commercial fan web game.
+
+Mapping:
+  pistol_1 / pistol_2  <- Desert Eagle + P250
+  smg_1 / smg_2        <- MP9 (low-mid reinforcement)
+  rifle_1 / rifle_2    <- AK-47 (VX-47)
+  shotgun_1            <- Nova pump shotgun
+  shotgun_2            <- XM1014 semi-auto shotgun (AA-12)
+  sniper_1 / sniper_2  <- AWP + Desert Eagle body (AX-338, anti-materiel tail)
+  enemy_1 / enemy_2    <- M4A1
+
+2) Kill confirm & UI/feedback sounds (kill_cello, sfx_*.mp3)
+Processed from Creative Commons CC0 / public-domain sample libraries:
+  - VSCO-2 Community Edition (Versilian Studios Chamber Orchestra 2 CE, CC0)
+    https://github.com/sgossner/VSCO-2-CE — Cello Section spiccato & pizzicato samples.
+  - Kenney UI Audio (CC0) https://kenney.nl/assets/ui-audio — click/switch samples for
+    UI, weapon handling and mechanical feedback, low-passed/pitched/warmed.
+  - Room reverb impulse responses are synthesized procedurally in the build scripts.
+Raw layer mixing, EQ, saturation, envelope shaping and loudness normalization are done by the
+local build scripts in _audio_work/build_sfx_v33.py and _audio_work/build_game_guns_v33.py.
+
+3) Build 34 kill confirm tiers (kill_1.mp3 .. kill_5.mp3)
+Five distinct kill-confirm samples built from VSCO-2 CE Cello Section spiccato/pizzicato (CC0)
+with _audio_work/build_kill_tiers_v34.py: each tier adds octave/chord layers, brighter bow
+transients and a longer synthesized room tail (0.90s -> 1.62s); no third-party audio beyond VSCO-2 CE.
+Raw layer mixing, saturation, reverb and loudness normalization are done by that local script.
+
+Footsteps (step_1..6) remain from the earlier public-domain foley set.

@@ -63,7 +63,7 @@ export const DEFAULT_CROSSHAIR = {
 export const DEFAULT_SETTINGS = {
   sensMouse: 1.0, sensAds: 0.78, sensTouch: 1.0, invertY: false,
   gyro: false, gyroSens: 1.0,
-  fov: 78, volume: 0.8, killVol: 1.0, quality: 'high', bloom: true, grain: true, shadow: true,
+  fov: 78, volume: 0.8, killVol: 1.0, gunVol: 1.0, enemyVol: 1.0, sfxVol: 1.0, stepVol: 1.0, ambVol: 1.0, uiVol: 1.0, quality: 'high', bloom: true, grain: true, shadow: true,
   keys: { ...DEFAULT_KEYS },
   touch: { globalScale: 1.0, stickSize: 1.0, btns: defaultTouchBtns() },
   crosshair: { ...DEFAULT_CROSSHAIR },
@@ -72,7 +72,7 @@ export const DEFAULT_SETTINGS = {
 const LS_KEY = 'blacksite_v3_settings';
 const LS_BAK = 'blacksite_v3_settings_bak';
 const LS_META = 'blacksite_v3_settings_meta';
-const CFG_PREFIX = 'BS38-';
+const CFG_PREFIX = 'BS39-';
 let loadInfo = { source: 'fresh', savedAt: 0 };
 
 function defaults() { return JSON.parse(JSON.stringify(DEFAULT_SETTINGS)); }
@@ -91,7 +91,7 @@ export function normalizeSettings(raw) {
   s.gyroSens = numIn(raw.gyroSens, 0.2, 3, s.gyroSens);
   s.fov = Math.round(numIn(raw.fov, 60, 100, s.fov));
   s.volume = numIn(raw.volume, 0, 1, s.volume);
-  s.killVol = numIn(raw.killVol, 0, 1, 1.0);
+  for (const k of ['killVol', 'gunVol', 'enemyVol', 'sfxVol', 'stepVol', 'ambVol', 'uiVol']) s[k] = numIn(raw[k], 0, 1.5, 1.0);
   if (['low', 'medium', 'high'].includes(raw.quality)) s.quality = raw.quality;
   if (raw.keys && typeof raw.keys === 'object') {
     const used = new Set();
@@ -173,13 +173,13 @@ function bytesFromB64(b64) { let t = String(b64).replace(/-/g, '+').replace(/_/g
 function utf8Encode(str) { if (typeof TextEncoder !== 'undefined') return new TextEncoder().encode(str); const esc = unescape(encodeURIComponent(str)); const out = new Uint8Array(esc.length); for (let i = 0; i < esc.length; i++) out[i] = esc.charCodeAt(i); return out; }
 function utf8Decode(bytes) { if (typeof TextDecoder !== 'undefined') return new TextDecoder().decode(bytes); let bin = ''; for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]); return decodeURIComponent(escape(bin)); }
 
-export function buildSettingsPayload(settings, build = 38) {
+export function buildSettingsPayload(settings, build = 39) {
   return { app: 'blacksite', kind: 'profile', v: 1, build, exportedAt: new Date().toISOString(), settings: normalizeSettings(settings) };
 }
-export function exportSettingsCode(settings, build = 38) {
+export function exportSettingsCode(settings, build = 39) {
   return CFG_PREFIX + b64FromBytes(utf8Encode(JSON.stringify(buildSettingsPayload(settings, build))));
 }
-export function exportSettingsJson(settings, build = 38) {
+export function exportSettingsJson(settings, build = 39) {
   return JSON.stringify(buildSettingsPayload(settings, build), null, 2);
 }
 export function importSettingsText(text) {

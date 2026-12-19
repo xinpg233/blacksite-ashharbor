@@ -294,6 +294,7 @@ body.editing .tbtn[data-act="pause"],body.editing .tbtn[data-act="armory"]{point
 .row select{background:#14181b;color:var(--txt);border:1px solid var(--line2);padding:5px 8px;font-family:var(--font);font-size:13px}
 .row input[type=checkbox]{accent-color:var(--amber);width:18px;height:18px}
 .seg{display:flex;gap:4px}
+#setTabs{flex-wrap:wrap}
 .seg button{padding:5px 12px;border:1px solid var(--line);font-size:12px;letter-spacing:1px}
 .seg button.on{border-color:var(--amber);color:var(--amber);background:rgba(255,179,71,.14)}
 
@@ -445,7 +446,7 @@ body.touch.editmode #hudBR, body.touch.editmode #hudTL, body.touch.editmode #hud
   setTimeout(function(){ try{ var t=document.getElementById('loadText'); if(t && !window.__ready && t.textContent.indexOf('出错')<0){ t.textContent='加载较慢，请检查网络（点此刷新重试）'; t.style.cursor='pointer'; t.onclick=function(){ location.reload(); }; } }catch(e){} }, 20000);
 })();
 </script>
-<script type="importmap">{"imports":{"three":"./vendor/three.module.js","three/addons/":"./vendor/jsm/","app/world":"./src/world.js?v=38","app/weapons":"./src/weapons.js?v=38","app/enemies":"./src/enemies.js?v=38","app/audio":"./src/audio.js?v=38","app/settings":"./src/settings.js?v=38","addons/postprocessing/MaskPass.js":"./vendor/jsm/postprocessing/MaskPass.js","addons/postprocessing/Pass.js":"./vendor/jsm/postprocessing/Pass.js","addons/postprocessing/ShaderPass.js":"./vendor/jsm/postprocessing/ShaderPass.js","addons/shaders/CopyShader.js":"./vendor/jsm/shaders/CopyShader.js","addons/shaders/LuminosityHighPassShader.js":"./vendor/jsm/shaders/LuminosityHighPassShader.js","addons/shaders/OutputShader.js":"./vendor/jsm/shaders/OutputShader.js","addons/utils/BufferGeometryUtils.js":"./vendor/jsm/utils/BufferGeometryUtils.js","addons/utils/SkeletonUtils.js":"./vendor/jsm/utils/SkeletonUtils.js"}}</script>
+<script type="importmap">{"imports":{"three":"./vendor/three.module.js","three/addons/":"./vendor/jsm/","app/world":"./src/world.js?v=39","app/weapons":"./src/weapons.js?v=39","app/enemies":"./src/enemies.js?v=39","app/audio":"./src/audio.js?v=39","app/settings":"./src/settings.js?v=39","addons/postprocessing/MaskPass.js":"./vendor/jsm/postprocessing/MaskPass.js","addons/postprocessing/Pass.js":"./vendor/jsm/postprocessing/Pass.js","addons/postprocessing/ShaderPass.js":"./vendor/jsm/postprocessing/ShaderPass.js","addons/shaders/CopyShader.js":"./vendor/jsm/shaders/CopyShader.js","addons/shaders/LuminosityHighPassShader.js":"./vendor/jsm/shaders/LuminosityHighPassShader.js","addons/shaders/OutputShader.js":"./vendor/jsm/shaders/OutputShader.js","addons/utils/BufferGeometryUtils.js":"./vendor/jsm/utils/BufferGeometryUtils.js","addons/utils/SkeletonUtils.js":"./vendor/jsm/utils/SkeletonUtils.js"}}</script>
 </head>
 <body>
 <div id="app">
@@ -536,7 +537,7 @@ body.touch.editmode #hudBR, body.touch.editmode #hudTL, body.touch.editmode #hud
   <!-- ================= 暂停 / 设置 / 改装 ================= -->
   <div id="pause" class="overlay hidden">
     <div class="ov-box">
-      <div class="ov-title" id="pauseTitle">已暂停 <small id="pauseSub">ASH HARBOR · 灰烬港区 · BUILD 38</small></div>
+      <div class="ov-title" id="pauseTitle">已暂停 <small id="pauseSub">ASH HARBOR · 灰烬港区 · BUILD 39</small></div>
       <div class="pause-grid">
         <div class="pause-nav">
           <button class="btn active" data-pane="main" id="navMain">继续游戏</button>
@@ -583,7 +584,7 @@ body.touch.editmode #hudBR, body.touch.editmode #hudTL, body.touch.editmode #hud
               <div class="hint" style="margin-top:6px">键位、灵敏度、准星、触控布局、画面与音频设置都会自动保存在本机；换浏览器 / 换设备时用配置码或 JSON 文件迁移。</div>
             </div>
             <div class="seg" id="setTabs" style="margin-bottom:12px">
-              <button data-stab="controls" class="on">操控</button><button data-stab="reticle">准星</button><button data-stab="keys">键位</button><button data-stab="touch">触控布局</button><button data-stab="video">画面 / 音频</button>
+              <button data-stab="controls" class="on">操控</button><button data-stab="reticle">准星</button><button data-stab="keys">键位</button><button data-stab="touch">触控布局</button><button data-stab="video">画面</button><button data-stab="audio">声音</button>
             </div>
             <div class="set-tab" id="stab-controls">
               <div class="sect">视角与灵敏度</div>
@@ -636,10 +637,22 @@ body.touch.editmode #hudBR, body.touch.editmode #hudTL, body.touch.editmode #hud
               <div class="row"><label>泛光 Bloom</label><input type="checkbox" id="setBloom"></div>
               <div class="row"><label>胶片颗粒 / 调色</label><input type="checkbox" id="setGrain"></div>
               <div class="row"><label>动态阴影</label><input type="checkbox" id="setShadow"></div>
-              <div class="sect">音频</div>
-              <div class="row"><label>主音量</label><input type="range" id="setVolume" min="0" max="1" step="0.02"><span class="val" id="valVolume"></span></div>
-              <div class="row"><label>击杀确认音量</label><input type="range" id="setKillVol" min="0" max="1" step="0.02"><span class="val" id="valKillVol"></span></div>
               <div class="hint">画质档位会自动调整渲染分辨率、阴影尺寸与后处理；手机建议「均衡」或「流畅」。</div>
+            </div>
+            <div class="set-tab hidden" id="stab-audio">
+              <div class="sect">总音量</div>
+              <div class="row"><label>主音量</label><input type="range" id="setVolume" min="0" max="1" step="0.02"><span class="val" id="valVolume"></span></div>
+              <div class="sect">武器与战斗</div>
+              <div class="row"><label>枪声音量</label><input type="range" id="setGunVol" min="0" max="1.5" step="0.02"><span class="val" id="valGunVol"></span></div>
+              <div class="row"><label>击杀确认音量</label><input type="range" id="setKillVol" min="0" max="1.5" step="0.02"><span class="val" id="valKillVol"></span></div>
+              <div class="row"><label>敌人枪声 / 攻击</label><input type="range" id="setEnemyVol" min="0" max="1.5" step="0.02"><span class="val" id="valEnemyVol"></span></div>
+              <div class="row"><label>战斗与交互音效</label><input type="range" id="setSfxVol" min="0" max="1.5" step="0.02"><span class="val" id="valSfxVol"></span></div>
+              <div class="hint" style="margin:-2px 0 4px">战斗与交互包含：换弹、命中、技能、拾取、受击等音效。</div>
+              <div class="sect">环境与界面</div>
+              <div class="row"><label>脚步音量</label><input type="range" id="setStepVol" min="0" max="1.5" step="0.02"><span class="val" id="valStepVol"></span></div>
+              <div class="row"><label>环境氛围音量</label><input type="range" id="setAmbVol" min="0" max="1.5" step="0.02"><span class="val" id="valAmbVol"></span></div>
+              <div class="row"><label>界面点击音效</label><input type="range" id="setUiVol" min="0" max="1.5" step="0.02"><span class="val" id="valUiVol"></span></div>
+              <div class="hint">所有音量独立生效并自动保存；100% 为默认基准，分类音量最高可调到 150%。</div>
             </div>
           </div>
           <!-- 说明 -->
@@ -666,7 +679,7 @@ body.touch.editmode #hudBR, body.touch.editmode #hudTL, body.touch.editmode #hud
         <button class="btn" id="btnMenuHelp">操作说明</button>
       </div>
     </div>
-    <div id="menuFoot">写实素材：Poly Haven CC0 · BLACKSITE RANGE 武器模型 · 个人配置自动保存与导出/导入 · 真实枪声采样 + 加长混响/低频尾音 · 碰撞箱与模型精确对齐 · 1~5 连杀真实钟鼓锣低沉确认音（第五杀特殊和弦）与环绕星标击杀徽章 · 战术手套视图 · 进度自动保存 · BUILD 38</div>
+    <div id="menuFoot">写实素材：Poly Haven CC0 · BLACKSITE RANGE 武器模型 · 个人配置自动保存与导出/导入 · 真实枪声采样 + 加长混响/低频尾音 · 碰撞箱与模型精确对齐 · 1~5 连杀真实钟鼓锣 + 贝斯 slap 脆响确认音（第五杀特殊和弦）与环绕星标击杀徽章 · 分类音量独立调节 · 战术手套视图 · 进度自动保存 · BUILD 39</div>
   </div>
 
   <!-- ================= 加载 ================= -->
@@ -674,12 +687,12 @@ body.touch.editmode #hudBR, body.touch.editmode #hudTL, body.touch.editmode #hud
     <h1>黑域协议 <em>BLACKSITE</em></h1>
     <div id="loadTrack"><div id="loadBar"></div></div>
     <div id="loadText">正在接入灰烬港区…</div>
-    <div id="loadVer">BUILD 38</div>
+    <div id="loadVer">BUILD 39</div>
   </div>
 
   <div id="toast"></div>
   <div id="rotateHint"><div class="ico">▭</div><div>建议横屏游玩 · 获得完整视野与操作空间</div></div>
 </div>
-<script type="module" src="./src/main.js?v=38"></script>
+<script type="module" src="./src/main.js?v=39"></script>
 </body>
 </html>

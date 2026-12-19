@@ -1,4 +1,4 @@
-BLACKSITE audio credits (build 38)
+BLACKSITE audio credits (build 39)
 
 1) Weapon fire samples (pistol_1/2, smg_1/2, rifle_1/2, shotgun_1/2, sniper_1/2, enemy_1/2)
 Built from extracted Counter-Strike: Global Offensive weapon fire WAV files (Valve Corporation),
@@ -77,3 +77,17 @@ Re-processing in WebAudio (v3/src/audio.js _gunFxCfg/_playGunSample): stronger l
 and low-passed duplicate layer for chest punch, deeper/longer heavy-weapon sub layers, a new sample-derived
 tail layer (same buffer, attack skipped, slowed and low-passed, delayed 35 ms and faded over 0.44-0.82 s), and
 larger sends into a longer 2.4 s room convolution (send 0.25-0.54, darker 3.1 kHz wet) to remove the abrupt cutoff.
+
+
+7) Build 39 kill confirm refresh + per-channel volume controls
+Kill tiers keep all build 38 layers and add a crisp real bass slap layer on top:
+  - "slap.wav" by 104-Moonj  https://freesound.org/people/104-Moonj/sounds/686895/  (CC0 1.0)
+Processing (_audio_work/build_kill_tiers_v39.py): onset-trimmed, pitched with the same tier semitones
+(-2/0/+2/+4/+7), 170 Hz high-pass for the slap bass body, extra 1.1 kHz / 3.2 kHz high-pass layers for
+palm-slap crispness, plus a quieter +12 semitone bright layer; mixed under the bells/gongs/timpani and
+passed through the cathedral IR send. Tier RMS raised from ~0.14-0.16 to ~0.26-0.29 (perceived +5 dB)
+and peaks soft-limited below 0.94 so kills cut through without clipping. Raw preview is in
+_audio_work/downloads_v39/slap_686895.mp3.
+Game audio (_v3/src/audio.js build 39) adds independent bus gains for master, player gunshots, kill confirm,
+enemy shots/attacks, combat/interaction SFX, footsteps, ambience and UI clicks; every value is saved in the
+local profile and included in BS39- export/import profiles.

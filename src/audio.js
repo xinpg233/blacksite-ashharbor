@@ -1,18 +1,18 @@
 // ============================================================
-//  音频 v38：真实枪声采样 + 加长房间混响/低频润色 + 真实钟锣鼓 1~5 连杀确认音
+//  音频 v39：真实枪声采样 + 加长混响 + 真实钟锣鼓/贝斯 slap 1~5 连杀确认音 + 全部分类音量独立可调
 //  · 枪声主体永远是原始采样；不再叠加合成噪声/瞬态/锯齿层（v34 声音变怪的原因已移除）
 //  · 低频：总线前 low-shelf + 同采样低通低频层 + 重武器专用下潜层（仍来自采样本身）/ 极短 sub
 //  · 空间：共享卷积 Reverb 发送（武器房间感/狙击长尾），干声比例保持为主
-//  · gunBus(sfx) → master(音量) → DynamicsCompressor → makeup → soft limiter → destination
-//  · killBus 独立输出，不经过枪声压缩器；敌人枪声支持 HRTF PannerNode
+//  · gunBus(枪声) / enemyBus(敌方) / sfx(战斗交互) / stepBus(脚步) / ambBus(环境) / uiBus(界面) → master(主音量) → 压缩/限幅 → destination
+//  · killBus/killOut 独立输出（受主音量 + 击杀确认音量控制），不经过枪声压缩器；敌人枪声支持 HRTF PannerNode
 // ============================================================
 export class GameAudio {
   constructor() {
     this.ctx = null; this.ready = false; this.buffers = {}; this.raw = null;
     this.master = null; this.comp = null; this.makeup = null;
-    this.sfx = null; this.killBus = null; this.killOut = null; this.stepBus = null; this.ambBus = null;
+    this.sfx = null; this.gunBus = null; this.enemyBus = null; this.uiBus = null; this.killBus = null; this.killOut = null; this.stepBus = null; this.ambBus = null;
     this.verbIn = null; this.verbConv = null; this.verbOut = null;
-    this.volume = 0.8; this.killVol = 1.0; this.lastStep = 0; this.enemyShotTick = 0;
+    this.volume = 0.8; this.killVol = 1.0; this.gunVol = 1.0; this.enemyVol = 1.0; this.sfxVol = 1.0; this.stepVol = 1.0; this.ambVol = 1.0; this.uiVol = 1.0; this.lastStep = 0; this.enemyShotTick = 0;
     this.droneNodes = null; this.audioOff = {};
     this.__sampleStats = { played: 0, fallback: 0, killed: 0, killFallback: 0, fallbackByKind: {} };
     this.deaf = false;
@@ -28,7 +28,7 @@ export class GameAudio {
     };
     this.gunKind = { k50: 'pistol', mp9: 'smg', m890: 'shotgun', vx47: 'rifle', ax338: 'sniper', aa12: 'shotgun', enemy: 'rifle' };
     this.killTiers = ['kill_1', 'kill_2', 'kill_3', 'kill_4', 'kill_5'];
-    this.audioVer = '38';
+    this.audioVer = '39';
     this.samples = [
       'pistol_1', 'pistol_2', 'smg_1', 'smg_2', 'rifle_1', 'rifle_2', 'shotgun_1', 'shotgun_2', 'sniper_1', 'sniper_2', 'enemy_1', 'enemy_2',
       'step_1', 'step_2', 'step_3', 'step_4', 'step_5', 'step_6',
@@ -81,9 +81,13 @@ export class GameAudio {
     }
     lim.curve = curve; lim.oversample = '2x';
     this.master.connect(comp); comp.connect(makeup); makeup.connect(lim); lim.connect(c.destination);
-    this.sfx = c.createGain(); this.sfx.gain.value = 1.0; this.sfx.connect(this.master);
-    this.stepBus = c.createGain(); this.stepBus.gain.value = 1.0; this.stepBus.connect(this.master);
-    this.ambBus = c.createGain(); this.ambBus.gain.value = 1.0; this.ambBus.connect(this.master);
+    // 分类音量总线：彼此独立，统一汇入 master（主音量）；killOut 另走独立输出
+    this.sfx = c.createGain(); this.sfx.gain.value = this.sfxVol; this.sfx.connect(this.master);
+    this.gunBus = c.createGain(); this.gunBus.gain.value = this.gunVol; this.gunBus.connect(this.master);
+    this.enemyBus = c.createGain(); this.enemyBus.gain.value = this.enemyVol; this.enemyBus.connect(this.master);
+    this.uiBus = c.createGain(); this.uiBus.gain.value = this.uiVol; this.uiBus.connect(this.master);
+    this.stepBus = c.createGain(); this.stepBus.gain.value = this.stepVol; this.stepBus.connect(this.master);
+    this.ambBus = c.createGain(); this.ambBus.gain.value = this.ambVol; this.ambBus.connect(this.master);
     // 共享卷积混响：港口/街区大空间尾音（v38 加长到 2.4s，低频衰减更慢，只作发送效果，干声仍是主体）
     {
       const dur = 2.4, sr = c.sampleRate, len = Math.max(1, Math.floor(sr * dur));
@@ -101,8 +105,9 @@ export class GameAudio {
       const vin = this.verbIn = c.createGain(); vin.gain.value = 1.0;
       const damp = c.createBiquadFilter(); damp.type = 'lowpass'; damp.frequency.value = 3100; damp.Q.value = 0.4;
       const vout = this.verbOut = c.createGain(); vout.gain.value = 1.08;
-      vin.connect(damp); damp.connect(conv); conv.connect(vout); vout.connect(this.master);
+      vin.connect(damp); damp.connect(conv); conv.connect(vout); vout.connect(this.gunBus || this.master);
     }
+    this._applyBusVolumes(true);
     if (this.raw) {
       await Promise.all(Object.entries(this.raw).map(async ([k, ab]) => {
         try { this.buffers[k] = await c.decodeAudioData(ab.slice(0)); } catch (e) { console.warn('decode fail', k); }
@@ -128,16 +133,27 @@ export class GameAudio {
     if (this.master) this.master.gain.value = v;
     if (this.killOut) this.killOut.gain.value = v;
   }
-  setKillVolume(v) { this.killVol = Math.max(0, Math.min(1.5, Number.isFinite(+v) ? +v : 1)); }
-  // 被震/致聋：压低环境、脚步与普通音效，不影响独立 killBus
-  setDeaf(on) {
-    this.deaf = !!on;
+  _volIn(v, def = 1) { const n = Number(v); return Number.isFinite(n) ? Math.max(0, Math.min(1.5, n)) : def; }
+  setKillVolume(v) { this.killVol = this._volIn(v, 1); }
+  setGunVolume(v) { this.gunVol = this._volIn(v, 1); this._applyBusVolumes(); }
+  setEnemyVolume(v) { this.enemyVol = this._volIn(v, 1); this._applyBusVolumes(); }
+  setSfxVolume(v) { this.sfxVol = this._volIn(v, 1); this._applyBusVolumes(); }
+  setStepVolume(v) { this.stepVol = this._volIn(v, 1); this._applyBusVolumes(); }
+  setAmbVolume(v) { this.ambVol = this._volIn(v, 1); this._applyBusVolumes(); }
+  setUiVolume(v) { this.uiVol = this._volIn(v, 1); this._applyBusVolumes(); }
+  _applyBusVolumes(immediate = false) {
     if (!this.ctx) return;
-    const t = this.ctx.currentTime;
-    if (this.sfx) this.sfx.gain.setTargetAtTime(this.deaf ? 0.16 : 1.0, t, 0.04);
-    if (this.stepBus) this.stepBus.gain.setTargetAtTime(this.deaf ? 0.12 : 1.0, t, 0.04);
-    if (this.ambBus) this.ambBus.gain.setTargetAtTime(this.deaf ? 0.01 : 1.0, t, 0.04);
+    const t = this.ctx.currentTime, set = (node, v) => { if (!node) return; if (immediate) node.gain.value = v; else node.gain.setTargetAtTime(v, t, 0.025); };
+    const d = this.deaf;
+    set(this.sfx, this.sfxVol * (d ? 0.16 : 1));
+    set(this.gunBus, this.gunVol * (d ? 0.16 : 1));
+    set(this.enemyBus, this.enemyVol * (d ? 0.16 : 1));
+    set(this.uiBus, this.uiVol);
+    set(this.stepBus, this.stepVol * (d ? 0.12 : 1));
+    set(this.ambBus, this.ambVol * (d ? 0.01 : 1));
   }
+  // 被震/致聋：压低环境、脚步、敌方与战斗音效，不影响 killBus / 界面音
+  setDeaf(on) { this.deaf = !!on; this._applyBusVolumes(); }
   _busOut(bus, pan) {
     const c = this.ctx; let node = bus || this.sfx;
     if (pan && c.createStereoPanner) { const p = c.createStereoPanner(); p.pan.value = Math.max(-1, Math.min(1, pan)); node.connect(p); return p; }
@@ -242,8 +258,9 @@ export class GameAudio {
     const c = this.ctx, t0 = c.currentTime;
     const fx = this._gunFxCfg(kind, id);
     const panner = c.createStereoPanner ? c.createStereoPanner() : null;
-    if (panner) { panner.pan.value = Math.max(-1, Math.min(1, pan)); panner.connect(this.sfx); }
-    const out = panner || this.sfx;
+    const gbus = this.gunBus || this.sfx;
+    if (panner) { panner.pan.value = Math.max(-1, Math.min(1, pan)); panner.connect(gbus); }
+    const out = panner || gbus;
     // 1) 原采样主体 → low-shelf 低频垫厚 → 音量 → 声像/总线
     const s = c.createBufferSource(); s.buffer = buf; s.playbackRate.value = rate;
     const shelf = c.createBiquadFilter(); shelf.type = 'lowshelf'; shelf.frequency.value = 140; shelf.gain.value = fx.shelf;
@@ -314,7 +331,7 @@ export class GameAudio {
       // 仅采样丢失时回退（正常永远不触发）
       this.__sampleStats.fallback++;
       this.__sampleStats.fallbackByKind[kind] = (this.__sampleStats.fallbackByKind[kind] || 0) + 1;
-      this.origShot(kind, gain, pan, 0, this.sfx);
+      this.origShot(kind, gain, pan, 0, this.gunBus || this.sfx);
     }
   }
   enemyGun(dist = 20, vol = 1, pos = null) {
@@ -331,11 +348,11 @@ export class GameAudio {
       p.refDistance = 2.2; p.maxDistance = 30; p.rolloffFactor = 1.2;
       if (p.positionX) { p.positionX.value = pos.x; p.positionY.value = pos.y; p.positionZ.value = pos.z; } else p.setPosition(pos.x, pos.y, pos.z);
       const g = c.createGain(); g.gain.value = 1.15 * vol;
-      s.connect(g); g.connect(p); p.connect(this.sfx); s.start(c.currentTime, rv > 0 && rv < buf.duration - 0.02 ? rv : 0);
+      s.connect(g); g.connect(p); p.connect(this.enemyBus || this.sfx); s.start(c.currentTime, rv > 0 && rv < buf.duration - 0.02 ? rv : 0);
       return;
     }
     const g = Math.max(0.06, Math.min(0.5, 1 - (Math.max(0, dist) - 3) / 36)) * vol;
-    this._playBuffer(n, g, rate, (Math.random() - 0.5) * 0.7, 0, rv, this.sfx);
+    this._playBuffer(n, g, rate, (Math.random() - 0.5) * 0.7, 0, rv, this.enemyBus || this.sfx);
   }
   // 每帧同步 WebAudio 监听器到相机（HRTF 敌人枪声空间定位）
   updateListener(cam) {
@@ -355,13 +372,13 @@ export class GameAudio {
       L.upX.setTargetAtTime(upx, t, 0.01); L.upY.setTargetAtTime(upy, t, 0.01); L.upZ.setTargetAtTime(upz, t, 0.01);
     } else { L.setPosition(p.x, p.y, p.z); L.setOrientation(fx, fy, fz, upx, upy, upz); }
   }
-  // 1~5 连杀确认音：真实录制的低沉教堂钟/巨钟/定音鼓/大锣/Warsow FragSound 采样分档升调（v38），走独立 killBus
+  // 1~5 连杀确认音：真实教堂钟/巨钟/定音鼓/大锣/Warsow FragSound + 贝斯 slap 脆响层分档升调（v39），走独立 killBus
   // 每档主音高依次为 -2 / 0 / +2 / +4 / +7 半音；第 5 档额外叠高八度钟声+大锣长尾。连杀靠音高与层次升级，不靠加大音量。
   killConfirm(streak = 1, head = false) {
     const tier = Math.max(1, Math.min(5, Math.round(+streak) || 1));
     if (this.killVol <= 0.005) return;
     if (!this.ready) return;
-    const boost = 1.0 + (tier - 1) * 0.025;
+    const boost = 1.02 + (tier - 1) * 0.03;
     const gain = boost * this.killVol;
     const name = this.killTiers[tier - 1];
     const rate = head ? 1.035 : 1.0;
@@ -393,9 +410,10 @@ export class GameAudio {
   }
   enemyAttack(e) {
     if (!this.ready) return; const atk = e && e.spec && e.spec.attack; const now = performance.now();
-    if (atk === 'plasma') { if (now - (this._eaT || 0) < 70) return; this._eaT = now; this._noiseBurst(0.2, 720, 1.0, 0.17, 'bandpass'); this._tone(250, 0.18, 0.075, 'sawtooth', -150); }
-    else if (atk === 'sniper') { if (now - (this._eaT || 0) < 90) return; this._eaT = now; this._noiseBurst(0.26, 1500, 0.8, 0.2, 'bandpass'); this._thump(74, 0.3, 0.2); }
-    else if (atk === 'minigun') { if (now - (this._eaT || 0) < 80) return; this._eaT = now; this._thump(66, 0.17, 0.17); this._noiseBurst(0.1, 460, 0.8, 0.13, 'lowpass'); }
+    const eb = this.enemyBus || this.sfx;
+    if (atk === 'plasma') { if (now - (this._eaT || 0) < 70) return; this._eaT = now; this._noiseBurst(0.2, 720, 1.0, 0.17, 'bandpass', eb); this._tone(250, 0.18, 0.075, 'sawtooth', -150, eb); }
+    else if (atk === 'sniper') { if (now - (this._eaT || 0) < 90) return; this._eaT = now; this._noiseBurst(0.26, 1500, 0.8, 0.2, 'bandpass', eb); this._thump(74, 0.3, 0.2, eb); }
+    else if (atk === 'minigun') { if (now - (this._eaT || 0) < 80) return; this._eaT = now; this._thump(66, 0.17, 0.17, eb); this._noiseBurst(0.1, 460, 0.8, 0.13, 'lowpass', eb); }
   }
   step(sand = true, vol = 0.28) {
     const now = performance.now(); if (now - this.lastStep < 140) return; this.lastStep = now;
@@ -418,33 +436,34 @@ export class GameAudio {
     const g = c.createGain(); g.gain.value = gain;
     s.connect(f); f.connect(g); g.connect(dest || this.sfx); s.start(t0);
   }
-  _thump(freq = 100, dur = 0.2, gain = 0.3) {
+  _thump(freq = 100, dur = 0.2, gain = 0.3, dest = null) {
     if (!this.ready) return; const c = this.ctx, o = c.createOscillator(), g = c.createGain();
     o.type = 'sine'; o.frequency.setValueAtTime(freq, c.currentTime); o.frequency.exponentialRampToValueAtTime(38, c.currentTime + dur);
     g.gain.setValueAtTime(gain, c.currentTime); g.gain.exponentialRampToValueAtTime(0.001, c.currentTime + dur);
-    o.connect(g); g.connect(this.sfx); o.start(); o.stop(c.currentTime + dur + 0.02);
+    o.connect(g); g.connect(dest || this.sfx); o.start(); o.stop(c.currentTime + dur + 0.02);
   }
-  _noiseBurst(dur = 0.08, freq = 2000, q = 1.2, gain = 0.25, type = 'bandpass') {
+  _noiseBurst(dur = 0.08, freq = 2000, q = 1.2, gain = 0.25, type = 'bandpass', dest = null) {
     if (!this.ready) return; const c = this.ctx, len = Math.max(1, (c.sampleRate * dur) | 0);
     const buf = c.createBuffer(1, len, c.sampleRate), d = buf.getChannelData(0);
     for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / len);
     const s = c.createBufferSource(); s.buffer = buf;
     const f = c.createBiquadFilter(); f.type = type; f.frequency.value = freq; f.Q.value = q;
     const g = c.createGain(); g.gain.value = gain;
-    s.connect(f); f.connect(g); g.connect(this.sfx); s.start();
+    s.connect(f); f.connect(g); g.connect(dest || this.sfx); s.start();
   }
-  _tone(freq = 800, dur = 0.08, gain = 0.15, type = 'triangle', slide = 0) {
+  _tone(freq = 800, dur = 0.08, gain = 0.15, type = 'triangle', slide = 0, dest = null) {
     if (!this.ready) return; const c = this.ctx, o = c.createOscillator(), g = c.createGain();
     o.type = type; o.frequency.setValueAtTime(freq, c.currentTime);
     if (slide) o.frequency.exponentialRampToValueAtTime(Math.max(30, freq + slide), c.currentTime + dur);
     g.gain.setValueAtTime(gain, c.currentTime); g.gain.exponentialRampToValueAtTime(0.0008, c.currentTime + dur);
-    o.connect(g); g.connect(this.sfx); o.start(); o.stop(c.currentTime + dur + 0.03);
+    o.connect(g); g.connect(dest || this.sfx); o.start(); o.stop(c.currentTime + dur + 0.03);
   }
   mech(kind) {
     const m = this.sfxMap && this.sfxMap[kind];
+    const bus = (kind === 'ui' || kind === 'deny') ? (this.uiBus || this.sfx) : this.sfx;
     if (m && this.ready && this.buffers[m[0]]) {
       const rate = kind === 'ui' ? 0.985 + Math.random() * 0.03 : 0.97 + Math.random() * 0.06;
-      this._playBuffer(m[0], m[1], rate, 0, 0, 0, this.sfx);
+      this._playBuffer(m[0], m[1], rate, 0, 0, 0, bus);
       return;
     }
     switch (kind) {
@@ -460,8 +479,8 @@ export class GameAudio {
       case 'pickup': this._tone(660, 0.07, 0.16, 'sine', 240); setTimeout(() => this._tone(990, 0.09, 0.14, 'sine', 160), 55); break;
       case 'level': [523, 659, 784, 1046].forEach((f, i) => setTimeout(() => this._tone(f, 0.24, 0.16, 'sine', 20), i * 80)); break;
       case 'unlock': [392, 587, 784, 1175].forEach((f, i) => setTimeout(() => this._tone(f, 0.3, 0.14, 'triangle', 30), i * 100)); break;
-      case 'ui': this._tone(720, 0.035, 0.1, 'sine', 120); break;
-      case 'deny': this._tone(220, 0.09, 0.12, 'square', -60); break;
+      case 'ui': this._tone(720, 0.035, 0.1, 'sine', 120, bus); break;
+      case 'deny': this._tone(220, 0.09, 0.12, 'square', -60, bus); break;
       case 'reloadDone': this._noiseBurst(0.05, 2800, 2.2, 0.2); this._tone(520, 0.05, 0.12, 'square', 120); break;
       case 'pulse': this._thump(64, 0.55, 0.5); this._noiseBurst(0.45, 380, 0.7, 0.45, 'lowpass'); this._tone(1100, 0.35, 0.12, 'sawtooth', -900); break;
       case 'dash': this._noiseBurst(0.25, 900, 0.9, 0.3); this._tone(420, 0.22, 0.1, 'sine', 500); break;

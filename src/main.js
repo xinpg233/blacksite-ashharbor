@@ -1789,6 +1789,17 @@ function applyCrosshairStyle() {
   }
   hudCache.gap = -1; hudCache.chLen = -1; hudCache.adsCls = null;
 }
+function applyAudioSettings() {
+  const num = (v, d = 1) => Number.isFinite(+v) ? Math.max(0, Math.min(1.5, +v)) : d;
+  audio.setVolume(Number.isFinite(+settings.volume) ? Math.max(0, Math.min(1, +settings.volume)) : 0.8);
+  audio.setKillVolume(num(settings.killVol));
+  audio.setGunVolume(num(settings.gunVol));
+  audio.setEnemyVolume(num(settings.enemyVol));
+  audio.setSfxVolume(num(settings.sfxVol));
+  audio.setStepVolume(num(settings.stepVol));
+  audio.setAmbVolume(num(settings.ambVol));
+  audio.setUiVolume(num(settings.uiVol));
+}
 function syncSettingsUI() {
   const set = (id, v) => { const el = $(id); if (el) { if (el.type === 'checkbox') el.checked = !!v; else el.value = v; } };
   const val = (id, v) => { const el = $(id); if (el) el.textContent = v; };
@@ -1802,8 +1813,10 @@ function syncSettingsUI() {
   set('setFov', settings.fov); val('valFov', settings.fov + '°');
   set('setBloom', settings.bloom); set('setGrain', settings.grain); set('setShadow', settings.shadow);
   set('setVolume', settings.volume); val('valVolume', Math.round(settings.volume * 100) + '%');
-  const kv = Number.isFinite(+settings.killVol) ? +settings.killVol : 1;
-  set('setKillVol', kv); val('valKillVol', Math.round(kv * 100) + '%');
+  for (const [id, vid, key] of [['setKillVol', 'valKillVol', 'killVol'], ['setGunVol', 'valGunVol', 'gunVol'], ['setEnemyVol', 'valEnemyVol', 'enemyVol'], ['setSfxVol', 'valSfxVol', 'sfxVol'], ['setStepVol', 'valStepVol', 'stepVol'], ['setAmbVol', 'valAmbVol', 'ambVol'], ['setUiVol', 'valUiVol', 'uiVol']]) {
+    const v = Number.isFinite(+settings[key]) ? +settings[key] : 1;
+    set(id, v); val(vid, Math.round(v * 100) + '%');
+  }
   document.querySelectorAll('#segQuality button').forEach(b => b.classList.toggle('on', b.dataset.q === settings.quality));
   // 准星设置同步
   const ch = settings.crosshair;
@@ -1853,8 +1866,7 @@ function applyCfgSettings(next) {
   saveSettings(settings);
   syncSettingsUI();
   applyQuality();
-  audio.setVolume(settings.volume);
-  audio.setKillVolume(Number.isFinite(+settings.killVol) ? +settings.killVol : 1);
+  applyAudioSettings();
   camera.fov = settings.fov; camera.updateProjectionMatrix();
   input.gyroLast = null;
   refreshWeaponBar(); refreshSkillKeys();
@@ -1878,7 +1890,7 @@ function bindSettingsUI() {
   // 个人配置档案按钮
   $('btnCfgExport').addEventListener('click', () => {
     $('cfgIo').classList.remove('hidden'); $('cfgIoTitle').textContent = '导出配置档案';
-    const code = exportSettingsCode(settings, 38), ta = $('cfgIoText'); ta.value = code; ta.select();
+    const code = exportSettingsCode(settings, 39), ta = $('cfgIoText'); ta.value = code; ta.select();
     setCfgMsg('配置码已生成，正在复制…', true);
     copyCfgText(code).then(copied => setCfgMsg(copied ? '配置码已生成并复制，可粘贴到其他设备导入' : '配置码已生成，点「复制配置码」或「下载 JSON」保存', true));
     audio.mech('ui');
@@ -1890,14 +1902,14 @@ function bindSettingsUI() {
   });
   $('btnCfgClose').addEventListener('click', () => { $('cfgIo').classList.add('hidden'); });
   $('btnCfgCopy').addEventListener('click', () => {
-    const ta = $('cfgIoText'); if (!ta.value.trim()) { ta.value = exportSettingsCode(settings, 38); }
+    const ta = $('cfgIoText'); if (!ta.value.trim()) { ta.value = exportSettingsCode(settings, 39); }
     copyCfgText(ta.value).then(ok => setCfgMsg(ok ? '已复制到剪贴板' : '复制失败，请长按 / 手动全选复制', ok));
   });
   $('btnCfgDownload').addEventListener('click', () => {
     try {
-      const blob = new Blob([exportSettingsJson(settings, 38)], { type: 'application/json' });
+      const blob = new Blob([exportSettingsJson(settings, 39)], { type: 'application/json' });
       const d = new Date(), p = (n) => String(n).padStart(2, '0');
-      const name = `blacksite-profile-BUILD38-${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}.json`;
+      const name = `blacksite-profile-BUILD39-${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}.json`;
       const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name;
       document.body.appendChild(a); a.click(); a.remove();
       setTimeout(() => URL.revokeObjectURL(a.href), 4000);
@@ -1959,10 +1971,11 @@ function bindSettingsUI() {
     $(id).addEventListener('change', (e) => { settings[key] = e.target.checked; saveSettings(settings); applyQuality(); });
   }
   document.querySelectorAll('#segQuality button').forEach(b => b.addEventListener('click', () => { settings.quality = b.dataset.q; saveSettings(settings); syncSettingsUI(); applyQuality(); showToast('画质：' + b.textContent); }));
-  const volEl = $('setVolume'); volEl.addEventListener('input', () => { settings.volume = +volEl.value; audio.setVolume(settings.volume); syncSettingsUI(); saveSettings(settings); });
-  const kvEl = $('setKillVol'); if (kvEl) kvEl.addEventListener('input', () => {
-    settings.killVol = +kvEl.value; audio.setKillVolume(settings.killVol); syncSettingsUI(); saveSettings(settings);
-  });
+  // 声音设置：主音量 + 7 个分类音量独立可调，输入即生效并自动保存
+  for (const [id, key, setter] of [['setVolume', 'volume', 'setVolume'], ['setKillVol', 'killVol', 'setKillVolume'], ['setGunVol', 'gunVol', 'setGunVolume'], ['setEnemyVol', 'enemyVol', 'setEnemyVolume'], ['setSfxVol', 'sfxVol', 'setSfxVolume'], ['setStepVol', 'stepVol', 'setStepVolume'], ['setAmbVol', 'ambVol', 'setAmbVolume'], ['setUiVol', 'uiVol', 'setUiVolume']]) {
+    const el = $(id); if (!el) continue;
+    el.addEventListener('input', () => { settings[key] = +el.value; audio[setter](settings[key]); syncSettingsUI(); saveSettings(settings); });
+  }
   // 准星设置控件
   document.querySelectorAll('#segChStyle button').forEach(b => b.addEventListener('click', () => { settings.crosshair.style = b.dataset.cs; saveSettings(settings); syncSettingsUI(); audio.mech('ui'); }));
   const chColorEl = $('setChColor'); chColorEl.addEventListener('input', () => { settings.crosshair.color = chColorEl.value; saveSettings(settings); syncSettingsUI(); });
@@ -2354,8 +2367,7 @@ async function boot() {
     const bar = $('loadBar'), txt = $('loadText');
     const setLoad = (p, s) => { bar.style.width = Math.round(p * 100) + '%'; if (s) txt.textContent = s; };
     setLoad(0.02, '正在连接灰烬港区服务器…');
-    audio.setVolume(settings.volume);
-    audio.setKillVolume(settings.killVol ?? 1);
+    applyAudioSettings();
     // 移动端 / 桌面端：首次 pointerdown / touchstart / keydown 解锁 WebAudio
     const unlockAudio = () => { try { audio.unlock(); } catch (e) { } };
     window.addEventListener('pointerdown', unlockAudio, { passive: true });

@@ -765,7 +765,7 @@ function finishReload() {
 // ---- 视觉池：曳光 / 弹孔 / 火花 ----
 const pTracers = [], pHoles = [], sparks = []; let tracerI = 0, holeI = 0, sparkI = 0;
 function initFxPools() {
-  for (let i = 0; i < 14; i++) {
+  for (let i = 0; i < 24; i++) {
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(new Float32Array(6), 3));
     const m = new THREE.LineBasicMaterial({ color: 0xffe2a8, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false });
     const l = new THREE.Line(g, m); l.frustumCulled = false; l.visible = false; scene.add(l); pTracers.push({ line: l, t: 0 });
@@ -863,26 +863,29 @@ function fireWeaponShot(def) {
   const muzzle = origin.clone().addScaledVector(dir0, 0.8).addScaledVector(right, 0.2 * (1 - 0.7 * adsB)).addScaledVector(up, -0.15 * (1 - 0.8 * adsB));
   const hits = new Map(); let hitWallAny = false;
   const range = 160;
+  const shotgun = st.pellets > 1;
+  const tracerLimit = shotgun ? Math.min(st.pellets, 16) : 3;
+  const holeLimit = shotgun ? st.pellets : 2;
   for (let p = 0; p < st.pellets; p++) {
     const ang = Math.random() * Math.PI * 2, rad = Math.sqrt(Math.random()) * spread;
     const dir = dir0.clone().addScaledVector(right, Math.cos(ang) * Math.tan(rad)).addScaledVector(up, Math.sin(ang) * Math.tan(rad)).normalize();
     const wallT = raycastWorld(world.colliders, origin.x, origin.y, origin.z, dir.x, dir.y, dir.z, range);
     const eh = enemies.raycast(origin.x, origin.y, origin.z, dir.x, dir.y, dir.z, Math.min(wallT, range));
     const endT = eh ? eh.t : wallT;
-    if (p < 3) spawnTracer(muzzle, origin.clone().addScaledVector(dir, endT));
+    if (p < tracerLimit) spawnTracer(muzzle, origin.clone().addScaledVector(dir, endT));
     if (eh) {
       const isHead = eh.part === 'head';
       let dmg = st.dmg * (1 + 0.12 * combat.perks.dmg);
       let isCrit = false;
       if (isHead) dmg *= st.headMul + 0.15 * combat.perks.crit;
       else if (Math.random() < combat.perks.crit * 0.10) { dmg *= 1.6; isCrit = true; }
-      if (def.id === 'm890') dmg *= clamp(1.08 - eh.t * 0.022, 0.45, 1.0); // 霰弹距离衰减
+      if (def.id === 'm890') dmg *= clamp(1.10 - eh.t * 0.015, 0.55, 1.0); // 霰弹距离衰减（v42 放宽中远距）
       const prev = hits.get(eh.enemy) || { dmg: 0, head: false, crit: false };
       prev.dmg += dmg; prev.head = prev.head || isHead; prev.crit = prev.crit || isCrit;
       hits.set(eh.enemy, prev);
     } else if (wallT < range) {
       const pt = origin.clone().addScaledVector(dir, wallT);
-      if (p < 2) { spawnBulletHole(pt, dir); spawnSpark(pt); hitWallAny = true; }
+      if (p < holeLimit) { spawnBulletHole(pt, dir); if (p < 3) spawnSpark(pt); hitWallAny = true; }
     }
   }
   let killedAny = false, headAny = false;
@@ -1895,7 +1898,7 @@ function bindSettingsUI() {
   // 个人配置档案按钮
   $('btnCfgExport').addEventListener('click', () => {
     $('cfgIo').classList.remove('hidden'); $('cfgIoTitle').textContent = '导出配置档案';
-    const code = exportSettingsCode(settings, 41), ta = $('cfgIoText'); ta.value = code; ta.select();
+    const code = exportSettingsCode(settings, 42), ta = $('cfgIoText'); ta.value = code; ta.select();
     setCfgMsg('配置码已生成，正在复制…', true);
     copyCfgText(code).then(copied => setCfgMsg(copied ? '配置码已生成并复制，可粘贴到其他设备导入' : '配置码已生成，点「复制配置码」或「下载 JSON」保存', true));
     audio.mech('ui');
@@ -1907,14 +1910,14 @@ function bindSettingsUI() {
   });
   $('btnCfgClose').addEventListener('click', () => { $('cfgIo').classList.add('hidden'); });
   $('btnCfgCopy').addEventListener('click', () => {
-    const ta = $('cfgIoText'); if (!ta.value.trim()) { ta.value = exportSettingsCode(settings, 41); }
+    const ta = $('cfgIoText'); if (!ta.value.trim()) { ta.value = exportSettingsCode(settings, 42); }
     copyCfgText(ta.value).then(ok => setCfgMsg(ok ? '已复制到剪贴板' : '复制失败，请长按 / 手动全选复制', ok));
   });
   $('btnCfgDownload').addEventListener('click', () => {
     try {
-      const blob = new Blob([exportSettingsJson(settings, 41)], { type: 'application/json' });
+      const blob = new Blob([exportSettingsJson(settings, 42)], { type: 'application/json' });
       const d = new Date(), p = (n) => String(n).padStart(2, '0');
-      const name = `blacksite-profile-BUILD41-${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}.json`;
+      const name = `blacksite-profile-BUILD42-${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}.json`;
       const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name;
       document.body.appendChild(a); a.click(); a.remove();
       setTimeout(() => URL.revokeObjectURL(a.href), 4000);

@@ -1,4 +1,4 @@
-BLACKSITE audio credits (build 41)
+BLACKSITE audio credits (build 42)
 
 1) Weapon fire samples (pistol_1/2, smg_1/2, rifle_1/2, shotgun_1/2, sniper_1/2, enemy_1/2)
 Built from extracted Counter-Strike: Global Offensive weapon fire WAV files (Valve Corporation),
@@ -118,3 +118,23 @@ New sfx_waveclear.mp3 uses the same layers in a four-hit "bang-bang-bang-bang" r
 (onsets at 0 / 0.125 / 0.25 / 0.375 s, total 0.72 s), with the fourth hit adding the short chord;
 it is triggered once at the instant the last enemy of an active wave is killed (through killBus).
 Profiles now export as BS41-.
+
+
+10) Build 42 kill confirm = VALORANT original kill audio + de-headed church-bell tail (same track)
+Kill confirm tiers kill_1.mp3 .. kill_5.mp3 rebuilt in _audio_work/build_kill_tiers_v42.py:
+  - Main body: VALORANT default kill-banner confirmation audio (1st/2nd/3rd/4th kill and
+    the 5th/6th kill cue), downloaded from public VALORANT sound archive pages:
+    https://instantsbutton.com/sound/valorant-1st-kill-sound (and 2nd/3rd/4th)
+    https://sounds.onlinesoundboard.com/kr/valorant-5th%2C-6th-kill-sound.mp3
+    The original files are peak-clipped above full scale in places; they are trimmed, gently
+    high-passed, soft-limited (tanh) to tame harsh peaks and attenuated to roughly the previous
+    kill-confirm loudness (RMS 0.17-0.18, peak <= 0.85).
+  - Tail: the same Old Church Bell / TollBell CC0 recordings used in build 38-40, but with the
+    strike/head cut off: playback starts ~0.48 s / 0.66 s after the bell onset, fades in over
+    0.24 s, and is band-limited (260 Hz - 4.2 kHz) so only the soft ringing tail remains.
+    It is layered onto the SAME stereo track starting 0.30-0.34 s after the VALORANT hit, with
+    its RMS kept around 0.030-0.042 (about -14 to -16 dB under the main hit) so it works as a
+    subtle tail rather than a separate foreground layer. Durations: 1.55 / 1.62 / 1.68 / 1.76 / 2.02 s.
+    Tier 4/5 bell pitch is slightly lifted (+2 / +5 semitones) for a restrained finish.
+  - sfx_waveclear.mp3 (four-hit "bang-bang-bang-bang", build 41) is unchanged.
+  - audioVer bumped to 42 so all browsers reload the new kill_1..5.mp3 files.

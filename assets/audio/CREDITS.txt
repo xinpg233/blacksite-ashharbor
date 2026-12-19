@@ -1,4 +1,4 @@
-BLACKSITE audio credits (build 39)
+BLACKSITE audio credits (build 40)
 
 1) Weapon fire samples (pistol_1/2, smg_1/2, rifle_1/2, shotgun_1/2, sniper_1/2, enemy_1/2)
 Built from extracted Counter-Strike: Global Offensive weapon fire WAV files (Valve Corporation),
@@ -91,3 +91,15 @@ _audio_work/downloads_v39/slap_686895.mp3.
 Game audio (_v3/src/audio.js build 39) adds independent bus gains for master, player gunshots, kill confirm,
 enemy shots/attacks, combat/interaction SFX, footsteps, ambience and UI clicks; every value is saved in the
 local profile and included in BS39- export/import profiles.
+
+
+8) Build 40 kill-confirm rebalance + pistol/rifle noise reduction
+Kill confirm tiers (build_kill_tiers_v40.py): beat 1 now starts with an isolated real bass slap (0-105 ms) as the
+lead attack, with stronger 170-650 Hz bass body and 1.1k/3.2k snap layers (gain roughly doubled, RMS front
+0-90 ms up about 4 dB vs v39). The church bell / toll bell / timpani / gongs / FragSound enter after a
+105-116 ms delay with a short 20-30 ms fade so they form the tail instead of masking the slap. Durations extend
+to 1.05/1.20/1.38/1.60/2.25 s; RMS target 0.315-0.365, soft-limited. Same CC0 sources as build 39/38.
+Pistol and rifle samples (build_game_guns_v40.py): rebuilds pistol_1/2 and rifle_1/2 from the same v33 design,
+reducing synthetic air/crack noise layers, gently trimming the high shelf and a final -2.2 dB high shelf at
+4.2 kHz, plus -0.3 dB level; 6-12 kHz band energy drops about 1.3 dB and >12 kHz about 3.8 dB while body and
+punch stay intact. Other weapon samples unchanged. Profiles now export as BS40-.

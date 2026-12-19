@@ -1,5 +1,5 @@
 // ============================================================
-//  音频 v39：真实枪声采样 + 加长混响 + 真实钟锣鼓/贝斯 slap 1~5 连杀确认音 + 全部分类音量独立可调
+//  音频 v40：真实枪声采样（手枪/步枪降噪微调）+ 加长混响 + 贝斯 slap 前置/钟鼓锣后置 1~5 连杀确认音 + 全部分类音量独立可调
 //  · 枪声主体永远是原始采样；不再叠加合成噪声/瞬态/锯齿层（v34 声音变怪的原因已移除）
 //  · 低频：总线前 low-shelf + 同采样低通低频层 + 重武器专用下潜层（仍来自采样本身）/ 极短 sub
 //  · 空间：共享卷积 Reverb 发送（武器房间感/狙击长尾），干声比例保持为主
@@ -28,7 +28,7 @@ export class GameAudio {
     };
     this.gunKind = { k50: 'pistol', mp9: 'smg', m890: 'shotgun', vx47: 'rifle', ax338: 'sniper', aa12: 'shotgun', enemy: 'rifle' };
     this.killTiers = ['kill_1', 'kill_2', 'kill_3', 'kill_4', 'kill_5'];
-    this.audioVer = '39';
+    this.audioVer = '40';
     this.samples = [
       'pistol_1', 'pistol_2', 'smg_1', 'smg_2', 'rifle_1', 'rifle_2', 'shotgun_1', 'shotgun_2', 'sniper_1', 'sniper_2', 'enemy_1', 'enemy_2',
       'step_1', 'step_2', 'step_3', 'step_4', 'step_5', 'step_6',
@@ -372,7 +372,7 @@ export class GameAudio {
       L.upX.setTargetAtTime(upx, t, 0.01); L.upY.setTargetAtTime(upy, t, 0.01); L.upZ.setTargetAtTime(upz, t, 0.01);
     } else { L.setPosition(p.x, p.y, p.z); L.setOrientation(fx, fy, fz, upx, upy, upz); }
   }
-  // 1~5 连杀确认音：真实教堂钟/巨钟/定音鼓/大锣/Warsow FragSound + 贝斯 slap 脆响层分档升调（v39），走独立 killBus
+  // 1~5 连杀确认音：0~105ms 贝斯 slap 前置主音（更响、更脆），随后教堂钟/巨钟/定音鼓/大锣/Warsow FragSound 尾音（v40），走独立 killBus
   // 每档主音高依次为 -2 / 0 / +2 / +4 / +7 半音；第 5 档额外叠高八度钟声+大锣长尾。连杀靠音高与层次升级，不靠加大音量。
   killConfirm(streak = 1, head = false) {
     const tier = Math.max(1, Math.min(5, Math.round(+streak) || 1));

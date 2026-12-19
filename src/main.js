@@ -1470,7 +1470,7 @@ function killEntity(e, isHead = false, opts = {}) {
   addFeed({ killer: '你', victim: spec.cn || '敌人', weaponId, weaponName: opts.weaponName, headshot: !!isHead, special: !!opts.special, cls: 'mine' });
   if (gameState === 'playing') showKillEmblem(tier, !!isHead);
   audio.killConfirm(tier, !!isHead);
-  // 当前波最后一个敌人被击杀的瞬间：接自制“五杀”波次清除音（与 kill_5 同音效，让最后一杀确认音先收 0.18s）
+  // 当前波最后一个敌人被击杀的瞬间：接原来的四连“邦邦邦邦”波次清除音（五杀音只在五杀时用，不用于波次清空）
   if (gameState === 'playing' && combat.waveState === 'active' && enemies.getAlive() === 0 && combat.waveClearCue !== combat.wave) {
     combat.waveClearCue = combat.wave;
     audio.waveClear(0.18);
@@ -1898,7 +1898,7 @@ function bindSettingsUI() {
   // 个人配置档案按钮
   $('btnCfgExport').addEventListener('click', () => {
     $('cfgIo').classList.remove('hidden'); $('cfgIoTitle').textContent = '导出配置档案';
-    const code = exportSettingsCode(settings, 43), ta = $('cfgIoText'); ta.value = code; ta.select();
+    const code = exportSettingsCode(settings, 44), ta = $('cfgIoText'); ta.value = code; ta.select();
     setCfgMsg('配置码已生成，正在复制…', true);
     copyCfgText(code).then(copied => setCfgMsg(copied ? '配置码已生成并复制，可粘贴到其他设备导入' : '配置码已生成，点「复制配置码」或「下载 JSON」保存', true));
     audio.mech('ui');
@@ -1910,14 +1910,14 @@ function bindSettingsUI() {
   });
   $('btnCfgClose').addEventListener('click', () => { $('cfgIo').classList.add('hidden'); });
   $('btnCfgCopy').addEventListener('click', () => {
-    const ta = $('cfgIoText'); if (!ta.value.trim()) { ta.value = exportSettingsCode(settings, 43); }
+    const ta = $('cfgIoText'); if (!ta.value.trim()) { ta.value = exportSettingsCode(settings, 44); }
     copyCfgText(ta.value).then(ok => setCfgMsg(ok ? '已复制到剪贴板' : '复制失败，请长按 / 手动全选复制', ok));
   });
   $('btnCfgDownload').addEventListener('click', () => {
     try {
-      const blob = new Blob([exportSettingsJson(settings, 43)], { type: 'application/json' });
+      const blob = new Blob([exportSettingsJson(settings, 44)], { type: 'application/json' });
       const d = new Date(), p = (n) => String(n).padStart(2, '0');
-      const name = `blacksite-profile-BUILD43-${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}.json`;
+      const name = `blacksite-profile-BUILD44-${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}.json`;
       const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name;
       document.body.appendChild(a); a.click(); a.remove();
       setTimeout(() => URL.revokeObjectURL(a.href), 4000);

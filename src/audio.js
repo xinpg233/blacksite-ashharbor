@@ -1,5 +1,5 @@
 // ============================================================
-//  音频 v43：真实枪声采样 + 无畏契约原版 1~4 杀降八度（叠更明显去头钟声尾音）+ 自制高音五杀/波次清空音 + 全部分类音量独立可调
+//  音频 v44：真实枪声采样 + 无畏契约原版 1~4 杀降八度（叠更明显去头钟声尾音）+ 五杀=四杀升半音 + 每波清空四连邦邦邦邦 + 全部分类音量独立可调
 //  · 枪声主体永远是原始采样；不再叠加合成噪声/瞬态/锯齿层（v34 声音变怪的原因已移除）
 //  · 低频：总线前 low-shelf + 同采样低通低频层 + 重武器专用下潜层（仍来自采样本身）/ 极短 sub
 //  · 空间：共享卷积 Reverb 发送（武器房间感/狙击长尾），干声比例保持为主
@@ -28,7 +28,7 @@ export class GameAudio {
     };
     this.gunKind = { k50: 'pistol', mp9: 'smg', m890: 'shotgun', vx47: 'rifle', ax338: 'sniper', aa12: 'shotgun', enemy: 'rifle' };
     this.killTiers = ['kill_1', 'kill_2', 'kill_3', 'kill_4', 'kill_5'];
-    this.audioVer = '43';
+    this.audioVer = '44';
     this.samples = [
       'pistol_1', 'pistol_2', 'smg_1', 'smg_2', 'rifle_1', 'rifle_2', 'shotgun_1', 'shotgun_2', 'sniper_1', 'sniper_2', 'enemy_1', 'enemy_2',
       'step_1', 'step_2', 'step_3', 'step_4', 'step_5', 'step_6',
@@ -372,8 +372,8 @@ export class GameAudio {
       L.upX.setTargetAtTime(upx, t, 0.01); L.upY.setTargetAtTime(upy, t, 0.01); L.upZ.setTargetAtTime(upz, t, 0.01);
     } else { L.setPosition(p.x, p.y, p.z); L.setOrientation(fx, fy, fz, upx, upy, upz); }
   }
-  // 1~5 连杀确认音（v43）：1~4 杀采用无畏契约原版 1~4 杀确认音，整体降八度并减弱/柔化尖峰，
-  // 同一音轨叠入明显的旧版教堂钟声“去头尾段”作为余韵；5 杀为同音色抬高的自制五杀音（非原版 5/6 杀）。走独立 killBus。
+  // 1~5 连杀确认音（v44）：1~4 杀采用无畏契约原版 1~4 杀确认音，整体降八度使其低沉、保留原版主体，
+  // 同一音轨叠入明显的旧版教堂钟声“去头尾段”作为余韵；5 杀直接使用第 4 杀的声音再高 1 个半音。走独立 killBus。
   killConfirm(streak = 1, head = false) {
     const tier = Math.max(1, Math.min(5, Math.round(+streak) || 1));
     if (this.killVol <= 0.005) return;
@@ -394,7 +394,7 @@ export class GameAudio {
   }
   // 兼容旧调用入口
   kill(head = false, streak = 1) { this.killConfirm(streak, head); }
-  // 波次清除（v43）：播放同一份自制“五杀”音效（sfx_waveclear = kill_5），最后一杀先让确认音收一下再起
+  // 波次清空“四连邦邦邦邦”（v44 恢复）：每个波次最后一个敌人被击倒时播放；五杀时不使用，最后一杀先让确认音收一下再起
   waveClear(delay = 0.18) {
     if (this.killVol <= 0.005 || !this.ready) return false;
     const name = 'sfx_waveclear', gain = 0.98 * this.killVol;
@@ -403,9 +403,12 @@ export class GameAudio {
       if (ok) { this.__sampleStats.waveClear++; return true; }
     }
     this.__sampleStats.waveClearFallback++;
-    const fn = () => { if (this.ready) this._playBuffer(this.killTiers[4], 0.98 * this.killVol, 1.0, 0, 0, 0, this.killBus); };
-    const ms = Math.round(Math.max(0, delay) * 1000);
-    if (ms > 0) setTimeout(fn, ms); else fn();
+    const seq = [1, 2, 4, 5];
+    seq.forEach((tier, i) => {
+      const fn = () => { if (this.ready) this._playBuffer(this.killTiers[tier - 1], 0.92 * this.killVol, 1.0, 0, 0, 0, this.killBus); };
+      const ms = Math.round((Math.max(0, delay) + i * 0.125) * 1000);
+      if (ms > 0) setTimeout(fn, ms); else fn();
+    });
     return false;
   }
   _killFallback(tier, head, gain) {

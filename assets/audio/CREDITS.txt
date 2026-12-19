@@ -1,4 +1,4 @@
-BLACKSITE audio credits (build 43)
+BLACKSITE audio credits (build 44)
 
 1) Weapon fire samples (pistol_1/2, smg_1/2, rifle_1/2, shotgun_1/2, sniper_1/2, enemy_1/2)
 Built from extracted Counter-Strike: Global Offensive weapon fire WAV files (Valve Corporation),
@@ -156,3 +156,20 @@ Rebuilt in _audio_work/build_kill_tiers_v43.py:
   - Wave clear: sfx_waveclear.mp3 is now byte-identical to the new tier-5 kill_5.mp3, so the last
     enemy of a wave triggers this custom five-kill cue (the build-41 four-hit bang cue is retired).
   - audioVer bumped to 43; profiles now export as BS43-.
+
+
+12) Build 44 kill/wave-clear correction
+Rebuilt in _audio_work/build_kill_tiers_v44.py:
+  - Kills 1-4: VALORANT original 1st-4th kill audio shifted down one octave (rubberband
+    pitch=0.5, tempo preserved) so it sounds deep/low while keeping the original body audible,
+    then attenuated/soft-limited (main RMS 0.165-0.172, overall RMS 0.148-0.152 vs 0.166-0.177
+    in v42). The de-headed Old Church Bell / TollBell tail is layered on the SAME track and kept
+    clearly audible as in build 43 (tail RMS target 0.060-0.074).
+  - Tier 5: directly the 4th-kill sound pitched just ONE SEMITONE higher (-11 semitones vs the
+    -12 semitones of tier 4), with the matching bell tail shifted +1 semitone as well
+    (bell semis 2 -> 3); no special high-octave shimmer, same 2.02 s duration as tier 4.
+    Tiers durations: 1.82 / 1.88 / 1.94 / 2.02 / 2.02 s.
+  - Wave clear: restored the original build-41 four-hit "bang-bang-bang-bang" sfx_waveclear.mp3
+    (byte-identical to the v41/v42 backup, 0.72 s); it plays only when the last enemy of a wave
+    is killed, and is no longer tied to the five-kill cue.
+  - audioVer bumped to 44; profiles export as BS44-.

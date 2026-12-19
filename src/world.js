@@ -1976,7 +1976,7 @@ export async function buildWorld(renderer, scene, opts = {}) {
 
   function setQuality(q) {
     const low = q === 'low';
-    const sz = low ? 1024 : (q === 'medium' ? 3072 : (isMobile ? 2048 : 4096));
+    const sz = low ? 1024 : (q === 'medium' ? (isMobile ? 2048 : 3072) : (isMobile ? 3072 : 4096));
     sun.shadow.mapSize.set(sz, sz);
     if (sun.shadow.map) { sun.shadow.map.dispose(); sun.shadow.map = null; }
     sun.castShadow = !low;

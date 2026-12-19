@@ -204,3 +204,15 @@ Rebuilt in _audio_work/build_kill_tiers_v45.py:
   - VALORANT default kill banner cues 1st-4th: https://instantsbutton.com/sound/valorant-1st-kill-sound
     (and -2nd-/-3rd-/-4th-); official 5th/6th cue:
     https://sounds.onlinesoundboard.com/kr/valorant-5th%2C-6th-kill-sound.mp3
+
+15) Build 46 ordinary 5+ kill streak +1 semitone cue (wave-last official 5th/6th cue unchanged)
+Built by _audio_work/build_kill_5_hi_v46.py:
+  - kill_1.mp3 ... kill_4.mp3 and kill_5.mp3 remain byte-for-byte the build-45 assets.
+  - New kill_5_hi.mp3 is used ONLY for ordinary (non-wave-clearing) kills at streak 5 and above:
+    same official VALORANT 4th-kill source as kill_4, but the main layer is -5 semitones
+    (one semitone above the -6 semitone 4th-kill cue), the bell tail is shifted together to
+    -9 semitones (one semitone above kill_4's -10), and the same cathedral hall reverb
+    (wet = 0.72 x dry RMS) is baked on the combined bus. Duration 3.04 s, RMS ~0.161.
+  - When the last enemy of a wave dies, killEntity still calls killConfirm with waveClear=true,
+    which plays the unchanged official 5th/6th cue kill_5.mp3 regardless of streak.
+  - audioVer bumped to 46; samples now include kill_5_hi (45 samples); profiles export as BS46-.

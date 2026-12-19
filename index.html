@@ -148,8 +148,14 @@ canvas{display:block}
 #killEmblem.pop .kb-shock2{animation:kbShock2 .88s cubic-bezier(.12,.7,.25,1) .05s forwards}
 #killEmblem.t5.pop .kb-shock{animation-name:kbShock5;animation-duration:1.05s}
 #killEmblem.t5.pop .kb-shock2{animation-duration:1.05s}
-#killEmblem .kb-orbit{position:absolute;left:50%;top:50%;width:132px;height:132px;margin:-66px;transform-origin:50% 50%;pointer-events:none;z-index:5;animation:kbOrbitSpin var(--orbit-dur,6s) linear infinite}
-#killEmblem .kb-star{position:absolute;left:calc(50% + var(--ox,0px));top:calc(50% + var(--oy,-72px));display:block;width:10px;height:10px;margin:-5px;background:radial-gradient(circle at 50% 45%,#fff 0 12%,var(--kb-accent) 45%,var(--kb-main) 100%);clip-path:polygon(50% 0,61% 36%,100% 50%,61% 64%,50% 100%,39% 64%,0 50%,39% 36%);filter:drop-shadow(0 0 4px var(--kb-glow)) drop-shadow(0 0 1px #000);animation:kbPipIn .32s cubic-bezier(.2,1.5,.35,1) both;animation-delay:calc(var(--i,0) * 42ms)}
+#killEmblem .kb-orbit,#killEmblem .kb-orbit-outer{position:absolute;left:50%;top:50%;transform-origin:50% 50%;pointer-events:none}
+#killEmblem .kb-orbit{width:132px;height:132px;margin:-66px;z-index:5;animation:kbOrbitSpin var(--orbit-dur,6s) linear infinite}
+#killEmblem .kb-orbit-outer{width:192px;height:192px;margin:-96px;z-index:4;animation:kbOrbitSpin var(--orbit-dur-outer,4.6s) linear infinite reverse}
+#killEmblem .kb-orbit-outer:empty{display:none}
+#killEmblem .kb-orbit-outer:before{content:"";position:absolute;inset:0;border:1.5px dashed var(--kb-accent);border-radius:50%;opacity:.42;box-shadow:0 0 10px var(--kb-glow),inset 0 0 10px rgba(255,255,255,.08);box-sizing:border-box}
+#killEmblem .kb-star{position:absolute;left:calc(50% + var(--ox,0%));top:calc(50% + var(--oy,-54.5%));display:block;width:10px;height:10px;margin:-5px;background:radial-gradient(circle at 50% 45%,#fff 0 12%,var(--kb-accent) 45%,var(--kb-main) 100%);clip-path:polygon(50% 0,61% 36%,100% 50%,61% 64%,50% 100%,39% 64%,0 50%,39% 36%);filter:drop-shadow(0 0 4px var(--kb-glow)) drop-shadow(0 0 1px #000);animation:kbPipIn .32s cubic-bezier(.2,1.5,.35,1) both;animation-delay:calc(var(--i,0) * 42ms)}
+#killEmblem .kb-star5-wrap{position:absolute;left:calc(50% + var(--ox,0%));top:calc(50% + var(--oy,-50%));display:flex;align-items:center;justify-content:center;width:12px;height:12px;margin:-6px;animation:kbPipIn .34s cubic-bezier(.2,1.5,.35,1) both;animation-delay:calc(var(--i,0) * 46ms)}
+#killEmblem .kb-star5{display:block;width:100%;height:100%;background:radial-gradient(circle at 50% 42%,#fff 0 14%,var(--kb-accent) 46%,var(--kb-main) 100%);clip-path:polygon(50% 0,61.5% 34.7%,98.3% 35.9%,69.1% 57.1%,79.4% 92.3%,50% 73%,20.6% 92.3%,30.9% 57.1%,1.7% 35.9%,38.5% 34.7%);filter:drop-shadow(0 0 4px var(--kb-glow)) drop-shadow(0 0 1px #000);transform-origin:50% 50%;animation:kbStarSelfSpin var(--spin-dur,2.1s) linear infinite}
 #killEmblem .kb-ico{position:absolute;left:50%;top:50%;width:84px;height:84px;margin:-42px;display:flex;align-items:center;justify-content:center;z-index:2;filter:drop-shadow(0 0 12px var(--kb-glow))}
 #killEmblem .kb-hex{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
 #killEmblem .kb-hex-bg{fill:#080c10;opacity:.94}
@@ -171,6 +177,7 @@ canvas{display:block}
 @keyframes kbShock5{0%{transform:rotate(45deg) scale(.42);opacity:1}55%{opacity:.68}100%{transform:rotate(45deg) scale(3.5);opacity:0}}
 @keyframes kbRays{0%{transform:rotate(0deg)}100%{transform:rotate(360deg)}}
 @keyframes kbOrbitSpin{0%{transform:rotate(0deg)}100%{transform:rotate(360deg)}}
+@keyframes kbStarSelfSpin{0%{transform:rotate(0deg)}100%{transform:rotate(360deg)}}
 @keyframes kbPipIn{0%{opacity:0;transform:scale(.1) rotate(-45deg)}70%{opacity:1;transform:scale(1.35) rotate(0deg)}100%{opacity:1;transform:scale(1) rotate(0deg)}}
 #dmgArc{position:absolute;left:50%;top:50%;width:300px;height:300px;pointer-events:none;opacity:0;z-index:4;border-radius:50%;background:conic-gradient(from -28deg,rgba(255,60,40,0) 0deg,rgba(255,60,40,.92) 28deg,rgba(255,60,40,0) 56deg,rgba(0,0,0,0) 360deg);-webkit-mask:radial-gradient(circle,transparent 61%,#000 62%,#000 70%,transparent 71%);mask:radial-gradient(circle,transparent 61%,#000 62%,#000 70%,transparent 71%);transition:opacity .08s linear}
 
@@ -412,11 +419,16 @@ body.touch #hudTL{left:calc(10px + var(--safe-l));top:calc(8px + var(--safe-t))}
 body.touch #hudTR{right:calc(10px + var(--safe-r));top:calc(8px + var(--safe-t))}
 body.touch #fx-vignette{display:none}
 body.touch.playing #fx-vignette{display:block}
-body.touch #killEmblem{bottom:calc(96px + var(--safe-b))}
-body.touch #killEmblem .kb-ico{width:72px;height:72px;margin:-36px}
-body.touch #killEmblem .kb-core{width:52px;height:52px}
-body.touch #killEmblem .kb-star{width:8px;height:8px;margin:-4px}
-body.touch #killEmblem .kb-shock,body.touch #killEmblem .kb-shock2{width:72px;height:72px;margin:-36px}
+/* 触屏端击杀徽章：整体等比缩小到桌面 2/3（132 → 88px）并随底边下移；超过 5 杀的外圈同样按比例缩放 */
+body.touch #killEmblem{bottom:calc(88px + var(--safe-b));width:88px;height:88px;margin-left:-44px}
+body.touch #killEmblem .kb-orbit{width:88px;height:88px;margin:-44px}
+body.touch #killEmblem .kb-orbit-outer{width:128px;height:128px;margin:-64px}
+body.touch #killEmblem .kb-ico{width:56px;height:56px;margin:-28px}
+body.touch #killEmblem .kb-core{width:40px;height:40px}
+body.touch #killEmblem .kb-star{width:6.6px;height:6.6px;margin:-3.3px}
+body.touch #killEmblem .kb-star5-wrap{width:8px;height:8px;margin:-4px}
+body.touch #killEmblem .kb-shock,body.touch #killEmblem .kb-shock2{width:56px;height:56px;margin:-28px}
+body.touch #killEmblem .kb-rays{inset:-6.6px;width:calc(100% + 13.2px);height:calc(100% + 13.2px)}
 body.touch #killfeed{max-width:200px;gap:3px;margin-top:5px}
 body.touch .kf{font-size:10px;padding:2px 6px;gap:4px}
 body.touch .kf-w{width:34px;height:17px}
@@ -446,7 +458,7 @@ body.touch.editmode #hudBR, body.touch.editmode #hudTL, body.touch.editmode #hud
   setTimeout(function(){ try{ var t=document.getElementById('loadText'); if(t && !window.__ready && t.textContent.indexOf('出错')<0){ t.textContent='加载较慢，请检查网络（点此刷新重试）'; t.style.cursor='pointer'; t.onclick=function(){ location.reload(); }; } }catch(e){} }, 20000);
 })();
 </script>
-<script type="importmap">{"imports":{"three":"./vendor/three.module.js","three/addons/":"./vendor/jsm/","app/world":"./src/world.js?v=45","app/weapons":"./src/weapons.js?v=45","app/enemies":"./src/enemies.js?v=45","app/audio":"./src/audio.js?v=45","app/settings":"./src/settings.js?v=45","addons/postprocessing/MaskPass.js":"./vendor/jsm/postprocessing/MaskPass.js","addons/postprocessing/Pass.js":"./vendor/jsm/postprocessing/Pass.js","addons/postprocessing/ShaderPass.js":"./vendor/jsm/postprocessing/ShaderPass.js","addons/shaders/CopyShader.js":"./vendor/jsm/shaders/CopyShader.js","addons/shaders/LuminosityHighPassShader.js":"./vendor/jsm/shaders/LuminosityHighPassShader.js","addons/shaders/OutputShader.js":"./vendor/jsm/shaders/OutputShader.js","addons/utils/BufferGeometryUtils.js":"./vendor/jsm/utils/BufferGeometryUtils.js","addons/utils/SkeletonUtils.js":"./vendor/jsm/utils/SkeletonUtils.js"}}</script>
+<script type="importmap">{"imports":{"three":"./vendor/three.module.js","three/addons/":"./vendor/jsm/","app/world":"./src/world.js?v=46","app/weapons":"./src/weapons.js?v=46","app/enemies":"./src/enemies.js?v=46","app/audio":"./src/audio.js?v=46","app/settings":"./src/settings.js?v=46","addons/postprocessing/MaskPass.js":"./vendor/jsm/postprocessing/MaskPass.js","addons/postprocessing/Pass.js":"./vendor/jsm/postprocessing/Pass.js","addons/postprocessing/ShaderPass.js":"./vendor/jsm/postprocessing/ShaderPass.js","addons/shaders/CopyShader.js":"./vendor/jsm/shaders/CopyShader.js","addons/shaders/LuminosityHighPassShader.js":"./vendor/jsm/shaders/LuminosityHighPassShader.js","addons/shaders/OutputShader.js":"./vendor/jsm/shaders/OutputShader.js","addons/utils/BufferGeometryUtils.js":"./vendor/jsm/utils/BufferGeometryUtils.js","addons/utils/SkeletonUtils.js":"./vendor/jsm/utils/SkeletonUtils.js"}}</script>
 </head>
 <body>
 <div id="app">
@@ -537,7 +549,7 @@ body.touch.editmode #hudBR, body.touch.editmode #hudTL, body.touch.editmode #hud
   <!-- ================= 暂停 / 设置 / 改装 ================= -->
   <div id="pause" class="overlay hidden">
     <div class="ov-box">
-      <div class="ov-title" id="pauseTitle">已暂停 <small id="pauseSub">ASH HARBOR · 灰烬港区 · BUILD 45</small></div>
+      <div class="ov-title" id="pauseTitle">已暂停 <small id="pauseSub">ASH HARBOR · 灰烬港区 · BUILD 46</small></div>
       <div class="pause-grid">
         <div class="pause-nav">
           <button class="btn active" data-pane="main" id="navMain">继续游戏</button>
@@ -679,7 +691,7 @@ body.touch.editmode #hudBR, body.touch.editmode #hudTL, body.touch.editmode #hud
         <button class="btn" id="btnMenuHelp">操作说明</button>
       </div>
     </div>
-    <div id="menuFoot">写实素材：Poly Haven CC0 · BLACKSITE RANGE 武器模型 · 个人配置自动保存与导出/导入 · 步枪/手枪采样降噪 · 真实枪声采样 + 加长混响/低频尾音 · 碰撞箱与模型精确对齐 · 无畏契约原版 1~5 杀确认音统一降半八度（官方 5th/6th 五杀音用于每波最后一杀）+ 同调去头钟声尾音 + 大厅深混响与环绕星标击杀徽章 · 霰弹枪 15/12 弹丸强化 + 收缩散布 · 分类音量独立调节 · 战术手套视图 · 进度自动保存 · BUILD 45</div>
+    <div id="menuFoot">写实素材：Poly Haven CC0 · BLACKSITE RANGE 武器模型 · 个人配置自动保存与导出/导入 · 步枪/手枪采样降噪 · 真实枪声采样 + 加长混响/低频尾音 · 碰撞箱与模型精确对齐 · 无畏契约原版 1~4 杀确认音降半八度 + 普通 5 连杀及以后整体高一个半音 + 官方 5th/6th 五杀音仅用于每波最后一杀 + 同调去头钟声尾音 + 大厅深混响 + 超 5 杀外圈公转自转五角星 + 手机端抗锯齿与高分辨率渲染 · 霰弹枪 15/12 弹丸强化 + 收缩散布 · 分类音量独立调节 · 战术手套视图 · 进度自动保存 · BUILD 46</div>
   </div>
 
   <!-- ================= 加载 ================= -->
@@ -687,12 +699,12 @@ body.touch.editmode #hudBR, body.touch.editmode #hudTL, body.touch.editmode #hud
     <h1>黑域协议 <em>BLACKSITE</em></h1>
     <div id="loadTrack"><div id="loadBar"></div></div>
     <div id="loadText">正在接入灰烬港区…</div>
-    <div id="loadVer">BUILD 45</div>
+    <div id="loadVer">BUILD 46</div>
   </div>
 
   <div id="toast"></div>
   <div id="rotateHint"><div class="ico">▭</div><div>建议横屏游玩 · 获得完整视野与操作空间</div></div>
 </div>
-<script type="module" src="./src/main.js?v=45"></script>
+<script type="module" src="./src/main.js?v=46"></script>
 </body>
 </html>

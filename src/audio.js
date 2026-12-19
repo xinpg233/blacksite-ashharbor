@@ -1,5 +1,5 @@
 // ============================================================
-//  音频 v45：真实枪声采样 + 无畏契约原版 1~4 杀降半个八度 + 官方 5th/6th 五杀音（用于每波最后一杀，降半个八度）+ 同调去头钟声尾音 + 大厅深混响（烘焙进采样）+ 全部分类音量独立可调
+//  音频 v46：真实枪声采样 + 无畏契约原版 1~4 杀降半个八度 + 普通 5 连杀及以后比 4 杀高一个半音 + 官方 5th/6th 五杀音（仅用于每波最后一杀，降半个八度）+ 同调去头钟声尾音 + 大厅深混响（烘焙进采样）+ 全部分类音量独立可调
 //  · 枪声主体永远是原始采样；不再叠加合成噪声/瞬态/锯齿层（v34 声音变怪的原因已移除）
 //  · 低频：总线前 low-shelf + 同采样低通低频层 + 重武器专用下潜层（仍来自采样本身）/ 极短 sub
 //  · 空间：共享卷积 Reverb 发送（武器房间感/狙击长尾），干声比例保持为主
@@ -28,11 +28,12 @@ export class GameAudio {
     };
     this.gunKind = { k50: 'pistol', mp9: 'smg', m890: 'shotgun', vx47: 'rifle', ax338: 'sniper', aa12: 'shotgun', enemy: 'rifle' };
     this.killTiers = ['kill_1', 'kill_2', 'kill_3', 'kill_4', 'kill_5'];
-    this.audioVer = '45';
+    this.killTierHi = 'kill_5_hi';
+    this.audioVer = '46';
     this.samples = [
       'pistol_1', 'pistol_2', 'smg_1', 'smg_2', 'rifle_1', 'rifle_2', 'shotgun_1', 'shotgun_2', 'sniper_1', 'sniper_2', 'enemy_1', 'enemy_2',
       'step_1', 'step_2', 'step_3', 'step_4', 'step_5', 'step_6',
-      'kill_1', 'kill_2', 'kill_3', 'kill_4', 'kill_5', 'kill_cello',
+      'kill_1', 'kill_2', 'kill_3', 'kill_4', 'kill_5', 'kill_5_hi', 'kill_cello',
       'sfx_hit', 'sfx_head', 'sfx_pickup', 'sfx_level', 'sfx_unlock', 'sfx_ui', 'sfx_deny', 'sfx_equip', 'sfx_magout', 'sfx_magin', 'sfx_bolt', 'sfx_dry', 'sfx_reload', 'sfx_over', 'sfx_wave', 'sfx_pulse', 'sfx_dash', 'sfx_focus', 'sfx_hurt', 'sfx_death',
     ];
     // 外部 CC0 素材加工提示音（VSCO-2 CE 大提琴 / Kenney UI Audio）；击杀确认改为真实钟/鼓/锣 CC0 采样（v38）
@@ -372,33 +373,40 @@ export class GameAudio {
       L.upX.setTargetAtTime(upx, t, 0.01); L.upY.setTargetAtTime(upy, t, 0.01); L.upZ.setTargetAtTime(upz, t, 0.01);
     } else { L.setPosition(p.x, p.y, p.z); L.setOrientation(fx, fy, fz, upx, upy, upz); }
   }
-  // 1~5 连杀确认音（v45）：全部来自《无畏契约》原版击杀反馈音，统一降半个八度（-6 半音，烘焙在采样内），
-  // 钟声按目标调性一起下行并加深大厅混响。1~4 杀用官方 1~4 杀；tier 5 = 官方 5th/6th 五杀音，专用于每个波次最后一个敌人。
-  // 走独立 killBus；爆头只叠极轻的高泛音层，不改主音音高（保持统一降半八度的调）。
-  killConfirm(streak = 1, head = false) {
-    const tier = Math.max(1, Math.min(5, Math.round(+streak) || 1));
+  // 1~5+ 连杀确认音（v46）：
+  //  · 1~4 杀：官方 1~4 杀确认音统一降半个八度（-6 半音，烘焙）+ 同调钟声 + 深混响；
+  //  · 普通 5 连杀及以后（非清波）：kill_5_hi，与 4 杀同源同配器，整体高一个半音（主音 -5，钟声 -9）；
+  //  · 每波最后一个敌人（waveClear=true）：官方 5th/6th 五杀音降半个八度（kill_5），不受连杀数影响。
+  // 走独立 killBus；爆头只叠极轻的高泛音层，不改主音音高。
+  killConfirm(streak = 1, head = false, waveClear = false) {
+    const nStreak = Math.max(1, Math.round(+streak) || 1);
     if (this.killVol <= 0.005) return;
     if (!this.ready) return;
+    let tier, name, hi = false;
+    if (waveClear) { tier = 5; name = this.killTiers[4]; }
+    else if (nStreak >= 5) { tier = 5; name = this.killTierHi; hi = true; }
+    else { tier = nStreak; name = this.killTiers[tier - 1]; }
     const boost = 1.02 + (tier - 1) * 0.03;
     const gain = boost * this.killVol;
-    const name = this.killTiers[tier - 1];
     const ok = this._playBuffer(name, gain, 1.0, 0, 0, 0, this.killBus);
     if (ok) {
       this.__sampleStats.killed++;
       this.__sampleStats.lastKill = tier;
       this.__sampleStats.lastKillName = name;
+      this.__sampleStats.lastKillHi = hi;
+      this.__sampleStats.lastKillWave = !!waveClear;
       // 爆头额外叠一点上方泛音层，让金色爆头击杀更亮但不抢主体、不刺耳
       if (head) this._playBuffer(name, gain * 0.11, 1.36, 0.10, 0.04, 0, this.killBus);
     } else {
       this.__sampleStats.killFallback++;
-      this._killFallback(tier, head, gain);
+      this._killFallback(tier, head, gain, hi);
     }
   }
   // 兼容旧调用入口
   kill(head = false, streak = 1) { this.killConfirm(streak, head); }
-  _killFallback(tier, head, gain) {
+  _killFallback(tier, head, gain, hi = false) {
     if (!this.ctx) return; const c = this.ctx, t0 = c.currentTime;
-    const freqs = [49, 55, 61.7, 65.4, 73.4], f = freqs[tier - 1] * (head ? 1.05 : 1), dur = 0.55 + tier * 0.12;
+    const freqs = [49, 55, 61.7, 65.4, 73.4], f = freqs[tier - 1] * (head ? 1.05 : 1) * (hi ? 1.059463 : 1), dur = 0.55 + tier * 0.12;
     const out = c.createGain(); out.gain.value = gain * 0.55; out.connect(this.killBus || this.master);
     [1, 2, 3].forEach((h, i) => {
       const o = c.createOscillator(), g = c.createGain(); o.type = i === 0 ? 'triangle' : 'sawtooth'; o.frequency.value = f * h;

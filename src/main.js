@@ -225,7 +225,17 @@ let ssaoPass = null, raysPass = null;
 const _sunProj = new THREE.Vector3(), _camDirTmp = new THREE.Vector3();
 
 function setupComposer() {
-  composer = new EffectComposer(renderer);
+  // v46：移动端后期链原先把合成器钉在 1x CSS 像素且无 MSAA（canvas 的 antialias 对离屏 RT 无效），
+  // 导致高分屏手机像素糊、锯齿重。这里为触屏端后期 RT 开启 4x MSAA（WebGL2），
+  // 并在 applyQuality/resize 中让 composer 跟随 renderer 的 DPR；桌面端保持原样。
+  const msaa = (IS_TOUCH && renderer.capabilities.isWebGL2) ? Math.max(0, Math.min(4, renderer.capabilities.maxSamples || 0)) : 0;
+  const cw = Math.max(2, window.innerWidth), ch = Math.max(2, window.innerHeight);
+  const baseRT = new THREE.WebGLRenderTarget(cw, ch, {
+    type: THREE.HalfFloatType, depthBuffer: true, stencilBuffer: false, samples: msaa,
+  });
+  baseRT.texture.name = 'EffectComposer.rt1';
+  composer = new EffectComposer(renderer, baseRT);
+  composer.setSize(cw, ch);
   // 给合成器两个半浮点目标挂上深度纹理，供 SSAO 读取
   const attachDepth = (rt) => { const dt = new THREE.DepthTexture(rt.width, rt.height); dt.type = THREE.UnsignedIntType; rt.depthTexture = dt; };
   attachDepth(composer.renderTarget1); attachDepth(composer.renderTarget2);
@@ -249,6 +259,8 @@ function resize() {
   camera.aspect = w / h; camera.updateProjectionMatrix();
   weapons.resize(w / h);
   if (composer) {
+    const pr = renderer.getPixelRatio();
+    if (Math.abs((composer._pixelRatio || 1) - pr) > 1e-4) composer.setPixelRatio(pr);
     composer.setSize(w, h);
     for (const rt of [composer.renderTarget1, composer.renderTarget2]) { const dt = rt.depthTexture; if (dt) { dt.image.width = rt.width; dt.image.height = rt.height; } }
   }
@@ -261,8 +273,12 @@ function resize() {
 
 function applyQuality() {
   const q = settings.quality;
-  const dprCap = q === 'high' ? (IS_TOUCH ? 1.3 : 1.6) : q === 'medium' ? 1.0 : 0.72;
+  // v46：触屏端提升渲染像素比上限（原先 medium 仅 1.0、high 1.3，物理像素被大幅压缩才显得糊和锯齿重）
+  const dprCap = IS_TOUCH
+    ? (q === 'high' ? 2.5 : q === 'medium' ? 1.75 : 1.25)
+    : (q === 'high' ? 1.6 : q === 'medium' ? 1.0 : 0.72);
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, dprCap));
+  if (composer) composer.setPixelRatio(renderer.getPixelRatio());
   if (world) world.setQuality(q);
   const shadowOn = settings.shadow && q !== 'low';
   if (world) world.sun.castShadow = shadowOn;
@@ -1394,6 +1410,7 @@ function ensureKillEmblem() {
   const el = $('killEmblem'); if (!el || el._kbBase) return el;
   el.innerHTML = `${kbOrnamentSvg()}
     <div class="kb-orbit"></div>
+    <div class="kb-orbit-outer"></div>
     <div class="kb-shock"></div><div class="kb-shock2"></div>
     <div class="kb-ico">
       <svg class="kb-hex" viewBox="0 0 84 84" aria-hidden="true">
@@ -1413,25 +1430,42 @@ function ensureKillEmblem() {
     </div>`;
   el._kbBase = true;
   el._kbOrbit = el.querySelector('.kb-orbit');
+  el._kbOrbitOuter = el.querySelector('.kb-orbit-outer');
   el._kbTier = 0;
+  el._kbStreak = 0;
   return el;
 }
 function buildKbStars(tier) {
   const n = Math.max(1, Math.min(5, tier));
-  const R = 72; // 徽章半径 66px 外再留 6px，星标沿圆环外侧等角分布并随轨道公转
+  const R = 54.5; // 占容器宽度的百分比（桌面 132px → 72px，触屏 88px → 48px），随徽章整体缩放
   let s = '';
   for (let i = 0; i < n; i++) {
     const a = -Math.PI / 2 + (i * Math.PI * 2) / n;
     const x = Math.cos(a) * R, y = Math.sin(a) * R;
-    s += `<i class="kb-star" style="--i:${i};--ox:${x.toFixed(1)}px;--oy:${y.toFixed(1)}px"></i>`;
+    s += `<i class="kb-star" style="--i:${i};--ox:${x.toFixed(2)}%;--oy:${y.toFixed(2)}%"></i>`;
+  }
+  return s;
+}
+// 超过 5 杀的额外击杀：每多 1 杀在外圈公转轨道上添 1 颗五角星，五角星绕自身中心自转
+function buildKbOuterStars(extra) {
+  const n = Math.max(0, Math.round(+extra) || 0);
+  const R = 50; // 外圈容器半宽（桌面 96px / 触屏 64px），星星沿虚线环等角排布
+  let s = '';
+  for (let i = 0; i < n; i++) {
+    const a = -Math.PI / 2 + (i * Math.PI * 2) / n;
+    const x = Math.cos(a) * R, y = Math.sin(a) * R;
+    s += `<span class="kb-star5-wrap" style="--i:${i};--ox:${x.toFixed(2)}%;--oy:${y.toFixed(2)}%;--spin-dur:${(2.05 + (i % 3) * 0.26).toFixed(2)}s"><i class="kb-star5"></i></span>`;
   }
   return s;
 }
 // 兼容旧签名 showKillEmblem(true/false) 与新签名 showKillEmblem(streak, headshot)
+// 1~5 杀沿用原徽章；第 6 杀起在外圈增加公转虚线轨道，额外杀 n 个就在外圈放 n 颗自转五角星。
 function showKillEmblem(streakOrHead, maybeHead) {
-  let tier = 1, headshot = false;
+  let rawStreak = 1, headshot = false;
   if (typeof streakOrHead === 'boolean' || streakOrHead == null) headshot = !!streakOrHead;
-  else { tier = Math.max(1, Math.min(5, Math.round(+streakOrHead) || 1)); headshot = !!maybeHead; }
+  else { rawStreak = Math.max(1, Math.round(+streakOrHead) || 1); headshot = !!maybeHead; }
+  const tier = Math.min(5, rawStreak);
+  const extra = Math.max(0, rawStreak - 5);
   const el = ensureKillEmblem(); if (!el) return;
   if (gameState !== 'playing') { hideKillEmblem(); return; }
   clearTimeout(kbTimer); clearTimeout(kbPopTimer);
@@ -1445,7 +1479,15 @@ function showKillEmblem(streakOrHead, maybeHead) {
       el._kbOrbit.style.animation = 'none'; void el._kbOrbit.offsetWidth; el._kbOrbit.style.animation = '';
     }
   }
-  el.setAttribute('aria-label', `${tier} 连杀${headshot ? ' · 爆头' : ''}`);
+  if (el._kbStreak !== rawStreak) {
+    el._kbStreak = rawStreak;
+    if (el._kbOrbitOuter) {
+      el._kbOrbitOuter.innerHTML = buildKbOuterStars(extra);
+      el._kbOrbitOuter.style.setProperty('--orbit-dur-outer', (4.6 - Math.min(1.3, extra * 0.09)).toFixed(2) + 's');
+      if (extra > 0) { el._kbOrbitOuter.style.animation = 'none'; void el._kbOrbitOuter.offsetWidth; el._kbOrbitOuter.style.animation = ''; }
+    }
+  }
+  el.setAttribute('aria-label', `${rawStreak} 连杀${headshot ? ' · 爆头' : ''}${extra > 0 ? ` · 外圈 ${extra} 星` : ''}`);
   void el.offsetWidth; // 强制 reflow，保证每次击杀都重播入场动画
   el.classList.add('pop', 'show');
   kbTimer = setTimeout(() => {
@@ -1469,11 +1511,11 @@ function killEntity(e, isHead = false, opts = {}) {
   const weaponId = opts.weaponId || combat.weaponId || 'k50';
   addFeed({ killer: '你', victim: spec.cn || '敌人', weaponId, weaponName: opts.weaponName, headshot: !!isHead, special: !!opts.special, cls: 'mine' });
   if (gameState === 'playing') showKillEmblem(tier, !!isHead);
-  // v45：每波最后一个敌人被击倒的瞬间，直接触发《无畏契约》官方 5th/6th 五杀确认音（降半八度、带同调钟声与深混响）；
-  // 不再是自制四连“邦邦邦邦”，也不再额外叠播第二个波次音；非最后一杀按 1~4 杀原版确认音逐级递进。
+  // v46：每波最后一个敌人被击倒 → 官方 5th/6th 五杀确认音（降半八度，kill_5，与连杀数无关）；
+  // 非清波的 1~4 杀 → 原版 1~4 杀确认音（降半八度）；非清波的 5 连杀及以后 → kill_5_hi（与 4 杀同配器，整体高一个半音）。
   const waveLast = gameState === 'playing' && combat.waveState === 'active' && enemies.getAlive() === 0 && combat.waveClearCue !== combat.wave;
   if (waveLast) combat.waveClearCue = combat.wave;
-  audio.killConfirm(waveLast ? 5 : Math.min(4, tier), !!isHead);
+  audio.killConfirm(tier, !!isHead, waveLast);
   addXP((spec.xp || 0) + Math.floor(Math.max(0, combat.wave - 1) * 1.5));
   if (combat.perks.lifesteal > 0) heal(3 * combat.perks.lifesteal, false);
 }
@@ -1897,7 +1939,7 @@ function bindSettingsUI() {
   // 个人配置档案按钮
   $('btnCfgExport').addEventListener('click', () => {
     $('cfgIo').classList.remove('hidden'); $('cfgIoTitle').textContent = '导出配置档案';
-    const code = exportSettingsCode(settings, 45), ta = $('cfgIoText'); ta.value = code; ta.select();
+    const code = exportSettingsCode(settings, 46), ta = $('cfgIoText'); ta.value = code; ta.select();
     setCfgMsg('配置码已生成，正在复制…', true);
     copyCfgText(code).then(copied => setCfgMsg(copied ? '配置码已生成并复制，可粘贴到其他设备导入' : '配置码已生成，点「复制配置码」或「下载 JSON」保存', true));
     audio.mech('ui');
@@ -1909,14 +1951,14 @@ function bindSettingsUI() {
   });
   $('btnCfgClose').addEventListener('click', () => { $('cfgIo').classList.add('hidden'); });
   $('btnCfgCopy').addEventListener('click', () => {
-    const ta = $('cfgIoText'); if (!ta.value.trim()) { ta.value = exportSettingsCode(settings, 45); }
+    const ta = $('cfgIoText'); if (!ta.value.trim()) { ta.value = exportSettingsCode(settings, 46); }
     copyCfgText(ta.value).then(ok => setCfgMsg(ok ? '已复制到剪贴板' : '复制失败，请长按 / 手动全选复制', ok));
   });
   $('btnCfgDownload').addEventListener('click', () => {
     try {
-      const blob = new Blob([exportSettingsJson(settings, 45)], { type: 'application/json' });
+      const blob = new Blob([exportSettingsJson(settings, 46)], { type: 'application/json' });
       const d = new Date(), p = (n) => String(n).padStart(2, '0');
-      const name = `blacksite-profile-BUILD45-${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}.json`;
+      const name = `blacksite-profile-BUILD46-${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}.json`;
       const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name;
       document.body.appendChild(a); a.click(); a.remove();
       setTimeout(() => URL.revokeObjectURL(a.href), 4000);
@@ -2434,6 +2476,7 @@ async function boot() {
       look(dx, dy, sens) { applyLookDelta(dx, dy, sens || settings.sensMouse, false); },
       stepGame, showKillEmblem, showKillBanner, hideKillEmblem, showHitmarker, killEntity, addFeed, weaponIconSvg, saveProgress, loadProgress,
       get floats() { return floats; },
+      get composer() { return composer; }, get bloomPass() { return bloomPass; }, get ssaoPass() { return ssaoPass; },
     };
   } catch (err) {
     console.error(err);

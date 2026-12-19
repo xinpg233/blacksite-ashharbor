@@ -1,4 +1,4 @@
-BLACKSITE audio credits (build 42)
+BLACKSITE audio credits (build 43)
 
 1) Weapon fire samples (pistol_1/2, smg_1/2, rifle_1/2, shotgun_1/2, sniper_1/2, enemy_1/2)
 Built from extracted Counter-Strike: Global Offensive weapon fire WAV files (Valve Corporation),
@@ -138,3 +138,21 @@ Kill confirm tiers kill_1.mp3 .. kill_5.mp3 rebuilt in _audio_work/build_kill_ti
     Tier 4/5 bell pitch is slightly lifted (+2 / +5 semitones) for a restrained finish.
   - sfx_waveclear.mp3 (four-hit "bang-bang-bang-bang", build 41) is unchanged.
   - audioVer bumped to 42 so all browsers reload the new kill_1..5.mp3 files.
+
+
+11) Build 43 kill confirm rebalance + custom 5-kill / wave-clear cue
+Rebuilt in _audio_work/build_kill_tiers_v43.py:
+  - Kills 1-4: VALORANT original 1st-4th kill audio (same public archive sources as build 42)
+    shifted DOWN one octave (rubberband pitch=0.5, tempo preserved) so the original cue is far less
+    recognizable, then softened/attenuated (main RMS 0.155-0.166 vs 0.188-0.200 in v42; overall
+    RMS 0.140-0.148). Soft tanh limiting keeps peaks under 0.85.
+  - Bell tail: the same de-headed Old Church Bell / TollBell CC0 recordings, now clearly more
+    audible (+~6 dB vs build 42: tail RMS target 0.060-0.074, band 200 Hz - 5.2 kHz, slow 0.22 s
+    fade-in) and still layered onto the same stereo track after the main hit.
+  - Tier 5: NOT the VALORANT 5th/6th kill clip. It is a self-made fifth tier built from the same
+    original 4th-kill source shifted -7 semitones (5 semitones higher than kill_4's -12), plus an
+    extra upper-octave church-bell shimmer, so it stays in the same family as tiers 1-4 with a
+    noticeably higher pitch. Durations: 1.82 / 1.88 / 1.94 / 2.02 / 2.28 s.
+  - Wave clear: sfx_waveclear.mp3 is now byte-identical to the new tier-5 kill_5.mp3, so the last
+    enemy of a wave triggers this custom five-kill cue (the build-41 four-hit bang cue is retired).
+  - audioVer bumped to 43; profiles now export as BS43-.

@@ -1507,10 +1507,11 @@ function killEntity(e, isHead = false, opts = {}) {
   const spec = (e && e.spec) || {};
   combat.kills++;
   combat.roundKills = (combat.roundKills || 0) + 1;
-  const tier = Math.max(1, Math.min(5, combat.roundKills));
+  const streak = Math.max(1, Math.round(combat.roundKills) || 1);
+  const tier = Math.min(5, streak);
   const weaponId = opts.weaponId || combat.weaponId || 'k50';
   addFeed({ killer: '你', victim: spec.cn || '敌人', weaponId, weaponName: opts.weaponName, headshot: !!isHead, special: !!opts.special, cls: 'mine' });
-  if (gameState === 'playing') showKillEmblem(tier, !!isHead);
+  if (gameState === 'playing') showKillEmblem(streak, !!isHead);
   // v46：每波最后一个敌人被击倒 → 官方 5th/6th 五杀确认音（降半八度，kill_5，与连杀数无关）；
   // 非清波的 1~4 杀 → 原版 1~4 杀确认音（降半八度）；非清波的 5 连杀及以后 → kill_5_hi（与 4 杀同配器，整体高一个半音）。
   const waveLast = gameState === 'playing' && combat.waveState === 'active' && enemies.getAlive() === 0 && combat.waveClearCue !== combat.wave;

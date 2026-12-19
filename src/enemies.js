@@ -42,6 +42,13 @@ export const ENEMY_TYPES = {
     xp: 28, floatY: 0, tracerColor: 0xff6a2a, turn: 4.2, faceFix: false,
     variant: { eye: 0xff7a2a, halo: 0xff6a2a, haloY: 1.45, haloSize: 1.05, haloOp: 0.24 },
   },
+  // 智械哨兵：BUILD 50 新增敌方战斗型智械（猎犬型双足战斗机器人），中距离三连射能量步枪
+  sentinel: {
+    file: 'enemy_panzer.glb', cn: '智械哨兵', hp: 118, speed: 3.15, radius: 0.43, height: 1.94, headY: 1.73, headR: 0.24,
+    ranged: true, attack: 'plasma', range: 32, prefMin: 10, prefMax: 21, burst: 3, burstGap: 0.13, windup: 0.56, cd: 2.35, dmg: 4.2, spread: 0.035,
+    xp: 26, floatY: 0, tracerColor: 0x58d8ff, turn: 5.8, faceFix: false,
+    variant: { eye: 0xff3a12, halo: 0xff4a20, haloY: 1.62, haloSize: 0.95, haloOp: 0.16 },
+  },
   // 暴君（Boss）：重装变异体，远距离连续喷射灼热弹幕
   brute: {
     file: 'enemy_brute.glb', cn: '暴君', hp: 480, speed: 2.05, radius: 0.75, height: 2.3, headY: 2.02, headR: 0.31,
@@ -505,8 +512,295 @@ export class EnemySystem {
     if (!this.collidesAt(e.x, nz, r, feet, 1.6)) e.z = nz;
   }
 
+  // ---- BUILD 50：风格化感染体（行尸 / 疾行者 / 防化行尸 / 喷吐者）----
+  // 参考风格化感染者：佝偻畸形、残破战术服/防化服、湿润腐烂皮肤、暴露骨刺、防毒面具/兜帽面罩、发光眼
+  buildInfected(type, spec) {
+    const model = new THREE.Group(), rig = new THREE.Group();
+    const sc = (spec.height || 1.78) / 1.80;
+    rig.scale.setScalar(sc); rig.position.y = 0; model.add(rig);
+    const pal = {
+      walker:  { skin: 0x525f4b, skin2: 0x3d493b, pants: 0x2a2d25, sleeve: 0x34382d, vest: 0x1d221d, shirt: 0x3b3c32, eye: 0xff5a22 },
+      runner:  { skin: 0x6e6557, skin2: 0x50493f, pants: 0x34211d, sleeve: 0x37231f, vest: 0x241c19, shirt: 0x3a2924, eye: 0xffcf38 },
+      hazmat:  { skin: 0x7b6522, skin2: 0x5c4b18, pants: 0x6d5a1f, sleeve: 0x766120, vest: 0x3b3519, shirt: 0x6e5b1e, eye: 0x7fe9ff },
+      spitter: { skin: 0x586a35, skin2: 0x435228, pants: 0x2b3022, sleeve: 0x303522, vest: 0x252a1e, shirt: 0x343a27, eye: 0xc8ff3c },
+    }[type];
+    const toneF = 0.86 + Math.random() * 0.22;
+    const vary = (hex, f) => { const c = new THREE.Color(hex); c.multiplyScalar(f); return c.getHex(); };
+    const mkMat = (hex, rough, tex, env = 1.2, em = 0x000000, emI = 0) => new THREE.MeshStandardMaterial({ color: vary(hex, toneF), map: grimeTex(tex), roughness: rough, metalness: tex === 'armor' ? 0.28 : 0.04, envMapIntensity: env, emissive: em, emissiveIntensity: emI, side: THREE.DoubleSide, fog: false });
+    const isHaz = type === 'hazmat';
+    const M = {
+      skin: mkMat(pal.skin, 0.40, 'skin', 1.42),
+      skin2: mkMat(pal.skin2, 0.46, 'skin', 1.32),
+      suit: mkMat(pal.skin, 0.44, 'armor', 1.5),
+      suit2: mkMat(pal.skin2, 0.52, 'armor', 1.35),
+      pants: mkMat(pal.pants, 0.82, 'cloth', 0.95),
+      sleeve: mkMat(pal.sleeve, 0.84, 'cloth', 0.95),
+      vest: mkMat(pal.vest, 0.66, 'armor', 1.05),
+      shirt: mkMat(pal.shirt, 0.86, 'cloth', 0.85),
+      wrap: mkMat(vary(pal.shirt, 0.72), 0.92, 'cloth', 0.7),
+      dark: new THREE.MeshStandardMaterial({ color: 0x101214, roughness: 0.52, metalness: 0.32, envMapIntensity: 1.1, fog: false }),
+      rubber: new THREE.MeshStandardMaterial({ color: 0x0c0e0f, roughness: 0.58, metalness: 0.1, envMapIntensity: 0.85, fog: false }),
+      bone: new THREE.MeshStandardMaterial({ color: 0x8c816b, roughness: 0.56, metalness: 0.04, envMapIntensity: 0.9, fog: false }),
+      gore: new THREE.MeshStandardMaterial({ color: 0x290b09, roughness: 0.22, metalness: 0.12, envMapIntensity: 1.6, emissive: 0x1c0403, emissiveIntensity: 0.5, fog: false }),
+      tape: new THREE.MeshStandardMaterial({ color: 0x8b8765, roughness: 0.34, metalness: 0.42, envMapIntensity: 1.35, emissive: 0x22200f, emissiveIntensity: 0.3, fog: false }),
+      glass: new THREE.MeshPhysicalMaterial({ color: 0x07161c, roughness: 0.035, metalness: 0.62, clearcoat: 1, clearcoatRoughness: 0.025, envMapIntensity: 2.5, transparent: true, opacity: 0.86, fog: false }),
+      eye: new THREE.MeshBasicMaterial({ color: pal.eye, toneMapped: false, fog: false }),
+      glow: new THREE.MeshStandardMaterial({ color: 0x42561f, emissive: pal.eye, emissiveIntensity: 0.95, roughness: 0.30, metalness: 0.05, envMapIntensity: 1.5, fog: false }),
+    };
+    if (type !== 'spitter' && type !== 'hazmat') { M.glow.color.setHex(0x552012); M.glow.emissive.setHex(pal.eye); }
+    if (!isHaz) { M.suit = M.skin; M.suit2 = M.skin2; }
+    if (type === 'hazmat') { M.skin = M.suit; M.skin2 = M.suit2; }
+    const R = (geo, m, x, y, z, parent, rx = 0, ry = 0, rz = 0, sx = 1, sy = 1, sz = 1) => { const o = new THREE.Mesh(geo, m); o.position.set(x, y, z); o.rotation.set(rx, ry, rz); o.scale.set(sx, sy, sz); parent.add(o); return o; };
+    const SP = (r, seg = 12) => new THREE.SphereGeometry(r, seg, Math.max(8, (seg * 0.72) | 0));
+    const CAP = (r, len, seg = 12) => new THREE.CapsuleGeometry(r, len, 5, seg);
+    const CY = (rt, rb, h, seg = 12) => new THREE.CylinderGeometry(rt, rb, h, seg);
+    const BX = (w, h, d) => new THREE.BoxGeometry(w, h, d);
+    const CO = (r, h, seg = 6) => new THREE.ConeGeometry(r, h, seg);
+
+    // —— 骨盆 / 腰带 / 破布下摆 ——
+    R(SP(0.175, 12), M.pants, 0, 0.96, 0.01, rig, 0, 0, 0, 1.12, 0.84, 0.92);
+    R(CY(0.176, 0.168, 0.07, 14), M.dark, 0, 1.045, 0, rig);
+    R(BX(0.075, 0.055, 0.035), M.bone, 0, 1.045, -0.168, rig);
+    for (const sx of [-1, 1]) if (!isHaz) {
+      const len = sx < 0 ? 0.25 : 0.19;
+      R(BX(0.11, len, 0.022), M.sleeve, sx * 0.13, 0.96 - len * 0.45, -0.13, rig, 0.12, 0, sx * 0.14);
+      R(CO(0.045, 0.13, 5), M.sleeve, sx * 0.18, 0.93 - len * 0.4, 0.09, rig, 0.1, 0, sx * 0.2);
+    }
+    if (isHaz) { for (const sx of [-1, 1]) R(BX(0.09, 0.15, 0.055), M.vest, sx * 0.15, 1.0, -0.13, rig, 0.06, 0, sx * 0.08); }
+    else { R(BX(0.10, 0.14, 0.06), M.vest, 0.157, 0.99, -0.10, rig, 0.05, 0.25, -0.05); R(BX(0.085, 0.12, 0.05), M.vest, -0.16, 1.01, 0.07, rig, -0.05, -0.3, 0.05); }
+
+    // —— 躯干：佝偻胸廓 + 残破战术背心 / 防化服 / 喷吐者鼓胀腹部 ——
+    const torso = new THREE.Group(); torso.position.set(0, 1.06, 0); torso.rotation.x = type === 'runner' ? -0.34 : (type === 'walker' ? -0.24 : -0.18); rig.add(torso);
+    if (type === 'spitter') {
+      R(SP(0.185, 16), M.suit, 0, 0.16, -0.040, torso, 0, 0, 0, 1.08, 0.96, 1.10);
+      R(SP(0.170, 14), M.suit2, 0, 0.35, 0.01, torso, 0, 0, 0, 1.06, 0.90, 0.82);
+      // 鼓胀腹部上的暗色血管瘤与低亮脓包 + 束带（压住球状感）
+      for (const [bx, by, br] of [[-0.085, 0.21, 0.045], [0.075, 0.16, 0.052], [0.02, 0.10, 0.040], [-0.10, 0.10, 0.032], [0.10, 0.26, 0.030]]) R(SP(br, 10), M.glow, bx, by, -0.145 - (by - 0.12) * 0.25, torso, 0, 0, 0, 1.0, 0.95, 0.62);
+      for (const yy of [0.12, 0.24]) R(BX(0.39, 0.045, 0.30), M.vest, 0, yy, -0.060, torso, 0, 0, (yy - 0.18) * 0.5);
+      R(CY(0.055, 0.075, 0.10, 10), M.skin2, 0.0, 0.05, -0.17, torso, 0.2, 0, 0);
+    } else {
+      R(CAP(0.145, 0.20, 14), M.shirt, 0, 0.13, 0.01, torso, 0, 0, 0, 1.0, 1.0, 0.82);
+      R(SP(0.21, 16), M.suit, 0, 0.34, -0.01, torso, 0.10, 0, 0, 1.06, 0.92, 0.80);
+      R(SP(0.17, 12), M.skin2, 0, 0.44, 0.085, torso, 0, 0, 0, 1.10, 0.82, 0.92);
+    }
+    if (isHaz) {
+      // 防化服：气密拉链、反光条、胸前检测仪、重型腰带、背部双滤毒罐 + 呼吸管 + 肩部披挂
+      R(BX(0.022, 0.49, 0.02), M.dark, 0, 0.25, -0.172, torso);
+      R(BX(0.33, 0.034, 0.018), M.tape, 0, 0.33, -0.172, torso);
+      R(BX(0.33, 0.028, 0.018), M.tape, 0, 0.42, -0.160, torso);
+      R(BX(0.15, 0.12, 0.055), M.vest, 0, 0.34, -0.185, torso);
+      R(BX(0.08, 0.045, 0.02), M.eye, 0, 0.35, -0.216, torso, 0, 0, 0, 1, 1, 1);
+      R(CY(0.185, 0.175, 0.05, 16), M.dark, 0, 0.047, 0, torso, 0, 0, 0, 1.0, 1.0, 0.82);
+      for (const sx of [-1, 1]) {
+        R(CY(0.082, 0.082, 0.28, 12), M.vest, sx * 0.125, 0.34, 0.215, torso, 0.10, 0, 0);
+        R(CY(0.088, 0.088, 0.055, 12), M.tape, sx * 0.125, 0.49, 0.20, torso, 0.10, 0, 0);
+        R(CY(0.088, 0.088, 0.045, 12), M.dark, sx * 0.125, 0.20, 0.228, torso, 0.10, 0, 0);
+        R(BX(0.055, 0.30, 0.115), M.vest, sx * 0.135, 0.36, -0.055, torso);         // 背带
+        R(BX(0.075, 0.085, 0.06), M.vest, sx * 0.183, 0.20, -0.135, torso);          // 腰包
+        R(BX(0.078, 0.022, 0.064), M.tape, sx * 0.183, 0.235, -0.137, torso);
+      }
+      R(BX(0.26, 0.07, 0.20), M.vest, 0, 0.46, 0.16, torso);
+      const hose = new THREE.CatmullRomCurve3([new THREE.Vector3(0.12, 0.46, 0.14), new THREE.Vector3(0.215, 0.38, 0.10), new THREE.Vector3(0.21, 0.26, -0.02), new THREE.Vector3(0.12, 0.27, -0.15)]);
+      R(new THREE.TubeGeometry(hose, 18, 0.022, 7, false), M.rubber, 0, 0, 0, torso);
+      R(new THREE.TubeGeometry(hose, 12, 0.027, 6, false), M.tape, 0, 0, 0, torso, 0, 0, 0, 0.7, 0.7, 0.7);
+    } else if (type !== 'spitter') {
+      // 残破战术背心（前后防弹插板 + 弹匣包 + 撕裂露出的肋骨与发光创口）
+      R(BX(0.33, 0.31, 0.075), M.vest, 0, 0.31, -0.128, torso, 0.06, 0, 0);
+      R(BX(0.31, 0.35, 0.075), M.vest, 0, 0.33, 0.108, torso, -0.05, 0, 0);
+      for (const sx of [-1, 1]) R(BX(0.060, 0.075, 0.33), M.vest, sx * 0.125, 0.465, 0.0, torso, 0, 0, sx * 0.1);
+      for (let k = 0; k < 3; k++) { R(BX(0.092, 0.135, 0.06), M.sleeve, -0.11 + k * 0.108, 0.245, -0.185, torso, 0.02, 0, (k - 1) * 0.03); R(BX(0.095, 0.03, 0.065), M.dark, -0.11 + k * 0.108, 0.305, -0.185, torso); }
+      R(BX(0.10, 0.11, 0.055), M.sleeve, 0.11, 0.37, -0.17, torso, 0, 0, 0.06);
+      R(BX(0.088, 0.045, 0.025), M.tape, 0.11, 0.405, -0.20, torso);
+      // 背心左侧撕开，露出肋骨与暗红创口
+      R(SP(0.075, 10), M.gore, -0.105, 0.33, -0.165, torso, 0, 0, 0, 1.0, 1.25, 0.4);
+      for (let k = 0; k < 2; k++) R(CY(0.011, 0.013, 0.15, 6), M.bone, -0.105, 0.36 - k * 0.06, -0.180, torso, 0, 0, 0.48);
+      R(SP(0.024, 8), M.glow, -0.095, 0.33, -0.205, torso, 0, 0, 0, 1, 1.2, 0.45);
+      // 两肋外露肋骨（更细、更暗）
+      for (const sx of [-1, 1]) for (let i = 0; i < 2; i++) R(CY(0.009, 0.011, 0.14, 6), M.bone, sx * 0.185, 0.30 - i * 0.065, -0.04, torso, 0.15, 0, sx * 0.55);
+      if (type === 'runner') { // 兜帽披肩与飘散布条
+        R(SP(0.205, 14), M.sleeve, 0, 0.47, 0.055, torso, 0, 0, 0, 1.10, 0.62, 0.88);
+        R(BX(0.16, 0.26, 0.025), M.sleeve, -0.14, 0.24, 0.145, torso, 0.10, -0.12, 0.22);
+        R(BX(0.13, 0.21, 0.025), M.wrap, 0.16, 0.21, 0.14, torso, -0.06, 0.2, -0.18);
+      } else { // 行尸：破夹克领口 / 肩章
+        R(BX(0.38, 0.085, 0.17), M.sleeve, 0, 0.455, 0.0, torso, 0, 0, 0.02);
+        R(BX(0.11, 0.24, 0.03), M.wrap, 0.09, 0.22, -0.165, torso, 0.02, 0, -0.08);
+      }
+    } else {
+      // 喷吐者：撕裂的衬衫、腰带上的化学样本罐
+      R(BX(0.27, 0.18, 0.04), M.vest, 0, 0.405, -0.145, torso, 0.05, 0, 0);
+      R(BX(0.12, 0.27, 0.028), M.shirt, -0.17, 0.26, -0.10, torso, 0.08, 0.35, 0.2);
+      R(BX(0.10, 0.22, 0.028), M.shirt, 0.17, 0.28, -0.09, torso, 0.05, -0.4, -0.18);
+      R(CY(0.048, 0.048, 0.15, 10), M.tape, -0.17, 0.07, -0.12, torso, 0, 0, 0.2);
+      R(CY(0.038, 0.038, 0.12, 10), M.gore, 0.16, 0.07, -0.12, torso, 0, 0, -0.2);
+    }
+    // 挂在背部的装备（所有类型）
+    if (type === 'walker') { R(BX(0.22, 0.25, 0.09), M.sleeve, 0, 0.31, 0.165, torso); R(BX(0.16, 0.035, 0.03), M.tape, 0, 0.38, 0.215, torso); }
+    if (type === 'runner') { R(CY(0.035, 0.035, 0.24, 8), M.dark, 0.1, 0.40, 0.16, torso, 0.2, 0, -0.3); }
+    // 肩部：布条 / 肩甲，打破球形关节
+    for (const sx of [-1, 1]) {
+      if (isHaz) { R(SP(0.105, 10), M.suit2, sx * 0.235, 0.425, 0.005, torso, 0, 0, 0, 1.08, 0.88, 1.04); R(BX(0.085, 0.26, 0.19), M.tape, sx * 0.265, 0.385, 0.0, torso, 0, 0, sx * -0.34).scale.set(0.22, 1, 0.8); }
+      else { R(SP(0.095, 10), M.sleeve, sx * 0.245, 0.42, 0.005, torso, 0, 0, sx * 0.12, 1.04, 0.94, 1.02); R(BX(0.10, 0.16, 0.16), M.sleeve, sx * 0.275, 0.355, 0.01, torso, 0.06, 0, sx * 0.22); }
+    }
+
+    // —— 头部：拉长颅骨 + 深陷眼窝 + 上下颌牙齿 + 发光眼；防化服为兜帽面罩 + 双滤罐 ——
+    const head = new THREE.Group(); head.position.set(type === 'runner' ? 0.01 : 0, 0.555, -0.075); head.rotation.x = type === 'runner' ? 0.12 : 0.05; head.rotation.z = type === 'walker' ? 0.14 : (type === 'runner' ? -0.10 : 0.04); torso.add(head);
+    R(CY(0.060, 0.076, 0.12, 10), M.suit2, 0, -0.035, 0.018, head, 0.22, 0, 0);
+    if (isHaz) {
+      // 兜帽（双层：外层厚橡胶布 + 内侧阴影圈）
+      R(SP(0.168, 18), M.suit, 0, 0.105, 0.008, head, 0, 0, 0, 1.02, 1.06, 1.06);
+      R(SP(0.158, 16), M.suit2, 0, 0.09, -0.04, head, 0, 0, 0, 0.94, 0.96, 0.9);
+      R(CY(0.104, 0.108, 0.085, 20), M.dark, 0, 0.105, -0.118, head, Math.PI / 2, 0, 0);
+      R(CY(0.088, 0.088, 0.035, 20), M.tape, 0, 0.105, -0.156, head, Math.PI / 2, 0, 0);
+      R(CY(0.079, 0.079, 0.03, 20), M.glass, 0, 0.105, -0.172, head, Math.PI / 2, 0, 0);
+      R(SP(0.032, 8), M.eye, 0, 0.108, -0.188, head, 0, 0, 0, 1.6, 0.42, 0.3); // 面屏内横条发光目镜
+      R(BX(0.21, 0.022, 0.035), M.dark, 0, 0.195, -0.115, head, 0.2, 0, 0);       // 兜帽压条
+      for (const sx of [-1, 1]) {
+        R(CY(0.050, 0.053, 0.09, 14), M.dark, sx * 0.088, 0.045, -0.125, head, 1.12, 0, sx * -0.34);
+        R(CY(0.055, 0.055, 0.028, 14), M.tape, sx * 0.103, 0.025, -0.158, head, 1.12, 0, sx * -0.34);
+        R(CY(0.038, 0.038, 0.02, 12), M.rubber, sx * 0.111, 0.013, -0.176, head, 1.12, 0, sx * -0.34);
+      }
+      R(BX(0.07, 0.055, 0.07), M.dark, 0, -0.004, -0.135, head);
+      R(CY(0.022, 0.025, 0.045, 10), M.tape, 0, -0.012, -0.178, head, Math.PI / 2, 0, 0);
+    } else {
+      // 颅骨：后脑长 + 颧骨突 + 眉弓压迫
+      R(SP(0.112, 16), M.skin, 0, 0.108, 0.012, head, 0, 0, 0, 0.92, 1.02, 1.10);
+      R(SP(0.092, 14), M.skin2, 0, 0.065, -0.055, head, 0.1, 0, 0, 0.96, 0.95, 0.95);
+      R(BX(0.145, 0.035, 0.062), M.skin2, 0, 0.128, -0.098, head, 0.22, 0, 0);       // 沉重眉骨
+      R(BX(0.118, 0.036, 0.05), M.skin2, 0, 0.048, -0.11, head, 0.16, 0, 0);         // 颧骨
+      // 深陷眼窝（黑） + 发光瞳仁
+      for (const sx of [-1, 1]) {
+        R(SP(0.041, 10), M.dark, sx * 0.050, 0.098, -0.104, head, 0, 0, 0, 1.0, 0.78, 0.45);
+        R(SP(type === 'runner' ? 0.016 : 0.013, 8), M.eye, sx * 0.050, 0.096, -0.128, head, 0, 0, 0, 1.0, 0.78, 0.45);
+      }
+      // 张开的口腔 + 下颌骨 + 不规则上下牙
+      const jawOpen = type === 'runner' ? 0.13 : (type === 'spitter' ? 0.15 : 0.09);
+      R(BX(0.102, 0.085, 0.085), M.dark, 0, 0.008 - jawOpen * 0.5, -0.085, head, 0.14, 0, 0);
+      R(BX(0.105, 0.030, 0.095), M.skin2, 0, -0.045 - jawOpen, -0.082, head, 0.20, 0, 0);
+      R(SP(0.030, 8), M.gore, 0, 0.012 - jawOpen * 0.6, -0.12, head, 0, 0, 0, 1.25, 0.55, 0.5);
+      for (let i = -2; i <= 2; i++) {
+        const tl = 0.030 + ((i + 2) % 2) * 0.014;
+        R(CO(0.0095, tl, 5), M.bone, i * 0.020, 0.034, -0.114, head, Math.PI - 0.16 + (i % 2) * 0.2, 0, i * 0.08);
+        R(CO(0.008, 0.024 + (i & 1) * 0.01, 5), M.bone, i * 0.021, -0.018 - jawOpen * 0.6, -0.112, head, 0.12 - (i % 2) * 0.18, 0, -i * 0.06);
+      }
+      // 头布 / 兜帽 / 残发 / 手术绷带
+      if (type === 'runner') {
+        R(SP(0.132, 14), M.sleeve, 0, 0.132, 0.032, head, 0, 0, 0, 1.02, 0.86, 1.06);
+        R(BX(0.155, 0.05, 0.15), M.sleeve, 0, 0.195, -0.02, head, 0.1, 0, 0);
+        R(BX(0.07, 0.19, 0.02), M.wrap, 0.09, 0.03, 0.07, head, 0.12, 0.3, -0.25);
+      } else {
+        R(SP(0.116, 12), M.wrap, -0.012, 0.165, 0.035, head, 0, 0.2, 0.12, 0.98, 0.62, 0.98); // 破布缠头
+        R(BX(0.155, 0.036, 0.035), M.wrap, 0.006, 0.135, -0.085, head, 0.24, 0, 0.10);         // 额部绷带
+        R(BX(0.045, 0.20, 0.02), M.sleeve, 0.005, 0.10, 0.13, head, 0.08, 0, -0.08);           // 后颈垂布
+        for (let k = 0; k < 4; k++) R(CO(0.022, 0.075, 5), M.dark, -0.06 + k * 0.04, 0.205, 0.035 + (k % 2) * 0.03, head, 0.2 + k * 0.08, 0, (k - 1.5) * 0.2); // 残发
+      }
+      if (type === 'spitter') {
+        // 喷吐者：右侧脸融化瘤块与下颚酸囊，滴落酸液
+        R(SP(0.085, 12), M.skin, 0.06, -0.04, -0.05, head, 0, 0, 0, 1.15, 1.05, 1.0);
+        R(SP(0.050, 10), M.glow, 0.075, -0.04, -0.115, head, 0, 0, 0, 1.1, 1.2, 0.45);
+        R(CAP(0.014, 0.08, 6), M.glow, 0.075, -0.14, -0.126, head);
+      }
+      if (type === 'walker') {
+        // 行尸：破损半面罩挂在口鼻上（带单向阀）
+        R(SP(0.082, 14), M.dark, 0, -0.018, -0.086, head, 0, 0, 0, 1.02, 0.86, 0.90);
+        R(CY(0.034, 0.038, 0.045, 12), M.tape, 0.02, -0.036, -0.152, head, Math.PI / 2, 0, 0);
+        R(CY(0.026, 0.03, 0.06, 12), M.dark, -0.075, -0.028, -0.105, head, Math.PI / 2, 0, -0.45);
+      }
+    }
+
+    // —— 手臂：烂袖上臂 + 护肘 + 绷带前臂 + 利爪手（喷吐者右臂变异粗壮）——
+    const arm = (sx) => {
+      const shoulder = new THREE.Group(); shoulder.position.set(sx * 0.255, 0.415, 0); torso.add(shoulder);
+      R(SP(0.078, 10), isHaz ? M.suit : M.sleeve, 0, 0, 0, shoulder);
+      R(CAP(0.070, 0.19, 12), isHaz ? M.suit : M.sleeve, 0, -0.16, 0.005, shoulder);
+      if (!isHaz) { // 撕裂袖口垂布
+        R(CO(0.052, 0.14, 5), M.sleeve, sx * 0.015, -0.31, 0.045, shoulder, 0.12, 0, sx * 0.08);
+        R(BX(0.115, 0.08, 0.11), M.wrap, 0, -0.13, 0.01, shoulder, 0.03, 0, sx * 0.06);
+      } else {
+        R(CY(0.078, 0.080, 0.05, 12), M.tape, 0, -0.22, 0, shoulder);
+        R(BX(0.14, 0.05, 0.14), M.vest, 0, -0.15, 0, shoulder);
+      }
+      const elbow = new THREE.Group(); elbow.position.set(0, -0.305, 0.01); elbow.rotation.x = isHaz ? -0.32 : -0.48; shoulder.add(elbow);
+      const grow = (type === 'spitter' && sx > 0) ? 1.38 : 1.0;
+      R(SP(0.070, 10), isHaz ? M.suit2 : M.skin2, 0, 0, 0, elbow, 0, 0, 0, grow, grow, grow);
+      R(BX(0.12, 0.09, 0.125), M.dark, 0, 0.005, 0.012, elbow, 0, 0, 0, grow, grow, grow); // 护肘绑带
+      R(CAP(0.056 * grow, 0.20, 12), isHaz ? M.suit : M.skin, 0, -0.14, 0, elbow, 0, 0, 0, grow, 1, grow);
+      for (let k = 0; k < 3; k++) R(CY(0.059 * grow, 0.061 * grow, 0.036, 12), isHaz ? M.tape : (k === 1 ? M.gore : M.wrap), 0, -0.075 - k * 0.065, 0, elbow, k % 2 ? 0.10 : -0.08, 0, 0);
+      if (type === 'spitter' && sx > 0) { R(SP(0.082, 12), M.skin, 0, -0.15, 0.02, elbow, 0, 0, 0, 1.0, 1.35, 1.0); for (let k = 0; k < 3; k++) R(SP(0.020, 8), M.glow, 0.055, -0.10 - k * 0.055, -0.035, elbow, 0, 0, 0, 1, 1, 0.6); }
+      // 手掌 + 四指利爪 + 拇指
+      const handMat = isHaz ? M.rubber : M.skin2;
+      R(SP(0.052 * grow, 10), handMat, 0, -0.28, 0, elbow, 0, 0, 0, 0.88 * grow, 1.02, 0.72 * grow);
+      if (!isHaz) R(BX(0.102 * grow, 0.06, 0.085), M.wrap, 0, -0.265, 0.0, elbow, 0, 0, 0);
+      for (let f = 0; f < 4; f++) {
+        const fx = (f - 1.5) * 0.025 * grow, fl = type === 'runner' ? 0.13 : 0.10;
+        R(CAP(0.0135 * grow, fl, 8), handMat, fx, -0.335 - fl * 0.36, -0.022, elbow, -0.48 - f * 0.04, 0, (f - 1.5) * 0.07);
+        if (!isHaz) R(CO(0.011, 0.058, 6), M.bone, fx, -0.402 - fl * 0.42, -0.066, elbow, -0.95, 0, 0);
+      }
+      R(CAP(0.0145 * grow, 0.065, 8), handMat, sx * -0.047 * grow, -0.30, -0.018, elbow, -0.4, 0, sx * 0.62);
+      if (!isHaz) R(CO(0.011, 0.045, 6), M.bone, sx * -0.064 * grow, -0.335, -0.04, elbow, -0.5, 0, sx * 0.7);
+      return shoulder;
+    };
+    const lArm = arm(-1), rArm = arm(1);
+    lArm.rotation.set(type === 'runner' ? 0.18 : 0.04, 0, 0.24);
+    rArm.rotation.set(type === 'runner' ? -0.22 : -0.16, 0, -0.25);
+
+    // —— 腿：残破长裤 / 防化服裤 + 护膝 + 作战靴（脚底精确贴地）——
+    const leg = (sx) => {
+      const hip = new THREE.Group(); hip.position.set(sx * 0.12, 0.96, 0); rig.add(hip);
+      R(SP(0.092, 12), M.pants, 0, -0.02, 0, hip, 0, 0, 0, 1.0, 0.94, 0.96);
+      R(CAP(0.086, 0.25, 12), M.pants, 0, -0.19, 0, hip, 0, 0, 0, 0.94, 1.0, 0.94);
+      // 侧挂腿包 / 绑带
+      if (isHaz) { R(BX(0.15, 0.036, 0.155), M.tape, 0, -0.22, 0, hip); R(BX(0.075, 0.13, 0.11), M.vest, sx * 0.105, -0.17, 0.02, hip, 0, 0, sx * -0.06); }
+      else {
+        R(BX(0.10, 0.17, 0.09), M.vest, sx * 0.10, -0.17, 0.015, hip, 0, 0, sx * -0.04); // 腿挂包
+        R(BX(0.14, 0.035, 0.14), M.wrap, 0, -0.13, 0, hip, 0, 0, sx * 0.05);
+        R(BX(0.135, 0.16, 0.026), M.sleeve, sx * -0.02, -0.22, -0.082, hip, 0.03, 0, sx * 0.07); // 破裤片
+      }
+      const knee = new THREE.Group(); knee.position.set(0, -0.39, 0.005); knee.rotation.x = 0.10; hip.add(knee);
+      R(SP(0.075, 10), isHaz ? M.suit2 : M.skin2, 0, 0, 0, knee, 0, 0, 0, 1.0, 0.92, 0.94);
+      R(BX(0.125, 0.115, 0.065), isHaz ? M.suit2 : M.dark, 0, 0.005, -0.062, knee, 0.06, 0, 0); // 护膝
+      R(CAP(0.071, 0.30, 12), M.pants, 0, -0.245, 0.006, knee, 0, 0, 0, 0.92, 1.0, 0.94);
+      // 裤脚塞进靴筒 / 防化服橡胶靴
+      R(CY(0.070, 0.078, 0.085, 12), isHaz ? M.rubber : M.dark, 0, -0.405, 0.006, knee);
+      R(BX(0.132, 0.04, 0.145), isHaz ? M.tape : M.dark, 0, -0.395, 0.006, knee);
+      if (!isHaz) { R(BX(0.11, 0.17, 0.025), M.pants, 0, -0.24, 0.082, knee, -0.05, 0, 0.04); R(BX(0.09, 0.12, 0.02), M.pants, sx * 0.04, -0.26, -0.068, knee, 0.04, 0, -0.05); }
+      // 战术靴：靴筒 + 鞋面 + 厚底 + 包头
+      R(BX(0.118, 0.115, 0.17), isHaz ? M.rubber : M.dark, 0, -0.468, -0.018, knee);
+      R(BX(0.122, 0.082, 0.265), isHaz ? M.rubber : M.skin2, 0, -0.528, -0.072, knee, 0.04, 0, 0);
+      R(SP(0.066, 10), isHaz ? M.rubber : M.dark, 0, -0.53, -0.19, knee, 0, 0, 0, 0.92, 0.62, 0.9);
+      R(BX(0.130, 0.030, 0.285), M.dark, 0, -0.565, -0.07, knee);
+      R(BX(0.118, 0.022, 0.11), M.dark, 0, -0.495, -0.09, knee, 0.3, 0, 0); // 鞋带区
+      return hip;
+    };
+    const lLeg = leg(-1), rLeg = leg(1);
+    lLeg.rotation.x = 0.04; rLeg.rotation.x = -0.03;
+
+    const parts = { torso, head, lArm, rArm, lLeg, rLeg, rest: { torso: torso.rotation.clone(), lArm: lArm.rotation.clone(), rArm: rArm.rotation.clone(), lLeg: lLeg.rotation.clone(), rLeg: rLeg.rotation.clone() } };
+    const mergeNode = (grp) => {
+      for (const c of [...grp.children]) if (c.isGroup) mergeNode(c);
+      const byMat = new Map(); const originals = [];
+      for (const c of grp.children) {
+        if (!c.isMesh) continue;
+        c.updateMatrix();
+        const g = c.geometry.index ? c.geometry.toNonIndexed() : c.geometry.clone();
+        g.applyMatrix4(c.matrix);
+        for (const name of Object.keys(g.attributes)) if (name !== 'position' && name !== 'normal' && name !== 'uv') g.deleteAttribute(name);
+        if (!byMat.has(c.material)) byMat.set(c.material, []); byMat.get(c.material).push(g); originals.push(c);
+      }
+      for (const c of originals) grp.remove(c);
+      for (const [m, gs] of byMat) {
+        const merged = gs.length > 1 ? BGU.mergeGeometries(gs, false) : gs[0];
+        if (!merged) continue;
+        const mesh = new THREE.Mesh(merged, m); mesh.castShadow = true; mesh.receiveShadow = true; mesh.frustumCulled = true; grp.add(mesh);
+      }
+    };
+    mergeNode(rig);
+    model.scale.setScalar(1);
+    return { model, parts };
+  }
+
   // ---- 全手工机械机器人：纯 Three.js 几何体拼装的战斗机器人（不依赖任何外部模型/贴图/骨骼动画）----
   buildUnit(type, spec) {
+    if (type === 'walker' || type === 'runner' || type === 'hazmat' || type === 'spitter') return this.buildInfected(type, spec);
     const model = new THREE.Group(), rig = new THREE.Group();
     const sc = (spec.height || 1.78) / 1.86;
     rig.scale.setScalar(sc); rig.position.y = -0.08 * sc;
@@ -518,10 +812,11 @@ export class EnemySystem {
       spitter: { armor: 0x74854a, plate: 0x384223, dark: 0x1c2116, eye: 0xc8ff2e, trim: 0xb6ff2e },
       panzer: { armor: 0x4f6276, plate: 0x262f3a, dark: 0x171b21, eye: 0xff7a2a, trim: 0xff6a20 },
       brute:  { armor: 0x7f4532, plate: 0x3d211a, dark: 0x1c1513, eye: 0xff3a12, trim: 0xff4a1a },
+      sentinel: { armor: 0x3d4850, plate: 0x1f272d, dark: 0x11161a, eye: 0xff3a12, trim: 0x59dcff },
     }[type] || { armor: 0x7a876c, plate: 0x3d4438, dark: 0x1e2220, eye: 0xff3a12, trim: 0xff7a2a };
     const vary = (hex, f) => { const c = new THREE.Color(hex); c.multiplyScalar(f); return c.getHex(); };
     const toneF = 0.88 + Math.random() * 0.22;
-    const mat = (hex, em, rough, metal, texKind) => new THREE.MeshStandardMaterial({ color: vary(hex, toneF), map: grimeTex(texKind), roughness: rough, metalness: metal, emissive: hex, emissiveIntensity: em, fog: false });
+    const mat = (hex, em, rough, metal, texKind) => new THREE.MeshStandardMaterial({ color: vary(hex, toneF), map: grimeTex(texKind), roughness: Math.max(0.38, rough - 0.16), metalness: Math.min(0.92, metal + 0.14), envMapIntensity: 1.28, emissive: hex, emissiveIntensity: em, fog: false });
     const M = {
       armor: mat(pal.armor, 0.10, 0.62, 0.38, 'mech'),
       plate: mat(pal.plate, 0.08, 0.66, 0.46, 'mech'),
@@ -608,6 +903,18 @@ export class EnemySystem {
       R(B(0.10, 0.13, 0.03), trimMat, 0, -0.14, -0.082 * bulky, elbow).userData.isGlow = true;
       R(B(0.142 * bulky, 0.042, 0.03), HZ, 0, -0.035, -0.079 * bulky, elbow);
       for (let f = -1; f <= 1; f++) R(B(0.035, 0.11, 0.045), M.plate, f * 0.042, -0.345, -0.025, elbow, -0.18 * (f === 0 ? 0 : 1), 0, 0);
+      if (sx > 0 && type === 'sentinel') {
+        // 智械哨兵：右臂集成式能量步枪（枪管 / 散热孔 / 蓝色能量槽 / 瞄具）
+        const gun = new THREE.Group(); gun.position.set(0, -0.30, -0.06); elbow.add(gun);
+        R(B(0.105, 0.14, 0.42), M.dark, 0, 0, -0.17, gun);
+        R(B(0.075, 0.075, 0.30), M.armor, 0, 0.075, -0.19, gun);
+        R(CY(0.028, 0.032, 0.34, 10), M.plate, 0, 0, -0.48, gun, Math.PI / 2, 0, 0);
+        R(CY(0.042, 0.042, 0.08, 12), M.dark, 0, 0, -0.66, gun, Math.PI / 2, 0, 0);
+        for (let k = 0; k < 3; k++) R(B(0.025, 0.02, 0.075), trimMat, 0.052 - k * 0.052, 0.086, -0.16, gun).userData.isGlow = true;
+        R(B(0.055, 0.026, 0.16), trimMat, 0, 0.018, -0.34, gun).userData.isGlow = true;
+        R(B(0.050, 0.045, 0.13), M.armor, 0, 0.13, -0.19, gun);
+        R(CY(0.024, 0.024, 0.055, 10), M.plate, 0.085, -0.005, 0.02, gun, 0, 0, Math.PI / 2);
+      }
       if (sx < 0) {
         if (type === 'panzer') { const sh = new THREE.Group(); sh.position.set(-0.06, -0.15, -0.24); elbow.add(sh); R(B(0.48, 0.62, 0.05), M.armor, 0, 0, 0, sh); R(B(0.32, 0.06, 0.025), trimMat, 0, 0.18, -0.03, sh).userData.isGlow = true; }
         if (type === 'brute') { for (let i = 0; i < 3; i++) R(new THREE.ConeGeometry(0.03, 0.15, 6), mat(0xd8cdb4, 0.4, 0.6, 0.3, 'armor'), -0.05 + i * 0.05, -0.36, -0.06, elbow, Math.PI, 0, 0); }
@@ -636,6 +943,18 @@ export class EnemySystem {
       return hip;
     };
     const lLeg = leg(-1), rLeg = leg(1);
+    // 智械哨兵 / 暴君额外装甲层次：侧裙甲、颈护板、背部散热器
+    if (type === 'sentinel' || type === 'brute') {
+      for (const sx of [-1, 1]) {
+        R(B(0.07, 0.21, 0.23), M.armor, sx * (type === 'brute' ? 0.28 : 0.21), 0.94, 0, rig, 0, 0, sx * 0.12);
+        R(B(0.026, 0.14, 0.16), M.plate, sx * (type === 'brute' ? 0.325 : 0.255), 0.93, 0, rig);
+        R(B(0.035, 0.035, 0.035), trimMat, sx * (type === 'brute' ? 0.34 : 0.27), 1.0, -0.09, rig).userData.isGlow = true;
+      }
+      R(B(0.11, 0.10, 0.24), M.plate, 0, 0.70, 0.06, torso);
+      for (let k = 0; k < 3; k++) R(B(0.02, 0.11, 0.045), M.dark, -0.04 + k * 0.04, 0.77, 0.16, torso);
+      if (type === 'sentinel') { for (const sx of [-1, 1]) R(new THREE.ConeGeometry(0.035, 0.15, 6), M.armor, sx * 0.10, 0.75, 0.02, torso, 0, 0, sx * 0.25); }
+      R(B(0.30, 0.035, 0.03), trimMat, 0, 0.50, -0.16, torso).userData.isGlow = true;
+    }
     const parts = { torso, head, lArm, rArm, lLeg, rLeg, rest: { torso: torso.rotation.clone(), lArm: lArm.rotation.clone(), rArm: rArm.rotation.clone(), lLeg: lLeg.rotation.clone(), rLeg: rLeg.rotation.clone() } };
     // 合并每个刚性关节节点内的静态网格（按材质分组），显著降低 draw call、保证手机端帧率
     const mergeNode = (grp) => {
@@ -735,22 +1054,24 @@ export class EnemySystem {
     const list = [];
     for (let i = 0; i < bossCount; i++) list.push('brute');
     const rest = count - bossCount;
-    let panzers = 0, hazmats = 0;
+    let panzers = 0, hazmats = 0, sentinelCap = 0;
     for (let i = 0; i < rest; i++) {
       const r = Math.random();
       let type = 'walker';
       if (wave === 1) type = r < 0.8 ? 'walker' : 'runner';
-      else if (wave === 2) type = r < 0.58 ? 'walker' : (r < 0.82 ? 'runner' : 'spitter');
-      else if (wave === 3) type = r < 0.44 ? 'walker' : (r < 0.66 ? 'runner' : (r < 0.84 ? 'spitter' : 'hazmat'));
+      else if (wave === 2) type = r < 0.52 ? 'walker' : (r < 0.74 ? 'runner' : (r < 0.86 ? 'spitter' : 'sentinel'));
+      else if (wave === 3) type = r < 0.40 ? 'walker' : (r < 0.60 ? 'runner' : (r < 0.74 ? 'spitter' : (r < 0.86 ? 'sentinel' : 'hazmat')));
       else {
-        if (r < 0.3) type = 'walker';
-        else if (r < 0.55) type = 'runner';
-        else if (r < 0.72) type = 'spitter';
-        else if (r < 0.86) type = 'hazmat';
+        if (r < 0.26) type = 'walker';
+        else if (r < 0.46) type = 'runner';
+        else if (r < 0.62) type = 'spitter';
+        else if (r < 0.78) type = 'sentinel';
+        else if (r < 0.91) type = 'hazmat';
         else type = 'panzer';
       }
       if (type === 'panzer') { if (panzers >= Math.min(3, 1 + Math.floor((wave - 4) / 2))) type = 'walker'; else panzers++; }
       if (type === 'hazmat') { if (hazmats >= 1 + Math.floor(wave / 3)) type = 'walker'; else hazmats++; }
+      if (type === 'sentinel') { if (sentinelCap >= Math.min(4, 1 + Math.floor(wave / 2))) type = 'walker'; else sentinelCap++; }
       list.push(type);
     }
     // 候选出生点：直接在玩家正前方 10~26m 的空地上动态取点（带视线遮挡检测），保证一出生就在画面里

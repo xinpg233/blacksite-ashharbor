@@ -304,6 +304,7 @@ body.editing .tbtn[data-act="pause"],body.editing .tbtn[data-act="armory"]{point
 #setTabs{flex-wrap:wrap}
 .seg button{padding:5px 12px;border:1px solid var(--line);font-size:12px;letter-spacing:1px}
 .seg button.on{border-color:var(--amber);color:var(--amber);background:rgba(255,179,71,.14)}
+.seg button[data-q="cinematic"].on{border-color:#ffd27a;color:#ffe3a8;background:linear-gradient(180deg,rgba(255,190,80,.30),rgba(255,120,30,.18));box-shadow:0 0 12px rgba(255,170,60,.35)}
 
 /* 个人配置档案：自动保存状态 + 导出 / 导入 / 重置 */
 .cfg-bar{display:flex;align-items:center;gap:10px;justify-content:space-between;flex-wrap:wrap;margin:0 0 11px;padding:8px 10px;border:1px solid rgba(255,255,255,.13);background:linear-gradient(90deg,rgba(255,179,71,.085),rgba(255,255,255,.025));font-size:12px}
@@ -381,7 +382,25 @@ body.editing .tbtn[data-act="pause"],body.editing .tbtn[data-act="armory"]{point
 .lucard.special{border-color:rgba(111,227,255,.45)}
 .lucard.special .lc-kind{color:var(--cyan)}
 .lucard.perk{border-color:rgba(255,179,71,.35)}
-@media (max-width:640px){ #luCards{grid-template-columns:1fr} .lucard{min-height:0} }
+@media (max-width:640px){
+  #luCards{grid-template-columns:1fr} .lucard{min-height:0}
+  .ov-box{padding:14px 12px;width:96vw;max-height:94vh}
+  .ov-title{font-size:17px;letter-spacing:2px;margin-bottom:10px}
+  .ov-title small{display:none}
+  .pause-grid{grid-template-columns:1fr;gap:10px}
+  .pause-nav{flex-direction:row;flex-wrap:wrap;gap:6px}
+  .pause-nav .btn{flex:1 1 30%;min-width:0;padding:8px 6px;font-size:12px;letter-spacing:.5px;justify-content:center;text-align:center}
+  .pane{min-height:0}
+  .row{flex-wrap:wrap;gap:6px 8px}
+  .row label{flex:0 0 92px;font-size:12px;letter-spacing:0}
+  .row input[type=range]{min-width:120px}
+  .row .val{flex:0 0 38px}
+  .seg{flex-wrap:wrap}
+  .seg button{padding:5px 9px;font-size:11px;letter-spacing:.5px}
+  .help-cols{grid-template-columns:1fr}
+  .ch-layout{flex-direction:column;align-items:stretch}
+  .cfg-bar{align-items:flex-start}
+}
 
 /* ---------- 操作说明 ---------- */
 .help-cols{display:grid;grid-template-columns:1fr 1fr;gap:16px;font-size:12px;line-height:1.85;color:#cfc7b6}
@@ -458,7 +477,7 @@ body.touch.editmode #hudBR, body.touch.editmode #hudTL, body.touch.editmode #hud
   setTimeout(function(){ try{ var t=document.getElementById('loadText'); if(t && !window.__ready && t.textContent.indexOf('出错')<0){ t.textContent='加载较慢，请检查网络（点此刷新重试）'; t.style.cursor='pointer'; t.onclick=function(){ location.reload(); }; } }catch(e){} }, 20000);
 })();
 </script>
-<script type="importmap">{"imports":{"three":"./vendor/three.module.js","three/addons/":"./vendor/jsm/","app/world":"./src/world.js?v=49","app/weapons":"./src/weapons.js?v=49","app/player":"./src/player.js?v=49","app/enemies":"./src/enemies.js?v=49","app/audio":"./src/audio.js?v=49","app/settings":"./src/settings.js?v=49","addons/postprocessing/MaskPass.js":"./vendor/jsm/postprocessing/MaskPass.js","addons/postprocessing/Pass.js":"./vendor/jsm/postprocessing/Pass.js","addons/postprocessing/ShaderPass.js":"./vendor/jsm/postprocessing/ShaderPass.js","addons/shaders/CopyShader.js":"./vendor/jsm/shaders/CopyShader.js","addons/shaders/LuminosityHighPassShader.js":"./vendor/jsm/shaders/LuminosityHighPassShader.js","addons/shaders/OutputShader.js":"./vendor/jsm/shaders/OutputShader.js","addons/utils/BufferGeometryUtils.js":"./vendor/jsm/utils/BufferGeometryUtils.js","addons/utils/SkeletonUtils.js":"./vendor/jsm/utils/SkeletonUtils.js"}}</script>
+<script type="importmap">{"imports":{"three":"./vendor/three.module.js","three/addons/":"./vendor/jsm/","app/world":"./src/world.js?v=50","app/weapons":"./src/weapons.js?v=50","app/player":"./src/player.js?v=50","app/enemies":"./src/enemies.js?v=50","app/audio":"./src/audio.js?v=50","app/settings":"./src/settings.js?v=50","addons/postprocessing/MaskPass.js":"./vendor/jsm/postprocessing/MaskPass.js","addons/postprocessing/Pass.js":"./vendor/jsm/postprocessing/Pass.js","addons/postprocessing/ShaderPass.js":"./vendor/jsm/postprocessing/ShaderPass.js","addons/shaders/CopyShader.js":"./vendor/jsm/shaders/CopyShader.js","addons/shaders/LuminosityHighPassShader.js":"./vendor/jsm/shaders/LuminosityHighPassShader.js","addons/shaders/OutputShader.js":"./vendor/jsm/shaders/OutputShader.js","addons/utils/BufferGeometryUtils.js":"./vendor/jsm/utils/BufferGeometryUtils.js","addons/utils/SkeletonUtils.js":"./vendor/jsm/utils/SkeletonUtils.js"}}</script>
 </head>
 <body>
 <div id="app">
@@ -549,7 +568,7 @@ body.touch.editmode #hudBR, body.touch.editmode #hudTL, body.touch.editmode #hud
   <!-- ================= 暂停 / 设置 / 改装 ================= -->
   <div id="pause" class="overlay hidden">
     <div class="ov-box">
-      <div class="ov-title" id="pauseTitle">已暂停 <small id="pauseSub">ASH HARBOR · 灰烬港区 · BUILD 49</small></div>
+      <div class="ov-title" id="pauseTitle">已暂停 <small id="pauseSub">ASH HARBOR · 灰烬港区 · BUILD 50</small></div>
       <div class="pause-grid">
         <div class="pause-nav">
           <button class="btn active" data-pane="main" id="navMain">继续游戏</button>
@@ -644,12 +663,12 @@ body.touch.editmode #hudBR, body.touch.editmode #hudTL, body.touch.editmode #hud
             </div>
             <div class="set-tab hidden" id="stab-video">
               <div class="sect">画面</div>
-              <div class="row"><label>画质档位</label><div class="seg" id="segQuality"><button data-q="low">流畅</button><button data-q="medium">均衡</button><button data-q="high">高清</button></div></div>
+              <div class="row"><label>画质档位</label><div class="seg" id="segQuality"><button data-q="low">流畅</button><button data-q="medium">均衡</button><button data-q="high">高清</button><button data-q="cinematic">电影</button></div></div>
               <div class="row"><label>视野 FOV</label><input type="range" id="setFov" min="60" max="100" step="1"><span class="val" id="valFov"></span></div>
               <div class="row"><label>泛光 Bloom</label><input type="checkbox" id="setBloom"></div>
               <div class="row"><label>胶片颗粒 / 调色</label><input type="checkbox" id="setGrain"></div>
               <div class="row"><label>动态阴影</label><input type="checkbox" id="setShadow"></div>
-              <div class="hint">画质档位会自动调整渲染分辨率、阴影尺寸与后处理；手机建议「均衡」或「流畅」。</div>
+              <div class="hint">画质档位会自动调整渲染分辨率、阴影尺寸与后处理；「电影」档不计性能开销：超采样分辨率、4K 阴影、32 步 SSR、雨滴涟漪、体积光与电影调色，适合高端显卡；手机端可用但发热较大，建议「均衡」或「流畅」。</div>
             </div>
             <div class="set-tab hidden" id="stab-audio">
               <div class="sect">总音量</div>
@@ -691,7 +710,7 @@ body.touch.editmode #hudBR, body.touch.editmode #hudTL, body.touch.editmode #hud
         <button class="btn" id="btnMenuHelp">操作说明</button>
       </div>
     </div>
-    <div id="menuFoot">写实素材：Poly Haven CC0 · BLACKSITE RANGE 武器模型 · 个人配置自动保存与导出/导入 · 步枪/手枪采样降噪 · 真实枪声采样 + 加长混响/低频尾音 · 碰撞箱与模型精确对齐 · 无畏契约原版 1~4 杀确认音降半八度 + 普通 5 连杀及以后整体高一个半音 + 官方 5th/6th 五杀音仅用于每波最后一杀 + 同调去头钟声尾音 + 大厅深混响 + 超 5 杀外圈公转自转五角星 + 手机端抗锯齿与高分辨率渲染 · 霰弹枪 15/12 弹丸强化 + 收缩散布 · 分类音量独立调节 · 战术手套视图 · 进度自动保存 · 2K PBR 贴图/扫描植被/建筑收口/SSAO+SSR 湿面反射/战损枪械材质 · 局域积水 SSR 反射 · 强光降曝 · 写实做旧金属枪械 · 写实特战兵可控角色与双臂 IK 持枪 · 地面弹孔修复 · 外围近景与远景巨构天际线 · BUILD 49</div>
+    <div id="menuFoot">写实素材：Poly Haven CC0 · BLACKSITE RANGE 武器模型 · 个人配置自动保存与导出/导入 · 步枪/手枪采样降噪 · 真实枪声采样 + 加长混响/低频尾音 · 碰撞箱与模型精确对齐 · 无畏契约原版 1~4 杀确认音降半八度 + 普通 5 连杀及以后整体高一个半音 + 官方 5th/6th 五杀音仅用于每波最后一杀 + 同调去头钟声尾音 + 大厅深混响 + 超 5 杀外圈公转自转五角星 + 手机端抗锯齿与高分辨率渲染 · 霰弹枪 15/12 弹丸强化 + 收缩散布 · 分类音量独立调节 · 战术手套视图 · 进度自动保存 · 2K PBR 贴图/扫描植被/建筑收口/SSAO+SSR 湿面反射/战损枪械材质 · 局域积水 SSR 反射 · 强光降曝 · 写实做旧金属枪械 · 写实特战兵可控角色与双臂 IK 持枪 · 地面弹孔修复 · 外围近景与远景巨构天际线 · 真第一人称写实特战兵持枪 · 全覆面重装特战装备 · 高细节武装四旋翼浮游炮 · 智械哨兵与风格化感染者 · 不可见分块视锥剔除 · 湿润地面/雨滴飞溅/水坑涟漪 · 外围街道立面精细化 · 电影档位（超采样/电影调色/变形拉丝/体积光/雨雾） · BUILD 50</div>
   </div>
 
   <!-- ================= 加载 ================= -->
@@ -699,12 +718,12 @@ body.touch.editmode #hudBR, body.touch.editmode #hudTL, body.touch.editmode #hud
     <h1>黑域协议 <em>BLACKSITE</em></h1>
     <div id="loadTrack"><div id="loadBar"></div></div>
     <div id="loadText">正在接入灰烬港区…</div>
-    <div id="loadVer">BUILD 49</div>
+    <div id="loadVer">BUILD 50</div>
   </div>
 
   <div id="toast"></div>
   <div id="rotateHint"><div class="ico">▭</div><div>建议横屏游玩 · 获得完整视野与操作空间</div></div>
 </div>
-<script type="module" src="./src/main.js?v=49"></script>
+<script type="module" src="./src/main.js?v=50"></script>
 </body>
 </html>

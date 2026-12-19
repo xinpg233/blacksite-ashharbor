@@ -110,40 +110,59 @@ let world = null, enemies = null;
 
 // ---- 后期处理 ----
 const GradeShader = {
-  uniforms: { tDiffuse: { value: null }, time: { value: 0 }, grain: { value: 1 }, vig: { value: 0.46 }, warm: { value: 1 }, res: { value: new THREE.Vector2(1280, 720) } },
+  uniforms: { tDiffuse: { value: null }, time: { value: 0 }, grain: { value: 1 }, vig: { value: 0.46 }, warm: { value: 1 }, cine: { value: 0 }, res: { value: new THREE.Vector2(1280, 720) } },
   vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
   fragmentShader: `
-    uniform sampler2D tDiffuse; uniform float time, grain, vig, warm; uniform vec2 res; varying vec2 vUv;
+    uniform sampler2D tDiffuse; uniform float time, grain, vig, warm, cine; uniform vec2 res; varying vec2 vUv;
     float hash(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
     void main(){
       vec2 c = vUv - 0.5; float r2 = dot(c, c);
-      vec2 ca = c * r2 * 0.012;
-      // 轻微色散（只作用于画面边缘）
+      vec2 ca = c * r2 * (0.007 + 0.003 * cine);
+      // 镜头色散（电影档只在画面边缘略明显）
       vec3 col; col.r = texture2D(tDiffuse, vUv + ca).r; col.g = texture2D(tDiffuse, vUv).g; col.b = texture2D(tDiffuse, vUv - ca).b;
-      // 自适应锐化：四邻域反遮罩，让砖缝/贴图纹理更清晰
-      vec2 px = 1.5 / res;
+      // 自适应锐化：四邻域反遮罩，保持砖缝/金属磨损/雨面细节锐利
+      vec2 px = (1.35 + 0.18 * cine) / res;
       vec3 nb = texture2D(tDiffuse, vUv + vec2(px.x, 0.0)).rgb + texture2D(tDiffuse, vUv - vec2(px.x, 0.0)).rgb
               + texture2D(tDiffuse, vUv + vec2(0.0, px.y)).rgb + texture2D(tDiffuse, vUv - vec2(0.0, px.y)).rgb;
-      col += (col - nb * 0.25) * 0.55;
+      col += (col - nb * 0.25) * (0.44 + 0.02 * cine);
+      // 电影档：高光横向变形宽银幕拉丝 + 轻微光晕（anamorphic streak + halation）
+      if (cine > 0.02) {
+        vec3 streak = vec3(0.0); float wsum = 0.0;
+        for (int i = 1; i <= 9; i++) {
+          float fi = float(i); float off = fi * 3.2 / res.x;
+          float w = exp(-fi * 0.42);
+          vec3 a = texture2D(tDiffuse, vUv + vec2(off, 0.0)).rgb;
+          vec3 b = texture2D(tDiffuse, vUv - vec2(off, 0.0)).rgb;
+          vec3 ha = max(a - vec3(0.68), vec3(0.0)) + max(b - vec3(0.68), vec3(0.0));
+          streak += ha * w; wsum += w;
+        }
+        streak /= max(wsum, 0.001);
+        col += streak * vec3(0.34, 0.62, 1.0) * (0.085 * cine);
+        vec2 sp = 2.0 / res;
+        vec3 halo = texture2D(tDiffuse, vUv + vec2(sp.x, 0.0)).rgb + texture2D(tDiffuse, vUv - vec2(sp.x, 0.0)).rgb + texture2D(tDiffuse, vUv + vec2(0.0, sp.y)).rgb + texture2D(tDiffuse, vUv - vec2(0.0, sp.y)).rgb;
+        halo *= 0.25;
+        col += max(halo - vec3(0.72), vec3(0.0)) * vec3(1.0, 0.66, 0.42) * (0.025 * cine);
+      }
       // 电影感 S 曲线（保护高光不死白、暗部不糊死）
       vec3 cc = clamp(col, 0.0, 1.0);
-      col = mix(col, cc * cc * (3.0 - 2.0 * cc), 0.42);
+      col = mix(col, cc * cc * (3.0 - 2.0 * cc), 0.42 + 0.045 * cine);
       col = mix(col, col * 1.06 + 0.012, 0.5);
-      // 分离调色：高光偏暖金、暗部偏冷青蓝
+      // 分离调色：高光偏暖金、暗部偏冷青蓝（电影档加宽冷暖对比并略提饱和）
       float l = dot(col, vec3(0.299, 0.587, 0.114));
-      col = mix(col, col * vec3(1.10, 1.0, 0.86), smoothstep(0.42, 0.98, l) * warm * 0.9);
-      col = mix(col, col * vec3(0.90, 0.99, 1.09), (1.0 - smoothstep(0.03, 0.42, l)) * warm * 0.8);
+      float splitHi = warm * (0.82 + 0.10 * cine), splitLo = warm * (0.72 + 0.20 * cine);
+      col = mix(col, col * vec3(1.10, 1.0, 0.86), smoothstep(0.40, 0.98, l) * splitHi);
+      col = mix(col, col * vec3(0.92, 0.99, 1.07), (1.0 - smoothstep(0.03, 0.42, l)) * splitLo);
       float l2 = dot(col, vec3(0.299, 0.587, 0.114));
-      col = mix(vec3(l2), col, 0.92);
+      col = mix(vec3(l2), col, 0.92 + 0.02 * cine);
       col = mix(col, col * vec3(1.02, 1.0, 0.96), 0.3);
-      col = (col - 0.5) * 1.22 + 0.5;
-      // 暗角 + 边角冷色压暗
-      float v = smoothstep(0.30, 0.95, length(c) * 1.35);
-      col *= 1.0 - v * vig;
+      col = (col - 0.5) * (1.22 + 0.04 * cine) + 0.5;
+      // 暗角 + 边角冷色压暗 + 电影档轻微上下遮幅暗角
+      float v = smoothstep(0.30, 0.95, length(c) * (1.35 + 0.12 * cine));
+      col *= 1.0 - v * (vig + 0.05 * cine);
       col = mix(col, col * vec3(0.91, 0.95, 1.03), v * 0.55);
       // 胶片颗粒（暗部略重）
       float n = hash(vUv * vec2(1920.0, 1080.0) + fract(time * 7.13) * 311.0) - 0.5;
-      col += n * (0.045 + 0.03 * (1.0 - l2)) * grain;
+      col += n * ((0.045 + 0.03 * (1.0 - l2)) * grain + 0.012 * cine);
       gl_FragColor = vec4(max(col, 0.0), 1.0);
     }`,
 };
@@ -157,12 +176,12 @@ const SSAOShader = {
     view: { value: new THREE.Matrix4() }, camWorld: { value: new THREE.Matrix4() }, camPos: { value: new THREE.Vector3() },
     radius: { value: 0.95 }, intensity: { value: 0.96 },
     ssrStrength: { value: 0.82 }, ssrSteps: { value: 18 },
-    tSSRMask: { value: null }, ssrMaskHalf: { value: 116.0 },
+    tSSRMask: { value: null }, ssrMaskHalf: { value: 160.0 }, time: { value: 0 }, cine: { value: 0 },
   },
   vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
   fragmentShader: `
     uniform sampler2D tDiffuse; uniform sampler2D tDepth; uniform sampler2D tSSRMask; uniform vec2 res;
-    uniform float cameraNear, cameraFar, radius, intensity, ssrStrength, ssrSteps, ssrMaskHalf;
+    uniform float cameraNear, cameraFar, radius, intensity, ssrStrength, ssrSteps, ssrMaskHalf, time, cine;
     uniform mat4 projInv, proj, view, camWorld; uniform vec3 camPos;
     varying vec2 vUv;
     float readD(vec2 uv){ return texture2D(tDepth, uv).x; }
@@ -175,7 +194,13 @@ const SSAOShader = {
       vec3 c0 = texture2D(tDiffuse, clamp(uv, vec2(0.002), vec2(0.998))).rgb;
       vec3 c1 = texture2D(tDiffuse, clamp(uv + along * 0.016, vec2(0.002), vec2(0.998))).rgb;
       vec3 c2 = texture2D(tDiffuse, clamp(uv + vec2(along.y, -along.x) * 0.012, vec2(0.002), vec2(0.998))).rgb;
-      return c0 * 0.56 + c1 * 0.24 + c2 * 0.20;
+      vec3 base = c0 * 0.56 + c1 * 0.24 + c2 * 0.20;
+      if (cine > 0.02) {
+        vec3 c3 = texture2D(tDiffuse, clamp(uv - along * 0.020, vec2(0.002), vec2(0.998))).rgb;
+        vec3 c4 = texture2D(tDiffuse, clamp(uv + vec2(along.y, -along.x) * 0.026, vec2(0.002), vec2(0.998))).rgb;
+        base = base * 0.72 + (c3 + c4) * 0.14;
+      }
+      return base;
     }
     void main(){
       vec3 col = texture2D(tDiffuse, vUv).rgb;
@@ -224,13 +249,32 @@ const SSAOShader = {
           float mask = 0.0;
           if (muv.x >= 0.0 && muv.x <= 1.0 && muv.y >= 0.0 && muv.y <= 1.0) mask = texture2D(tSSRMask, muv).r;
           float wN = vnoise(wp.xz * 0.42) * 0.62 + vnoise(wp.xz * 1.35 + 4.3) * 0.38;
-          float wet = smoothstep(0.08, 0.52, mask) * (0.86 + 0.14 * wN);
+          float puddle = smoothstep(0.08, 0.52, mask);
+          float wet = puddle * (0.86 + 0.14 * wN);
+          // BUILD 50：水坑中的实时雨滴涟漪扰动法线（电影档更明显），反射会随雨点打散、抖动
+          vec2 ripN = vec2(0.0);
+          if (puddle > 0.01) {
+            vec2 rc = wp.xz * 0.85; vec2 cell = floor(rc); vec2 fc = fract(rc) - 0.5;
+            float ph = hash21(cell + 3.7);
+            float tt = fract(time * 1.15 + ph);
+            float dd = length(fc) * 2.0;
+            float ring = sin((dd - tt * 0.95) * 28.0) * exp(-dd * 2.6) * smoothstep(1.0, 0.15, tt) * smoothstep(0.98, 0.12, dd);
+            ripN = fc * ring * (0.42 + 0.36 * cine) * puddle;
+            // 第二层错位雨圈
+            vec2 rc2 = wp.xz * 1.63 + 11.3; vec2 cell2 = floor(rc2); vec2 fc2 = fract(rc2) - 0.5;
+            float tt2 = fract(time * 1.85 + hash21(cell2));
+            float dd2 = length(fc2) * 2.0;
+            float ring2 = sin((dd2 - tt2 * 0.9) * 36.0) * exp(-dd2 * 3.0) * smoothstep(1.0, 0.1, tt2) * smoothstep(0.95, 0.1, dd2);
+            ripN += fc2 * ring2 * 0.30 * puddle;
+          }
           vec3 V = normalize(camPos - wp);
-          vec3 N = normalize(vec3(wn.x * 0.28, 1.0, wn.z * 0.28));
+          vec3 N = normalize(vec3(wn.x * 0.28 + ripN.x, 1.0, wn.z * 0.28 + ripN.y));
           vec3 R = reflect(-V, N); if (R.y < 0.02) R.y = 0.02; R = normalize(R);
           float cosT = max(dot(N, V), 0.0);
           float fres = 0.10 + 0.90 * pow(1.0 - cosT, 3.1);
-          float rAmt = (0.24 + 0.76 * fres) * wet * ground * ssrStrength;
+          // 非积水地面：仅保留一层低强度湿膜柔光（不形成镜面倒影），避免整片地面像镜子
+          float film = 0.0;
+          float rAmt = ((0.24 + 0.76 * fres) * wet) * ground * ssrStrength;
           if (rAmt > 0.012) {
             float jitter = hash21(vUv * res + 17.0) - 0.5;
             // BUILD 48：把 view/proj 变换提到循环外（视空间起点 + 视空间方向），步进内每步只做 1 次矩阵乘法，
@@ -241,7 +285,7 @@ const SSAOShader = {
             float woY = wo.y, vrY = R.y;
             vec3 hitCol = vec3(0.0); float hit = 0.0; vec2 hitUv = vUv; float tTot = 0.0;
             int maxSteps = int(ssrSteps);
-            for (int i = 0; i < 24; i++) {
+            for (int i = 0; i < 32; i++) {
               if (i >= maxSteps) break;
               float fi = float(i);
               float adv = 0.30 * (1.0 + fi * 0.115) * (1.0 + jitter * 0.25);
@@ -269,7 +313,7 @@ const SSAOShader = {
               vec3 refl = hitCol * (0.70 + 0.42 * wet);
               col = mix(col, col * 0.60 + refl * 1.0, clamp(rAmt * ed.x * ed.y * fadeFar * (0.84 + 0.36 * wet), 0.0, 0.82));
             } else {
-              col += vec3(0.10, 0.098, 0.092) * wet * rAmt * 0.8;
+              col += vec3(0.11, 0.135, 0.16) * (wet * 0.8 + film * 1.0) * rAmt * (0.9 + 0.2 * cine);
             }
           }
         }
@@ -303,18 +347,16 @@ const GodRaysShader = {
       gl_FragColor = vec4(col, 1.0);
     }`,
 };
-let composer = null, bloomPass = null, gradePass = null, composerOn = true;
+let composer = null, bloomPass = null, gradePass = null, composerOn = true, baseRT = null;
 let ssaoPass = null, ssrPass = null, raysPass = null;
 const _sunProj = new THREE.Vector3(), _camDirTmp = new THREE.Vector3();
 const _camFwd = new THREE.Vector3(), _camRightV = new THREE.Vector3(), _camUpV = new THREE.Vector3(), _camPivotV = new THREE.Vector3(), _camDesiredV = new THREE.Vector3(), _camToV = new THREE.Vector3(), _shotDirV = new THREE.Vector3(), _shotMuzzleV = new THREE.Vector3(), _shotAimV = new THREE.Vector3(), _groundNormal = new THREE.Vector3(0, -1, 0);
 
 function setupComposer() {
-  // v46：移动端后期链原先把合成器钉在 1x CSS 像素且无 MSAA（canvas 的 antialias 对离屏 RT 无效），
-  // 导致高分屏手机像素糊、锯齿重。这里为触屏端后期 RT 开启 4x MSAA（WebGL2），
-  // 并在 applyQuality/resize 中让 composer 跟随 renderer 的 DPR；桌面端保持原样。
-  const msaa = (IS_TOUCH && renderer.capabilities.isWebGL2) ? Math.max(0, Math.min(4, renderer.capabilities.maxSamples || 0)) : 0;
+  // BUILD 50：电影档开 4x MSAA（触屏端所有档位保持 MSAA）；中/高画质桌面不强制 MSAA，避免无谓性能回退
+  const msaa = renderer.capabilities.isWebGL2 ? Math.max(0, Math.min(4, renderer.capabilities.maxSamples || 0)) * ((IS_TOUCH || settings.quality === 'cinematic') ? 1 : 0) : 0;
   const cw = Math.max(2, window.innerWidth), ch = Math.max(2, window.innerHeight);
-  const baseRT = new THREE.WebGLRenderTarget(cw, ch, {
+  baseRT = new THREE.WebGLRenderTarget(cw, ch, {
     type: THREE.HalfFloatType, depthBuffer: true, stencilBuffer: false, samples: msaa,
   });
   baseRT.texture.name = 'EffectComposer.rt1';
@@ -327,7 +369,7 @@ function setupComposer() {
   ssaoPass = new ShaderPass(SSAOShader);
   ssaoPass.material.extensions = { derivatives: true };
   // BUILD 49：绑定世界空间反射遮罩（积水/井盖/油渍）；无世界纹理时用 1×1 黑纹理兜底
-  if (world && world.ssrMaskTex) ssaoPass.uniforms.tSSRMask.value = world.ssrMaskTex;
+  if (world && world.ssrMaskTex) { ssaoPass.uniforms.tSSRMask.value = world.ssrMaskTex; ssaoPass.uniforms.ssrMaskHalf.value = world.ssrMaskHalf || 160; }
   else { const td = new Uint8Array([0, 0, 0, 255]); const ft = new THREE.DataTexture(td, 1, 1); ft.needsUpdate = true; ssaoPass.uniforms.tSSRMask.value = ft; }
   composer.addPass(ssaoPass);
   ssrPass = ssaoPass; // BUILD 47：SSR 与 SSAO 合并为同一全屏合成级 Pass（深度只读一次）
@@ -361,21 +403,47 @@ function resize() {
 
 function applyQuality() {
   const q = settings.quality;
-  // v46：触屏端提升渲染像素比上限（原先 medium 仅 1.0、high 1.3，物理像素被大幅压缩才显得糊和锯齿重）
-  const dprCap = IS_TOUCH
-    ? (q === 'high' ? 2.5 : q === 'medium' ? 1.75 : 1.25)
-    : (q === 'high' ? 1.6 : q === 'medium' ? 1.0 : 0.72);
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, dprCap));
+  const cine = q === 'cinematic', high = q === 'high', med = q === 'medium', low = q === 'low';
+  // 电影档位：不计代价，桌面 1.5x 起步超采样（DPR≥2 时 2.0），移动端 2.5；高清/均衡沿用原参数
+  const dprCap = cine
+    ? (IS_TOUCH ? 2.5 : 2.0)
+    : (IS_TOUCH ? (high ? 2.5 : med ? 1.75 : 1.25) : (high ? 1.6 : med ? 1.0 : 0.72));
+  if (baseRT) {
+    const wantMsaa = renderer.capabilities.isWebGL2 && (cine || IS_TOUCH) ? Math.max(0, Math.min(4, renderer.capabilities.maxSamples || 0)) : 0;
+    if ((baseRT.samples | 0) !== wantMsaa) { baseRT.samples = wantMsaa; if (baseRT.dispose) baseRT.dispose(); }
+  }
+  const nativeDpr = window.devicePixelRatio || 1;
+  renderer.setPixelRatio(cine && !IS_TOUCH ? Math.max(1.5, Math.min(nativeDpr, dprCap)) : Math.min(nativeDpr, dprCap));
   if (composer) composer.setPixelRatio(renderer.getPixelRatio());
   if (world) world.setQuality(q);
-  const shadowOn = settings.shadow && q !== 'low';
+  const shadowOn = q === 'cinematic' ? true : (settings.shadow && q !== 'low');
   if (world) world.sun.castShadow = shadowOn;
-  if (bloomPass) { bloomPass.enabled = settings.bloom && q !== 'low'; bloomPass.strength = q === 'high' ? 0.17 : 0.13; bloomPass.radius = q === 'high' ? 0.52 : 0.46; bloomPass.threshold = q === 'high' ? 0.92 : 0.94; }
-  if (ssrPass) { ssrPass.enabled = q !== 'low'; ssrPass.uniforms.ssrSteps.value = q === 'high' ? (IS_TOUCH ? 14 : 20) : (IS_TOUCH ? 9 : 14); ssrPass.uniforms.ssrStrength.value = q === 'high' ? 0.78 : 0.66; }
-  if (gradePass) gradePass.uniforms.grain.value = settings.grain ? 1 : 0.15;
+  renderer.shadowMap.enabled = shadowOn;
+  if (bloomPass) {
+    bloomPass.enabled = q === 'cinematic' ? true : (settings.bloom && q !== 'low');
+    if (cine) { bloomPass.strength = 0.19; bloomPass.radius = 0.56; bloomPass.threshold = 0.89; }
+    else if (high) { bloomPass.strength = 0.17; bloomPass.radius = 0.52; bloomPass.threshold = 0.92; }
+    else { bloomPass.strength = 0.13; bloomPass.radius = 0.46; bloomPass.threshold = 0.94; }
+  }
+  if (ssrPass) {
+    ssrPass.enabled = q !== 'low';
+    ssrPass.uniforms.ssrSteps.value = cine ? (IS_TOUCH ? 24 : 32) : (high ? (IS_TOUCH ? 16 : 22) : (IS_TOUCH ? 10 : 14));
+    ssrPass.uniforms.ssrStrength.value = cine ? 1.0 : (high ? 0.80 : 0.66);
+    ssrPass.uniforms.intensity.value = cine ? 1.12 : (high ? 1.0 : 0.96);
+    ssrPass.uniforms.radius.value = cine ? 1.04 : 0.95;
+    ssrPass.uniforms.cine.value = cine ? 1.0 : (high ? 0.35 : 0.0);
+    if (world && world.ssrMaskHalf) ssrPass.uniforms.ssrMaskHalf.value = world.ssrMaskHalf;
+  }
+  if (gradePass) {
+    gradePass.uniforms.grain.value = settings.grain || cine ? 1 : 0.15;
+    gradePass.uniforms.cine.value = cine ? 1.0 : (high ? 0.30 : 0.0);
+    gradePass.uniforms.vig.value = cine ? 0.54 : 0.46;
+    gradePass.uniforms.warm.value = 1.0;
+  }
   composerOn = q !== 'low';
   resize();
 }
+
 window.addEventListener('resize', () => { resize(); checkRotateHint(); });
 
 // ============================================================
@@ -1136,66 +1204,228 @@ function triggerPulseFx(radius) {
   pulseFxMesh.userData.radius = radius; pulseFxT = 0; pulseFxMesh.visible = true;
 }
 
-// ---- 浮游炮 ----
+// ---- 浮游炮：BUILD 50 高细节武装四旋翼攻击无人机（参考《明日方舟》敌方旋翼无人机 + 攻击型四旋翼）
+// 深灰磷化钢骨架 + 做旧军绿装甲板 + 四旋翼涵道护圈 + 前置红色光电球 + 腹部三管机炮转塔 + 侧挂微型火箭巢
+let _droneMats = null, _droneRotorTex = null;
+function droneMaterials() {
+  if (_droneMats) return _droneMats;
+  const std = (o) => new THREE.MeshStandardMaterial(Object.assign({ envMapIntensity: 1.15 }, o));
+  _droneMats = {
+    steel: std({ color: 0x3a464e, roughness: 0.34, metalness: 0.88, envMapIntensity: 1.55 }),
+    dark: std({ color: 0x1b2226, roughness: 0.46, metalness: 0.66, envMapIntensity: 1.1 }),
+    armor: std({ color: 0x606b59, roughness: 0.54, metalness: 0.46, envMapIntensity: 1.05 }),
+    armor2: std({ color: 0x7c8775, roughness: 0.58, metalness: 0.40, envMapIntensity: 0.95 }),
+    accent: std({ color: 0xc0521e, roughness: 0.46, metalness: 0.42, envMapIntensity: 1.0 }),
+    rubber: std({ color: 0x0b0d0e, roughness: 0.85, metalness: 0.05, envMapIntensity: 0.4 }),
+    brass: std({ color: 0x8a6a32, roughness: 0.42, metalness: 0.88, envMapIntensity: 1.2 }),
+    eye: new THREE.MeshStandardMaterial({ color: 0x2a0704, emissive: 0xff3a18, emissiveIntensity: 3.2, roughness: 0.12, metalness: 0.45, toneMapped: false, fog: false }),
+    eyeCyan: new THREE.MeshStandardMaterial({ color: 0x051a20, emissive: 0x4ddcff, emissiveIntensity: 2.2, roughness: 0.15, metalness: 0.5 }),
+    navRed: new THREE.MeshBasicMaterial({ color: 0xff3020, toneMapped: false, fog: false }),
+    navGreen: new THREE.MeshBasicMaterial({ color: 0x3cff78, toneMapped: false, fog: false }),
+    navWhite: new THREE.MeshBasicMaterial({ color: 0xeaf4ff, toneMapped: false, fog: false }),
+    blade: std({ color: 0x121618, roughness: 0.42, metalness: 0.5 }),
+    blur: new THREE.MeshBasicMaterial({ color: 0xa7b4bc, transparent: true, opacity: 0.15, depthWrite: false, side: THREE.DoubleSide, blending: THREE.NormalBlending }),
+    lensBlue: new THREE.MeshStandardMaterial({ color: 0x162e3a, roughness: 0.05, metalness: 0.7, envMapIntensity: 2.4, transparent: true, opacity: 0.72, emissive: 0x123c50, emissiveIntensity: 0.6 }),
+    cable: std({ color: 0x0a0b0c, roughness: 0.72, metalness: 0.15 }),
+  };
+  if (!_droneRotorTex) {
+    const c = document.createElement('canvas'); c.width = c.height = 128; const g = c.getContext('2d'); g.clearRect(0, 0, 128, 128);
+    g.translate(64, 64);
+    for (let i = 0; i < 38; i++) { g.strokeStyle = `rgba(210,225,235,${0.10 + Math.random() * 0.22})`; g.lineWidth = 1 + Math.random() * 2.2; g.beginPath(); g.arc(0, 0, 16 + Math.random() * 44, Math.random() * 6.28, Math.random() * 6.28 + 0.8 + Math.random() * 1.6); g.stroke(); }
+    const gr = g.createRadialGradient(0, 0, 4, 0, 0, 62); gr.addColorStop(0, 'rgba(220,235,245,0.05)'); gr.addColorStop(0.55, 'rgba(205,220,232,0.28)'); gr.addColorStop(0.92, 'rgba(210,225,235,0.10)'); gr.addColorStop(1, 'rgba(210,225,235,0)'); g.fillStyle = gr; g.beginPath(); g.arc(0, 0, 62, 0, 6.283); g.fill();
+    _droneRotorTex = new THREE.CanvasTexture(c); _droneRotorTex.colorSpace = THREE.SRGBColorSpace;
+  }
+  return _droneMats;
+}
+function buildTacticalDrone() {
+  const M = droneMaterials();
+  const root = new THREE.Group(); root.name = 'AttackDrone';
+  const add = (parent, geo, mat, x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0, sx = 1, sy = 1, sz = 1, shadow = true) => {
+    const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.rotation.set(rx, ry, rz); m.scale.set(sx, sy, sz); m.castShadow = shadow; m.receiveShadow = false; m.frustumCulled = true; parent.add(m); return m;
+  };
+  const B = (w, h, d) => new THREE.BoxGeometry(w, h, d);
+  const C = (rt, rb, h, seg = 14) => new THREE.CylinderGeometry(rt, rb, h, seg);
+  const S = (r, a = 14, b = 10) => new THREE.SphereGeometry(r, a, b);
+  // —— 中央机身：八边形主装甲仓 + 顶部设备舱 + 尾部电池组 ——
+  const body = new THREE.Group(); root.add(body);
+  add(body, C(0.20, 0.25, 0.145, 8), M.steel, 0, -0.01, 0, 0, Math.PI / 8, 0);
+  add(body, B(0.33, 0.07, 0.46), M.armor, 0, 0.075, -0.01);
+  add(body, B(0.25, 0.055, 0.19), M.armor2, 0, 0.035, -0.255, 0.24, 0, 0); // 前部倾斜鼻锥甲
+  add(body, B(0.26, 0.085, 0.16), M.dark, 0, 0.068, 0.215);                 // 尾部电池/飞控舱
+  add(body, B(0.28, 0.03, 0.045), M.accent, 0, 0.119, 0.19);                 // 橙色识别条
+  add(body, B(0.34, 0.035, 0.10), M.armor2, 0, 0.105, -0.08);
+  for (let i = 0; i < 5; i++) add(body, B(0.020, 0.040, 0.115), M.steel, -0.08 + i * 0.04, 0.132, 0.045); // 顶部散热鳍
+  for (const sx of [-1, 1]) {
+    add(body, B(0.045, 0.10, 0.26), M.armor, sx * 0.205, 0.018, 0.0, 0, 0, sx * 0.18);
+    add(body, B(0.028, 0.045, 0.18), M.dark, sx * 0.232, 0.038, 0.0);
+    add(body, C(0.030, 0.030, 0.135, 10), M.steel, sx * 0.125, -0.092, 0.07, Math.PI / 2, 0, 0); // 侧挂微型火箭巢
+    for (const yy of [-0.055, 0.055]) add(body, C(0.030, 0.030, 0.018, 10), M.dark, sx * 0.125 + yy, -0.092, 0.138, Math.PI / 2, 0, 0);
+    add(body, B(0.022, 0.016, 0.20), M.accent, sx * 0.241, -0.02, -0.015);
+  }
+  // 机腹装甲与散热口
+  add(body, B(0.26, 0.05, 0.34), M.dark, 0, -0.095, -0.01);
+  add(body, B(0.20, 0.022, 0.055), M.eyeCyan, 0, -0.123, 0.07, 0, 0, 0, 1, 1, 1, false);
+  // 尾部双天线 + 警示灯 + 线缆
+  add(body, C(0.006, 0.008, 0.24, 6), M.steel, -0.095, 0.20, 0.235, 0.16, 0, 0.12);
+  add(body, C(0.004, 0.005, 0.16, 6), M.steel, 0.10, 0.16, 0.24, 0.22, 0, -0.18);
+  add(body, S(0.016, 8, 6), M.navRed, -0.112, 0.323, 0.27, 0, 0, 0, 1, 1, 1, false);
+  add(body, S(0.024, 10, 8), M.navRed, 0.0, 0.145, 0.286, 0, 0, 0, 1, 1, 0.6, false);
+  add(body, B(0.13, 0.022, 0.012), M.navWhite, 0.0, 0.108, 0.298, 0, 0, 0, 1, 1, 1, false);
+  const cableCurve = new THREE.CatmullRomCurve3([new THREE.Vector3(-0.11, 0.06, 0.20), new THREE.Vector3(-0.16, 0.09, 0.12), new THREE.Vector3(-0.18, 0.075, 0.02), new THREE.Vector3(-0.13, 0.095, -0.08)]);
+  add(body, new THREE.TubeGeometry(cableCurve, 14, 0.007, 5, false), M.cable, 0, 0, 0, 0, 0, 0, 1, 1, 1, false);
+  const cableCurve2 = new THREE.CatmullRomCurve3([new THREE.Vector3(0.12, 0.065, 0.19), new THREE.Vector3(0.175, 0.09, 0.10), new THREE.Vector3(0.17, 0.08, -0.01), new THREE.Vector3(0.12, 0.098, -0.10)]);
+  add(body, new THREE.TubeGeometry(cableCurve2, 14, 0.006, 5, false), M.cable, 0, 0, 0, 0, 0, 0, 1, 1, 1, false);
+
+  // —— 前置光电传感器球（红色主眼 + 辅助镜头 + 遮光罩）——
+  const eyeG = new THREE.Group(); eyeG.position.set(0, -0.005, -0.265); body.add(eyeG);
+  add(eyeG, C(0.045, 0.052, 0.06, 12), M.dark, 0, 0, 0.02, Math.PI / 2, 0, 0);
+  add(eyeG, C(0.060, 0.066, 0.018, 16), M.steel, 0, 0, -0.012, Math.PI / 2, 0, 0);
+  const eyeMat = M.eye.clone();
+  const eyeLens = add(eyeG, S(0.045, 16, 12), eyeMat, 0, 0, -0.03, 0, 0, 0, 1, 0.86, 0.62, false);
+  add(eyeG, new THREE.TorusGeometry(0.043, 0.007, 6, 18), M.steel, 0, 0, -0.047);
+  add(eyeG, S(0.013, 8, 6), M.lensBlue, -0.038, 0.018, -0.036, 0, 0, 0, 1, 1, 0.5, false);
+  add(eyeG, S(0.009, 8, 6), M.eyeCyan, 0.038, 0.018, -0.036, 0, 0, 0, 1, 1, 0.5, false);
+  add(eyeG, B(0.145, 0.018, 0.06), M.armor, 0, 0.062, -0.018, 0.16, 0, 0); // 遮光檐
+
+  // —— 四旋翼：X 形碳钢机臂 + 涵道护圈 + 电机 + 三叶桨 + 旋转模糊盘 + 航行灯 ——
+  const rotors = [];
+  const armDefs = [[1, -1, 0xff3020], [-1, 1, 0x3cff78], [1, 1, 0xff3020], [-1, -1, 0x3cff78]];
+  for (let i = 0; i < 4; i++) {
+    const [sx, sz, navHex] = armDefs[i];
+    const armG = new THREE.Group(); armG.position.set(sx * 0.20, 0.02, sz * 0.18); body.add(armG);
+    const ang = Math.atan2(-sz, sx); armG.rotation.y = ang;
+    // 机臂（从机身斜伸出去 0.36m）
+    add(armG, B(0.40, 0.046, 0.062), M.steel, 0.18, 0, 0);
+    add(armG, B(0.18, 0.028, 0.085), M.armor, 0.08, 0.035, 0);
+    add(armG, B(0.24, 0.022, 0.072), M.armor2, 0.31, 0.032, 0);
+    add(armG, C(0.034, 0.034, 0.075, 12), M.dark, 0.40, -0.012, 0);
+    add(armG, C(0.044, 0.040, 0.036, 14), M.steel, 0.40, 0.035, 0);
+    // 涵道护圈（上下双环 + 4 根支撑柱）
+    add(armG, new THREE.TorusGeometry(0.245, 0.016, 8, 28), M.steel, 0.40, 0.058, 0, Math.PI / 2, 0, 0);
+    add(armG, new THREE.TorusGeometry(0.258, 0.009, 6, 28), M.armor, 0.40, 0.008, 0, Math.PI / 2, 0, 0);
+    for (let k = 0; k < 4; k++) { const a = k * Math.PI / 2 + 0.3; add(armG, B(0.014, 0.075, 0.014), M.dark, 0.40 + Math.cos(a) * 0.248, 0.032, Math.sin(a) * 0.248); }
+    // 三叶螺旋桨（绕 Y 轴旋转） + 模糊盘
+    const prop = new THREE.Group(); prop.position.set(0.40, 0.078, 0); armG.add(prop);
+    for (let b = 0; b < 3; b++) { const bg = new THREE.Group(); bg.rotation.y = b * Math.PI * 2 / 3; prop.add(bg); add(bg, B(0.215, 0.009, 0.034), M.blade, 0.115, 0, 0, 0, 0, 0.10, 1, 1, 1, false); }
+    add(armG, C(0.022, 0.022, 0.022, 10), M.steel, 0.40, 0.082, 0); // 桨帽
+    const blur = add(armG, new THREE.CircleGeometry(0.238, 24), M.blur, 0.40, 0.084, 0, -Math.PI / 2, 0, 0, 1, 1, 1, false); blur.material = M.blur; blur.renderOrder = 2;
+    // 航灯（红/绿）
+    const navM = navHex === 0xff3020 ? M.navRed : M.navGreen;
+    add(armG, S(0.014, 8, 6), navM, 0.40, 0.042, -0.27, 0, 0, 0, 1, 1, 1, false);
+    rotors.push({ prop, blur, dir: i % 2 ? 1 : -1 });
+  }
+  // 旋翼旋转模糊盘贴图（每个桨共享）
+  root.traverse(o => { if (o.isMesh && o.material === M.blur) { o.material = M.blur.clone(); o.material.map = _droneRotorTex; o.material.opacity = 0.15; } });
+
+  // —— 腹部机炮转塔：吊架 + 俯仰机炮 + 三管旋转炮管 + 供弹鼓 + 枪口焰挂点 ——
+  const gunYaw = new THREE.Group(); gunYaw.position.set(0, -0.125, -0.115); root.add(gunYaw);
+  add(gunYaw, C(0.060, 0.072, 0.055, 12), M.steel, 0, -0.015, 0);
+  add(gunYaw, B(0.045, 0.065, 0.055), M.dark, 0, 0.025, 0);
+  const gunPitch = new THREE.Group(); gunPitch.position.set(0, -0.075, 0); gunYaw.add(gunPitch);
+  add(gunPitch, B(0.11, 0.10, 0.24), M.dark, 0, 0, -0.055);
+  add(gunPitch, B(0.085, 0.058, 0.17), M.armor, 0, 0.028, -0.12);
+  add(gunPitch, B(0.024, 0.018, 0.09), M.accent, 0, 0.064, -0.14);
+  add(gunPitch, C(0.048, 0.056, 0.075, 14), M.steel, 0.082, -0.035, 0.045, 0, 0, Math.PI / 2); // 侧挂弹鼓
+  add(gunPitch, C(0.020, 0.020, 0.022, 10), M.brass, 0.126, -0.035, 0.045, 0, 0, Math.PI / 2);
+  // 三联装旋转炮管
+  const barrels = new THREE.Group(); barrels.position.set(0, -0.015, -0.17); gunPitch.add(barrels);
+  add(barrels, C(0.040, 0.046, 0.09, 14), M.steel, 0, 0, 0.03, Math.PI / 2, 0, 0);
+  for (let k = 0; k < 3; k++) {
+    const a = k * Math.PI * 2 / 3, bx = Math.cos(a) * 0.026, by = Math.sin(a) * 0.026;
+    add(barrels, C(0.0095, 0.0105, 0.36, 10), M.steel, bx, by, -0.16, Math.PI / 2, 0, 0);
+    add(barrels, C(0.014, 0.014, 0.045, 10), M.dark, bx, by, -0.325, Math.PI / 2, 0, 0); // 制退器
+  }
+  for (const zz of [-0.07, -0.18, -0.27]) add(barrels, C(0.041, 0.041, 0.014, 14), M.dark, 0, 0, zz, Math.PI / 2, 0, 0);
+  add(gunPitch, B(0.035, 0.032, 0.065), M.dark, -0.062, 0.005, -0.20);
+  add(gunPitch, S(0.010, 8, 6), M.navRed, -0.062, 0.005, -0.236, 0, 0, 0, 1, 1, 1, false);
+  const muzzle = new THREE.Object3D(); muzzle.position.set(0, 0, -0.36); barrels.add(muzzle);
+  // 小灯：机腹探照灯
+  const spot = new THREE.SpotLight(0xffd7a0, 6.0, 16, 0.36, 0.65, 1.6); spot.position.set(0, -0.13, -0.16); spot.castShadow = false;
+  const spotTarget = new THREE.Object3D(); spotTarget.position.set(0, -1.0, -5.0); root.add(spot, spotTarget); spot.target = spotTarget;
+  root.userData = { rotors, gunYaw, gunPitch, barrels, muzzle, eyeMat, spot, rotorsSpin: 0 };
+  return root;
+}
+
 const drones = [];
-let droneOrbit = 0;
 function ensureDrones() {
   const want = combat.drone.unlocked ? droneCount(combat.drone.lvl) : 0;
   while (drones.length < want) {
-    if (!enemies || !enemies.protos.wraith) break;
-    const m = enemies.cloneModel('wraith'); m.scale.setScalar(0.52);
-    // 浮游炮：过亮的发光球压低（原来是 0.16 半径 + 0.8 加色，夜里晃眼），并压低机体自发光
-    m.traverse(o => { if (o.isMesh && o.material) { const mm = o.material.clone(); if (mm.emissiveIntensity !== undefined) mm.emissiveIntensity = Math.min(mm.emissiveIntensity, 0.75); mm.envMapIntensity = 0.5; o.material = mm; } });
-    const glow = new THREE.Mesh(new THREE.SphereGeometry(0.075, 8, 6), new THREE.MeshBasicMaterial({ color: 0x3fa8cc, transparent: true, opacity: 0.28, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false }));
-    glow.position.set(0, 0.05, -0.25); m.add(glow);
-    m.position.set(player.x, player.y + 2.1, player.z); scene.add(m);
-    drones.push({ mesh: m, cd: Math.random() * 0.4, glow });
+    const m = buildTacticalDrone();
+    const i = drones.length;
+    m.position.set(player.x + (i === 0 ? -4.5 : 4.5), player.y + 4.3, player.z - 7.5);
+    scene.add(m);
+    drones.push({ mesh: m, cd: 0.15 + Math.random() * 0.4, seed: Math.random() * 100, offAng: 0, r: 5.2, h: 3.0,
+      angNoise: (Math.random() * 2 - 1) * 0.6, angVel: 0, rNoise: 0, hNoise: 0, angTarget: 0, yaw: 0, firing: 0, spin: 0 });
   }
   while (drones.length > want) { const d = drones.pop(); scene.remove(d.mesh); }
 }
 function updateDrones(dt) {
   if (!drones.length) return;
-  droneOrbit += dt * 1.15;
   const lvl = combat.drone.lvl;
   const dmgBase = DRONE_DMG[lvl - 1] * (1 + 0.20 * combat.perks.drone + 0.06 * combat.perks.dmg);
   const interval = DRONE_INT[lvl - 1];
-  const n = drones.length;
+  const n = drones.length, t = combat.clock;
   for (let i = 0; i < n; i++) {
-    const d = drones[i]; const ang = droneOrbit + i * Math.PI * 2 / n;
-    const r = 1.75;
-    const tx = player.x + Math.cos(ang) * r, tz = player.z + Math.sin(ang) * r, ty = player.y + 1.95 + Math.sin(combat.clock * 2.2 + i * 1.7) * 0.12;
-    d.mesh.position.x += (tx - d.mesh.position.x) * Math.min(1, dt * 6);
-    d.mesh.position.y += (ty - d.mesh.position.y) * Math.min(1, dt * 5);
-    d.mesh.position.z += (tz - d.mesh.position.z) * Math.min(1, dt * 6);
-    d.cd -= dt;
-    // 索敌
-    let best = null, bestD = 30;
-    const px = d.mesh.position.x, py = d.mesh.position.y, pz = d.mesh.position.z;
+    const d = drones[i], m = d.mesh, ud = m.userData;
+    // —— 宽范围随机游走编队：位于玩家前方左右 5~7m、高度 2.6~3.6m，不再头顶贴脸绕圈 ——
+    const baseAng = i === 0 ? -0.84 : i === 1 ? 0.84 : (i === 2 ? Math.PI * 0.92 : 0);
+    d.angTarget = baseAng + Math.sin(t * 0.19 + d.seed) * 0.20 + Math.sin(t * 0.47 + d.seed * 2.1) * 0.10;
+    d.r = 7.9 + Math.sin(t * 0.23 + d.seed * 1.3) * 1.15 + Math.sin(t * 0.61 + d.seed) * 0.35;
+    d.h = 4.05 + Math.sin(t * 0.31 + d.seed * 1.7) * 0.42 + Math.sin(t * 0.83 + d.seed * 0.4) * 0.12;
+    const ang = (player.yaw || 0) + d.angTarget;
+    const tx = player.x - Math.sin(ang) * d.r, tz = player.z - Math.cos(ang) * d.r, ty = player.y + d.h;
+    const s = i === 0 ? 0.93 : (i === 1 ? 0.88 : 0.80);
+    const k = Math.min(1, dt * 2.25);
+    const ox = m.position.x, oy = m.position.y, oz = m.position.z;
+    m.position.x += (tx - ox) * k; m.position.y += (ty - oy) * k; m.position.z += (tz - oz) * k;
+    const vx = (m.position.x - ox) / Math.max(dt, 0.001), vz = (m.position.z - oz) / Math.max(dt, 0.001);
+    const speed = Math.hypot(vx, vz);
+    // 轻微机身倾斜/俯仰（飞行手感）
+    const bank = clamp(-vx * 0.09, -0.32, 0.32), tilt = clamp(vz * 0.06, -0.22, 0.22);
+    // 推进器旋转 + 模糊盘呼吸
+    ud.rotorsSpin += dt * 46;
+    for (const r of ud.rotors) { r.prop.rotation.y += dt * 46 * r.dir; r.blur.material.opacity = 0.12 + 0.05 * Math.sin(t * 7 + d.seed); }
+    ud.barrels.rotation.z += dt * (d.firing > 0 ? 30 : 0);
+    if (ud.eyeMat) ud.eyeMat.emissiveIntensity = 2.6 + Math.sin(t * 6 + d.seed) * 0.7 + (d.firing > 0 ? 1.6 : 0);
+    // —— 索敌：前方 30m 内无遮挡的最近敌人 ——
+    let best = null, bestD = 34;
+    const px = m.position.x, py = m.position.y, pz = m.position.z;
     for (const e of enemies.enemies) {
       if (!e.alive) continue;
       const ey = e.root.position.y + (e.spec.flying ? 0 : e.height * 0.6);
       const dx = e.x - px, dy = ey - py, dz = e.z - pz; const dist = Math.hypot(dx, dy, dz);
       if (dist > bestD) continue;
-      const wallT = raycastWorld(world.colliders, px, py, pz, dx / dist, dy / dist, dz / dist, dist);
+      const wallT = raycastWorld(world.colliders, px, py - 0.2, pz, dx / dist, (ey - (py - 0.2)) / dist, dz / dist, dist);
       if (wallT < dist - 0.5) continue;
       best = e; bestD = dist;
     }
+    let yawT = Math.atan2(-(player.x - px), -(player.z - pz)) + d.angTarget * 0.24;
     if (best) {
-      const ey = best.root.position.y + (best.spec.flying ? 0 : best.spec.height * 0.6);
-      d.mesh.rotation.y = Math.atan2(-(best.x - px), -(best.z - pz));
-      d.mesh.rotation.x = -0.08;
-      if (d.cd <= 0) {
-        d.cd = interval;
-        const origin = new THREE.Vector3(px, py - 0.08, pz);
-        const target = new THREE.Vector3(best.x, ey, best.z);
-        spawnTracer(origin, target, 0x7fe6ff);
-        killCtx = { weaponId: 'knife', weaponName: '浮游炮', special: true };
-        const killed = enemies.damageEnemy(best, dmgBase, 'body', (best.x - px), (best.z - pz), 0.1);
-        killCtx = null;
-        if (!killed) spawnDmgText(best.x, ey + 0.35, best.z, Math.round(dmgBase), 'drone');
-        audio._tone && audio._tone(1480, 0.035, 0.05, 'sine', -500);
-      }
-    } else { d.mesh.rotation.y += dt * 0.7; d.mesh.rotation.x *= 0.9; }
+      const bp = best.root.position, ey = bp.y + (best.spec.flying ? 0 : best.spec.height * 0.6);
+      yawT = Math.atan2(-(best.x - px), -(best.z - pz));
+      const dy = ey - (py - 0.16), dxz = Math.hypot(best.x - px, best.z - pz);
+      ud.gunPitch.rotation.x = Math.atan2(dy, dxz) - 0.04;
+    } else ud.gunPitch.rotation.x *= 0.9;
+    // 平滑转向
+    let dyaw = yawT - d.yaw; while (dyaw > Math.PI) dyaw -= Math.PI * 2; while (dyaw < -Math.PI) dyaw += Math.PI * 2;
+    d.yaw += dyaw * Math.min(1, dt * 3.2);
+    m.rotation.set(tilt + Math.sin(t * 1.3 + d.seed) * 0.025, d.yaw, bank + Math.sin(t * 1.7 + d.seed * 0.7) * 0.02, 'YXZ');
+    m.scale.setScalar(s);
+    d.firing = Math.max(0, d.firing - dt);
+    d.cd -= dt;
+    if (best && d.cd <= 0) {
+      d.cd = interval; d.firing = 0.16;
+      m.updateMatrixWorld(true);
+      const origin = new THREE.Vector3(); ud.muzzle.getWorldPosition(origin);
+      const aimY = best.root.position.y + (best.spec.flying ? 0 : best.height * 0.6);
+      const target = new THREE.Vector3(best.x, aimY, best.z);
+      spawnTracer(origin, target, 0x7fe6ff);
+      killCtx = { weaponId: 'knife', weaponName: '浮游炮', special: true };
+      const killed = enemies.damageEnemy(best, dmgBase, 'body', (best.x - px), (best.z - pz), 0.1);
+      killCtx = null;
+      if (!killed) spawnDmgText(best.x, aimY + 0.35, best.z, Math.round(dmgBase), 'drone');
+      audio._tone && audio._tone(1480, 0.035, 0.05, 'sine', -500);
+    }
   }
 }
 
@@ -2060,7 +2290,7 @@ function bindSettingsUI() {
   // 个人配置档案按钮
   $('btnCfgExport').addEventListener('click', () => {
     $('cfgIo').classList.remove('hidden'); $('cfgIoTitle').textContent = '导出配置档案';
-    const code = exportSettingsCode(settings, 49), ta = $('cfgIoText'); ta.value = code; ta.select();
+    const code = exportSettingsCode(settings, 50), ta = $('cfgIoText'); ta.value = code; ta.select();
     setCfgMsg('配置码已生成，正在复制…', true);
     copyCfgText(code).then(copied => setCfgMsg(copied ? '配置码已生成并复制，可粘贴到其他设备导入' : '配置码已生成，点「复制配置码」或「下载 JSON」保存', true));
     audio.mech('ui');
@@ -2072,12 +2302,12 @@ function bindSettingsUI() {
   });
   $('btnCfgClose').addEventListener('click', () => { $('cfgIo').classList.add('hidden'); });
   $('btnCfgCopy').addEventListener('click', () => {
-    const ta = $('cfgIoText'); if (!ta.value.trim()) { ta.value = exportSettingsCode(settings, 49); }
+    const ta = $('cfgIoText'); if (!ta.value.trim()) { ta.value = exportSettingsCode(settings, 50); }
     copyCfgText(ta.value).then(ok => setCfgMsg(ok ? '已复制到剪贴板' : '复制失败，请长按 / 手动全选复制', ok));
   });
   $('btnCfgDownload').addEventListener('click', () => {
     try {
-      const blob = new Blob([exportSettingsJson(settings, 49)], { type: 'application/json' });
+      const blob = new Blob([exportSettingsJson(settings, 50)], { type: 'application/json' });
       const d = new Date(), p = (n) => String(n).padStart(2, '0');
       const name = `blacksite-profile-BUILD49-${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}.json`;
       const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name;
@@ -2406,7 +2636,7 @@ function updatePlaying(dt) {
     reloading: reloadingAmt,
     sprinting: combat.sprinting, alive: player.hp > 0,
   });
-  if (playerModel && playerModel.loaded) playerModel.update(dt, player, weapons, true, player.hp > 0);
+  if (playerModel && playerModel.loaded) playerModel.update(dt, player, weapons, true, player.hp > 0, { firstPerson: true, lookDX: lookDelta.x, lookDY: lookDelta.y });
   lookDelta.x = 0; lookDelta.y = 0;
 
   // 敌人（时缓影响世界）
@@ -2445,52 +2675,28 @@ function updatePlaying(dt) {
 }
 
 function updateCamera(dt) {
-  // BUILD 49：第三人称越肩视角（狙击开镜时切第一人称镜内视角），镜头带碰撞回缩，不穿墙。
+  // BUILD 50：真第一人称 FPS 机位（镜头位于角色眼位，头盔在 FP 下隐藏，真实手臂与手套持枪进入画面）
   camera.rotation.set(player.pitch, player.yaw, 0, 'YXZ');
   shake = Math.max(0, shake - dt * 1.8 - shake * dt * 2.5);
   const sh = shake * 0.6;
-  const eyeH = lerp(1.72, 1.04, player.crouch);
-  const mv = clamp(player.speedNow / 6.5, 0, 1.2);
-  const bob = player.onGround ? Math.sin(player.bobPhase * 2) * 0.013 * mv * lerp(1, 0.35, weapons.adsBlend) : 0;
+  const eyeH = (playerModel && playerModel.loaded && playerModel.getEyeHeight) ? playerModel.getEyeHeight(player, weapons) : lerp(1.65, 1.19, player.crouch);
+  // 侧移轻微镜头倾角（增加电影感）
+  const strafe = clamp((player.vx || 0) * Math.cos(player.yaw) - (player.vz || 0) * Math.sin(player.yaw), -5, 5);
   const ads = smoothstep(weapons.adsBlend);
-
-  if (weapons.scoped) {
-    // 高倍镜：镜头回到第一人称眼位，HUD 镜内遮罩由 weapons.scoped 驱动
-    camera.position.set(player.x, player.y + eyeH + bob, player.z);
-  } else {
-    camera.getWorldDirection(_camFwd);
-    _camRightV.set(1, 0, 0).applyQuaternion(camera.quaternion);
-    _camUpV.set(0, 1, 0).applyQuaternion(camera.quaternion);
-    const shoulder = lerp(0.68, 0.50, ads);
-    const backDist = lerp(3.05, 1.68, ads) + (combat.sprinting ? 0.10 : 0) - (player.crouch > 0.5 ? 0.12 : 0);
-    const upOff = lerp(0.20, 0.11, ads) + bob - player.landDip * 0.45;
-    _camPivotV.set(player.x, player.y + eyeH - 0.03, player.z);
-    // 期望机位：头部右肩上方往后拉；用角色头部→机位射线检测墙体，撞墙则自动收近
-    _camDesiredV.copy(_camPivotV).addScaledVector(_camRightV, shoulder).addScaledVector(_camUpV, upOff).addScaledVector(_camFwd, -backDist);
-    _camToV.copy(_camDesiredV).sub(_camPivotV);
-    let dist = _camToV.length();
-    if (dist > 0.001) {
-      _camToV.multiplyScalar(1 / dist);
-      const hitT = raycastWorld(world.colliders, _camPivotV.x, _camPivotV.y, _camPivotV.z, _camToV.x, _camToV.y, _camToV.z, dist + 0.25);
-      if (hitT < dist + 0.20) dist = Math.max(0.38, hitT - 0.22);
-      _camDesiredV.copy(_camPivotV).addScaledVector(_camToV, dist);
-    }
-    // 地面净空：不钻到路面以下
-    const minY = player.y + 0.42;
-    if (_camDesiredV.y < minY) _camDesiredV.y = minY;
-    camera.position.set(
-      _camDesiredV.x + (Math.random() - 0.5) * sh * 0.06,
-      _camDesiredV.y + (Math.random() - 0.5) * sh * 0.06,
-      _camDesiredV.z + (Math.random() - 0.5) * sh * 0.06
-    );
-  }
-  camera.rotation.z = (Math.random() - 0.5) * sh * 0.04;
-  // FOV：基础 + 冲刺 - 开镜 + 冲刺技能 kick（第三人称 ADS 保持略宽视野，狙击开镜沿用 adsFov）
+  const camRoll = -strafe * 0.0055 * lerp(1, 0.35, ads) + (Math.random() - 0.5) * sh * 0.05;
+  // 镜头前移 0.19m 到面罩/护目镜前方：保留完整角色网格与头套（影子/水面反射里有完整头部），不裁掉头盔
+  const fwdOff = 0.19;
+  camera.position.set(
+    player.x - Math.sin(player.yaw) * fwdOff + (Math.random() - 0.5) * sh * 0.03,
+    player.y + eyeH + (Math.random() - 0.5) * sh * 0.03,
+    player.z - Math.cos(player.yaw) * fwdOff + (Math.random() - 0.5) * sh * 0.03
+  );
+  camera.rotation.set(player.pitch, player.yaw, camRoll, 'YXZ');
+  // FOV：基础 + 冲刺 + 开镜（第一人称按各枪 adsFov）
   const baseFov = settings.fov;
   const def = currentDef();
   const adsFov = def.adsFov * (baseFov / 78);
-  const s = ads;
-  let fov = lerp(baseFov + (combat.sprinting ? 3.0 : 0) + (player.crouch > 0.5 ? -1.5 : 0) + (combat.overT > 0 ? 2 : 0), adsFov, s);
+  let fov = lerp(baseFov + (combat.sprinting ? 3.0 : 0) + (player.crouch > 0.5 ? -1.0 : 0) + (combat.overT > 0 ? 2 : 0), adsFov, ads);
   fov += fovKick; fovKick *= Math.max(0, 1 - dt * 6);
   if (Math.abs(camera.fov - fov) > 0.01) { camera.fov = fov; camera.updateProjectionMatrix(); }
 }
@@ -2551,6 +2757,7 @@ function render(now) {
       ssaoPass.uniforms.camWorld.value.copy(camera.matrixWorld);
       ssaoPass.uniforms.camPos.value.setFromMatrixPosition(camera.matrixWorld);
       ssaoPass.uniforms.cameraNear.value = camera.near; ssaoPass.uniforms.cameraFar.value = camera.far;
+      ssaoPass.uniforms.time.value = now * 0.001;
     }
     if (raysPass && world) {
       camera.getWorldDirection(_camDirTmp);
@@ -2558,7 +2765,8 @@ function render(now) {
       raysPass.uniforms.sunPos.value.set(_sunProj.x * 0.5 + 0.5, _sunProj.y * 0.5 + 0.5);
       const facing = _camDirTmp.dot(world.sunDir);
       const vis = Math.max(0, Math.min(1, (facing - 0.05) * 3.2));
-      raysPass.uniforms.strength.value = 0.035 * vis;
+      const _cineRay = settings.quality === 'cinematic';
+      raysPass.uniforms.strength.value = (_cineRay ? 0.055 : (settings.quality === 'high' ? 0.042 : 0.035)) * vis;
     }
     composer.render();
   } else {

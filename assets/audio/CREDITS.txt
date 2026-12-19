@@ -1,4 +1,4 @@
-BLACKSITE audio credits (build 37)
+BLACKSITE audio credits (build 38)
 
 1) Weapon fire samples (pistol_1/2, smg_1/2, rifle_1/2, shotgun_1/2, sniper_1/2, enemy_1/2)
 Built from extracted Counter-Strike: Global Offensive weapon fire WAV files (Valve Corporation),
@@ -53,3 +53,27 @@ pitched up (+0 to +6.5 semitones) and layered with the high kill impact, Warsow 
 for the higher tiers (0.56s / 0.70s / 0.92s / 1.18s / 1.58s). Overall RMS is matched across tiers so
 the escalation comes from pitch, gong layers and stereo width rather than louder volume; soft limiting
 keeps peaks controlled. Raw source previews remain in _audio_work/downloads_v37/.
+
+
+5) Build 38 kill confirm tiers (kill_1.mp3 .. kill_5.mp3) — replaces the build 37 metallic impact tiers
+All layers are real recorded instruments / metal hits from Freesound under CC0 1.0 (no oscillators, no synthesized
+tone for the kill sound). Each kill tier is the same ensemble pitched up step by step (-2 / 0 / +2 / +4 / +7
+semitones) so the pitch clearly rises per kill; tier 5 adds an octave bell/FragSound layer and a long Paiste gong
+bloom as the special finisher. A real recorded cathedral impulse response is convolved as the hall send.
+  - "Old Church Bell (no noise)" by igroglaz        https://freesound.org/people/igroglaz/sounds/633208/
+  - "TollBell.wav" by daytripper                    https://freesound.org/people/daytripper/sounds/73678/
+  - "Timpani 4.wav" by Sorinious_Genious            https://freesound.org/people/Sorinious_Genious/sounds/573282/
+  - "Timpani C2" by Terry93D                        https://freesound.org/people/Terry93D/sounds/369394/
+  - "gong hit loud close.wav" by thma               https://freesound.org/people/thma/sounds/245878/
+  - "Paiste Gong in Large Room" by michaelkroz      https://freesound.org/people/michaelkroz/sounds/752021/
+  - "FragSound Gong" by obstgegenrechz (Warsow)     https://freesound.org/people/obstgegenrechz/sounds/267980/
+  - "IR - Impulse Response of a Cathedral" by Nox_Sound https://freesound.org/people/Nox_Sound/sounds/648945/
+Processing (_audio_work/build_kill_tiers_v38.py): pitch resampling, layer mixing, real-IR convolution send,
+RMS matching (0.95s / 1.10s / 1.28s / 1.50s / 2.15s; mean about -17.0 dB to -15.8 dB, soft-limited) so the
+upgrade comes from pitch, resonance and layers rather than loudness. Raw previews are in _audio_work/downloads_v38/.
+
+6) Build 38 gunshot updates (same existing CS:GO-derived gun samples, no new samples added)
+Re-processing in WebAudio (v3/src/audio.js _gunFxCfg/_playGunSample): stronger low-shelf (+4.8 to +11 dB)
+and low-passed duplicate layer for chest punch, deeper/longer heavy-weapon sub layers, a new sample-derived
+tail layer (same buffer, attack skipped, slowed and low-passed, delayed 35 ms and faded over 0.44-0.82 s), and
+larger sends into a longer 2.4 s room convolution (send 0.25-0.54, darker 3.1 kHz wet) to remove the abrupt cutoff.

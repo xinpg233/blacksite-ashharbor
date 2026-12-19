@@ -1,5 +1,5 @@
 // ============================================================
-//  音频 v35：真实枪声采样 + 低频/Reverb 润色 + 1~5 连杀独立确认音
+//  音频 v38：真实枪声采样 + 加长房间混响/低频润色 + 真实钟锣鼓 1~5 连杀确认音
 //  · 枪声主体永远是原始采样；不再叠加合成噪声/瞬态/锯齿层（v34 声音变怪的原因已移除）
 //  · 低频：总线前 low-shelf + 同采样低通低频层 + 重武器专用下潜层（仍来自采样本身）/ 极短 sub
 //  · 空间：共享卷积 Reverb 发送（武器房间感/狙击长尾），干声比例保持为主
@@ -28,14 +28,14 @@ export class GameAudio {
     };
     this.gunKind = { k50: 'pistol', mp9: 'smg', m890: 'shotgun', vx47: 'rifle', ax338: 'sniper', aa12: 'shotgun', enemy: 'rifle' };
     this.killTiers = ['kill_1', 'kill_2', 'kill_3', 'kill_4', 'kill_5'];
-    this.audioVer = '37';
+    this.audioVer = '38';
     this.samples = [
       'pistol_1', 'pistol_2', 'smg_1', 'smg_2', 'rifle_1', 'rifle_2', 'shotgun_1', 'shotgun_2', 'sniper_1', 'sniper_2', 'enemy_1', 'enemy_2',
       'step_1', 'step_2', 'step_3', 'step_4', 'step_5', 'step_6',
       'kill_1', 'kill_2', 'kill_3', 'kill_4', 'kill_5', 'kill_cello',
       'sfx_hit', 'sfx_head', 'sfx_pickup', 'sfx_level', 'sfx_unlock', 'sfx_ui', 'sfx_deny', 'sfx_equip', 'sfx_magout', 'sfx_magin', 'sfx_bolt', 'sfx_dry', 'sfx_reload', 'sfx_over', 'sfx_wave', 'sfx_pulse', 'sfx_dash', 'sfx_focus', 'sfx_hurt', 'sfx_death',
     ];
-    // 外部 CC0 素材加工提示音（VSCO-2 CE 大提琴 / Kenney UI Audio）；击杀确认改为 Freesound CC0 金属冲击采样（v37）
+    // 外部 CC0 素材加工提示音（VSCO-2 CE 大提琴 / Kenney UI Audio）；击杀确认改为真实钟/鼓/锣 CC0 采样（v38）
     this.sfxMap = {
       magOut: ['sfx_magout', 1.0], magIn: ['sfx_magin', 1.0], bolt: ['sfx_bolt', 1.0], equip: ['sfx_equip', 1.05],
       dry: ['sfx_dry', 1.35], hit: ['sfx_hit', 1.15], head: ['sfx_head', 1.25], pickup: ['sfx_pickup', 1.05],
@@ -84,23 +84,23 @@ export class GameAudio {
     this.sfx = c.createGain(); this.sfx.gain.value = 1.0; this.sfx.connect(this.master);
     this.stepBus = c.createGain(); this.stepBus.gain.value = 1.0; this.stepBus.connect(this.master);
     this.ambBus = c.createGain(); this.ambBus.gain.value = 1.0; this.ambBus.connect(this.master);
-    // 共享卷积混响：短促港口/街区房间尾音，只作为发送效果，干声仍是主体
+    // 共享卷积混响：港口/街区大空间尾音（v38 加长到 2.4s，低频衰减更慢，只作发送效果，干声仍是主体）
     {
-      const dur = 1.35, sr = c.sampleRate, len = Math.max(1, Math.floor(sr * dur));
+      const dur = 2.4, sr = c.sampleRate, len = Math.max(1, Math.floor(sr * dur));
       const ir = c.createBuffer(2, len, sr);
       for (let ch = 0; ch < 2; ch++) {
         const d = ir.getChannelData(ch);
         for (let i = 0; i < len; i++) {
-          const t = i / sr, env = Math.pow(1 - i / len, 3.1) * Math.exp(-t * 1.6);
-          // 少量早期反射 + 扩散噪声，避免纯噪声尾巴发散
-          const er = (i > sr * 0.017 && i < sr * 0.021) || (i > sr * 0.043 && i < sr * 0.048) ? 0.45 : 0;
+          const t = i / sr, env = Math.pow(1 - i / len, 2.55) * Math.exp(-t * 1.08);
+          // 早期反射（近墙/集装箱/远处仓库）+ 扩散尾音，避免纯噪声发散
+          const er = ((i > sr * 0.017 && i < sr * 0.021) ? 0.45 : 0) + ((i > sr * 0.043 && i < sr * 0.048) ? 0.32 : 0) + ((i > sr * 0.091 && i < sr * 0.099) ? 0.22 : 0);
           d[i] = ((Math.random() * 2 - 1) * 0.72 + er * (ch ? -1 : 1)) * env;
         }
       }
       const conv = this.verbConv = c.createConvolver(); conv.buffer = ir; conv.normalize = true;
       const vin = this.verbIn = c.createGain(); vin.gain.value = 1.0;
-      const damp = c.createBiquadFilter(); damp.type = 'lowpass'; damp.frequency.value = 3600; damp.Q.value = 0.4;
-      const vout = this.verbOut = c.createGain(); vout.gain.value = 1.0;
+      const damp = c.createBiquadFilter(); damp.type = 'lowpass'; damp.frequency.value = 3100; damp.Q.value = 0.4;
+      const vout = this.verbOut = c.createGain(); vout.gain.value = 1.08;
       vin.connect(damp); damp.connect(conv); conv.connect(vout); vout.connect(this.master);
     }
     if (this.raw) {
@@ -231,11 +231,12 @@ export class GameAudio {
   }
   // 枪声后期配置：只做润色，保留原始采样音色（shelf=低架dB，lowDup=同采样低通层，deep=重武器下潜叠层，sub=极短超低频垫底，verb=混响发送）
   _gunFxCfg(kind, id) {
-    if (id === 'ax338') return { shelf: 7.5, lowDup: 0.56, deep: 0.36, sub: 0.24, subDur: 0.30, verb: 0.33 };
-    if (id === 'm890' || id === 'aa12') return { shelf: 5.0, lowDup: 0.40, deep: 0.16, sub: 0.13, subDur: 0.17, verb: 0.24 };
-    if (kind === 'rifle') return { shelf: 4.2, lowDup: 0.30, deep: 0, sub: 0.08, subDur: 0.12, verb: 0.17 };
-    if (kind === 'smg') return { shelf: 2.6, lowDup: 0.18, deep: 0, sub: 0, subDur: 0, verb: 0.11 };
-    return { shelf: 3.2, lowDup: 0.20, deep: 0, sub: 0.07, subDur: 0.10, verb: 0.13 };
+    // v38：低架/低通低频层加厚，混响发送加大，并新增“采样自身尾音层”（tail）避免枪声戛然而止
+    if (id === 'ax338') return { shelf: 11.0, lowDup: 0.72, lowLp: 220, deep: 0.48, sub: 0.30, subDur: 0.38, verb: 0.54, tail: 0.40, tailRate: 0.72, tailLp: 950, tailDur: 0.82 };
+    if (id === 'm890' || id === 'aa12') return { shelf: 8.0, lowDup: 0.56, lowLp: 215, deep: 0.24, sub: 0.19, subDur: 0.25, verb: 0.44, tail: 0.36, tailRate: 0.75, tailLp: 1100, tailDur: 0.66 };
+    if (kind === 'rifle') return { shelf: 7.2, lowDup: 0.45, lowLp: 210, deep: 0, sub: 0.11, subDur: 0.17, verb: 0.36, tail: 0.29, tailRate: 0.77, tailLp: 1020, tailDur: 0.58 };
+    if (kind === 'smg') return { shelf: 4.8, lowDup: 0.31, lowLp: 205, deep: 0, sub: 0, subDur: 0, verb: 0.25, tail: 0.20, tailRate: 0.80, tailLp: 1220, tailDur: 0.44 };
+    return { shelf: 6.0, lowDup: 0.35, lowLp: 210, deep: 0, sub: 0.09, subDur: 0.14, verb: 0.29, tail: 0.24, tailRate: 0.78, tailLp: 1120, tailDur: 0.50 };
   }
   _playGunSample(name, buf, off, gain, rate, pan, kind, id) {
     const c = this.ctx, t0 = c.currentTime;
@@ -252,18 +253,34 @@ export class GameAudio {
     // 2) 同采样低通低频层：纯用采样自身低频补胸腔感，不引入任何合成噪声
     if (fx.lowDup > 0) {
       const s2 = c.createBufferSource(); s2.buffer = buf; s2.playbackRate.value = rate * 0.95;
-      const lp = c.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 185; lp.Q.value = 0.55;
+      const lp = c.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = fx.lowLp || 210; lp.Q.value = 0.55;
       const g2 = c.createGain(); g2.gain.value = gain * fx.lowDup;
       s2.connect(lp); lp.connect(g2); g2.connect(out);
       if (off > 0 && off < buf.duration - 0.02) s2.start(t0, off); else s2.start(t0);
     }
     // 3) 重武器/大狙下潜叠层：同一采样降速 + 低通，拉长尾巴，得到反器材步枪的沉重尾音
     if (fx.deep > 0) {
-      const s3 = c.createBufferSource(); s3.buffer = buf; s3.playbackRate.value = rate * (id === 'ax338' ? 0.80 : 0.86);
-      const lp3 = c.createBiquadFilter(); lp3.type = 'lowpass'; lp3.frequency.value = id === 'ax338' ? 1100 : 1500; lp3.Q.value = 0.4;
+      const s3 = c.createBufferSource(); s3.buffer = buf; s3.playbackRate.value = rate * (id === 'ax338' ? 0.75 : 0.82);
+      const lp3 = c.createBiquadFilter(); lp3.type = 'lowpass'; lp3.frequency.value = id === 'ax338' ? 920 : 1250; lp3.Q.value = 0.4;
       const g3 = c.createGain(); g3.gain.value = gain * fx.deep;
       s3.connect(lp3); lp3.connect(g3); g3.connect(out);
       if (off > 0 && off < buf.duration - 0.02) s3.start(t0, off); else s3.start(t0);
+    }
+    // 3b) 采样自身尾音层：跳过开头枪口瞬态，取同一采样的枪身/尾段降速低通并延迟淡入，拉出自然余震而不是硬截断
+    if (fx.tail > 0 && buf.duration > 0.14) {
+      const s4 = c.createBufferSource(); s4.buffer = buf; s4.playbackRate.value = rate * fx.tailRate;
+      const lp4 = c.createBiquadFilter(); lp4.type = 'lowpass'; lp4.frequency.value = fx.tailLp; lp4.Q.value = 0.5;
+      const hp4 = c.createBiquadFilter(); hp4.type = 'highpass'; hp4.frequency.value = 55; hp4.Q.value = 0.5;
+      const g4 = c.createGain(); const tailT = t0 + 0.035, peak4 = Math.max(0.0002, gain * fx.tail);
+      g4.gain.setValueAtTime(0.0001, tailT);
+      g4.gain.linearRampToValueAtTime(peak4, tailT + 0.04);
+      g4.gain.exponentialRampToValueAtTime(0.0001, tailT + fx.tailDur);
+      s4.connect(lp4); lp4.connect(hp4); hp4.connect(g4); g4.connect(out);
+      const off4 = Math.max(0, (off || 0) + 0.055);
+      if (off4 < buf.duration - 0.08) s4.start(tailT, off4); else s4.start(tailT);
+      s4.stop(tailT + fx.tailDur + 0.04);
+      // 尾音层补一点混响发送，使枪声有前后层次而不是一条干声断掉
+      if (this.verbIn) { const st = c.createGain(); st.gain.value = gain * fx.verb * 0.42; g4.connect(st); st.connect(this.verbIn); }
     }
     // 4) 极短超低频垫底（只给重枪/大狙，和低频采样层叠出冲击力）
     if (fx.sub > 0) {
@@ -338,12 +355,13 @@ export class GameAudio {
       L.upX.setTargetAtTime(upx, t, 0.01); L.upY.setTargetAtTime(upy, t, 0.01); L.upZ.setTargetAtTime(upz, t, 0.01);
     } else { L.setPosition(p.x, p.y, p.z); L.setOrientation(fx, fy, fz, upx, upy, upz); }
   }
-  // 1~5 连杀确认音：Freesound CC0「战地风金属击杀冲击」分档升调叠层（FragSound Gong / High kill 强化），走独立 killBus；连杀靠音高与层次升级，不靠加大音量
+  // 1~5 连杀确认音：真实录制的低沉教堂钟/巨钟/定音鼓/大锣/Warsow FragSound 采样分档升调（v38），走独立 killBus
+  // 每档主音高依次为 -2 / 0 / +2 / +4 / +7 半音；第 5 档额外叠高八度钟声+大锣长尾。连杀靠音高与层次升级，不靠加大音量。
   killConfirm(streak = 1, head = false) {
     const tier = Math.max(1, Math.min(5, Math.round(+streak) || 1));
     if (this.killVol <= 0.005) return;
     if (!this.ready) return;
-    const boost = 1.0 + (tier - 1) * 0.03;
+    const boost = 1.0 + (tier - 1) * 0.025;
     const gain = boost * this.killVol;
     const name = this.killTiers[tier - 1];
     const rate = head ? 1.035 : 1.0;
@@ -351,7 +369,7 @@ export class GameAudio {
     if (ok) {
       this.__sampleStats.killed++;
       // 爆头额外叠一点上方泛音层，让金色爆头击杀更亮但不抢主体、不刺耳
-      if (head) this._playBuffer(name, gain * 0.16, rate * 1.42, 0.10, 0.05, 0, this.killBus);
+      if (head) this._playBuffer(name, gain * 0.13, rate * 1.36, 0.10, 0.05, 0, this.killBus);
     } else {
       this.__sampleStats.killFallback++;
       this._killFallback(tier, head, gain);

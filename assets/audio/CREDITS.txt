@@ -229,3 +229,10 @@ Built by _audio_work/build_kill_5_hi_v46.py:
     weapon wear shader, window/door stone surrounds and glass, plinths/quoins/gutters/downpipes,
     damp/moss wall base decals, curbs/gutters/drains, rubble/leaves/grass, SSR wet reflections
     and SSAO combined pass, lamp light pools/volumetric cones, muzzle smoke.
+
+17) Build 48 fixes & performance (original code, no new external assets)
+  - Lamp glow halos shrunk/dimmed (fix fake second sun); decals/posters/clock/container/road/drain overlaps fixed.
+  - Hollow buildings get separate interior plaster skin; health/ammo drops dedup, cap 14, expire in 24/28s.
+  - Performance: merged instanced-prop primitives by material, 72m instanced cells with bounding-sphere culling,
+    removed glTF transmission full-scene prepass on generator glass, SSR view transform hoisted, lamp point-light pool (4 desktop / 2 mobile).
+  - audioVer bumped to 48; profiles export as BS48-.

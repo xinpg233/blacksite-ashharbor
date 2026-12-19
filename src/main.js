@@ -226,23 +226,29 @@ const SSAOShader = {
           float rAmt = (0.24 + 0.76 * fres) * wet * ground * ssrStrength;
           if (rAmt > 0.012) {
             float jitter = hash21(vUv * res + 17.0) - 0.5;
-            vec3 p = wp + N * 0.035;
+            // BUILD 48：把 view/proj 变换提到循环外（视空间起点 + 视空间方向），步进内每步只做 1 次矩阵乘法，
+            // 与逐像素 mat4*vec4 结果数学等价，画质/反射位置完全一致，但桌面高画质每像素少 ~20×2 次矩阵向量乘。
+            vec3 wo = wp + N * 0.035;
+            vec3 vo = (view * vec4(wo, 1.0)).xyz;
+            vec3 vr = mat3(view) * R;
+            float woY = wo.y, vrY = R.y;
             vec3 hitCol = vec3(0.0); float hit = 0.0; vec2 hitUv = vUv; float tTot = 0.0;
             int maxSteps = int(ssrSteps);
             for (int i = 0; i < 24; i++) {
               if (i >= maxSteps) break;
               float fi = float(i);
               float adv = 0.30 * (1.0 + fi * 0.115) * (1.0 + jitter * 0.25);
-              p += R * adv; tTot += adv;
-              if (p.y < 0.015 || tTot > 17.0) break;
-              vec4 clip = proj * view * vec4(p, 1.0);
+              tTot += adv;
+              if (woY + vrY * tTot < 0.015 || tTot > 17.0) break;
+              vec3 vpRay = vo + vr * tTot;
+              vec4 clip = proj * vec4(vpRay, 1.0);
               if (clip.w <= 0.001) break;
               vec2 uv = clip.xy / clip.w * 0.5 + 0.5;
               if (uv.x < 0.003 || uv.x > 0.997 || uv.y < 0.003 || uv.y > 0.997) break;
               float sd = readD(uv);
               if (sd >= 0.9995) continue;
               vec3 sp = viewPos(uv, sd);
-              float rayZ = -(view * vec4(p, 1.0)).z;
+              float rayZ = -vpRay.z;
               float dif = rayZ - (-sp.z);
               if (dif > 0.10 && dif < 2.0) {
                 hitCol = sampleSoft(uv, uv - vUv);
@@ -2012,7 +2018,7 @@ function bindSettingsUI() {
   // 个人配置档案按钮
   $('btnCfgExport').addEventListener('click', () => {
     $('cfgIo').classList.remove('hidden'); $('cfgIoTitle').textContent = '导出配置档案';
-    const code = exportSettingsCode(settings, 47), ta = $('cfgIoText'); ta.value = code; ta.select();
+    const code = exportSettingsCode(settings, 48), ta = $('cfgIoText'); ta.value = code; ta.select();
     setCfgMsg('配置码已生成，正在复制…', true);
     copyCfgText(code).then(copied => setCfgMsg(copied ? '配置码已生成并复制，可粘贴到其他设备导入' : '配置码已生成，点「复制配置码」或「下载 JSON」保存', true));
     audio.mech('ui');
@@ -2024,14 +2030,14 @@ function bindSettingsUI() {
   });
   $('btnCfgClose').addEventListener('click', () => { $('cfgIo').classList.add('hidden'); });
   $('btnCfgCopy').addEventListener('click', () => {
-    const ta = $('cfgIoText'); if (!ta.value.trim()) { ta.value = exportSettingsCode(settings, 47); }
+    const ta = $('cfgIoText'); if (!ta.value.trim()) { ta.value = exportSettingsCode(settings, 48); }
     copyCfgText(ta.value).then(ok => setCfgMsg(ok ? '已复制到剪贴板' : '复制失败，请长按 / 手动全选复制', ok));
   });
   $('btnCfgDownload').addEventListener('click', () => {
     try {
-      const blob = new Blob([exportSettingsJson(settings, 47)], { type: 'application/json' });
+      const blob = new Blob([exportSettingsJson(settings, 48)], { type: 'application/json' });
       const d = new Date(), p = (n) => String(n).padStart(2, '0');
-      const name = `blacksite-profile-BUILD47-${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}.json`;
+      const name = `blacksite-profile-BUILD48-${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}.json`;
       const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name;
       document.body.appendChild(a); a.click(); a.remove();
       setTimeout(() => URL.revokeObjectURL(a.href), 4000);

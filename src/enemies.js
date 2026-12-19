@@ -316,6 +316,7 @@ export class EnemySystem {
     this.barBgGeo = new THREE.PlaneGeometry(0.92, 0.1); this.barFillGeo = new THREE.PlaneGeometry(0.86, 0.06);
     // 掉落物
     this.dropGeo = new THREE.OctahedronGeometry(0.2, 0);
+    this.dropMax = 14; this.dropDedupR = 1.8; this.dropLives = { health: 24, ammo: 28 }; this.dropFadeT = 4.5;
     this.dropMats = {
       health: new THREE.MeshStandardMaterial({ color: 0x1e8a52, emissive: 0x22ff88, emissiveIntensity: 1.4, roughness: 0.4 }),
       ammo: new THREE.MeshStandardMaterial({ color: 0x8a6a1e, emissive: 0xffb020, emissiveIntensity: 1.4, roughness: 0.4 }),
@@ -854,10 +855,30 @@ export class EnemySystem {
     return false;
   }
 
+  // BUILD 48：掉落物生命周期与去重——同点不叠球、总数封顶、过一会儿自动清掉并缩小闪烁提示
+  // （原先可无限累积：多个回血球堆在一起 + 湿地面 SSR 反射，看起来像“四个反射体”，还持续吃绘制/反射/泛光开销）
+  _removeDrop(i) { const d = this.drops[i]; if (d) this.scene.remove(d.mesh); this.drops.splice(i, 1); }
   spawnDrop(kind, x, z) {
+    const lives = this.dropLives || { health: 24, ammo: 28 }, dedupR = this.dropDedupR ?? 1.8;
+    // 同类型 1.8m 内已有掉落：刷新存在时间，不新建（消除堆叠/重影）
+    for (const d of this.drops) {
+      if (d.kind === kind && Math.hypot(d.x - x, d.z - z) < dedupR) {
+        d.age = 0; d.life = lives[kind] || 24; d.refreshed = (d.refreshed || 0) + 1;
+        d.mesh.scale.setScalar(1);
+        return d;
+      }
+    }
+    // 上限 14 个，超出先清最旧的
+    const max = this.dropMax ?? 14;
+    while (this.drops.length >= max) {
+      let oi = 0; for (let i = 1; i < this.drops.length; i++) if (this.drops[i].age > this.drops[oi].age) oi = i;
+      this._removeDrop(oi);
+    }
     const mesh = new THREE.Mesh(this.dropGeo, this.dropMats[kind]);
-    mesh.position.set(x, 0.55, z); mesh.castShadow = true; this.scene.add(mesh);
-    this.drops.push({ kind, mesh, x, z, t: Math.random() * 5 });
+    mesh.position.set(x, 0.55, z); mesh.castShadow = false; this.scene.add(mesh);
+    const d = { kind, mesh, x, z, t: Math.random() * 5, age: 0, life: lives[kind] || 24, serial: (this.dropSerial = (this.dropSerial || 0) + 1) };
+    this.drops.push(d);
+    return d;
   }
   collectDrops(px, pz, canHealth, canAmmo) {
     const got = [];
@@ -866,7 +887,7 @@ export class EnemySystem {
       if (d.kind === 'health' && !canHealth) continue;
       if (d.kind === 'ammo' && !canAmmo) continue;
       if (Math.hypot(d.x - px, d.z - pz) < 1.5) {
-        got.push(d); this.scene.remove(d.mesh); this.drops.splice(i, 1);
+        got.push(d); this._removeDrop(i);
       }
     }
     return got;
@@ -942,9 +963,19 @@ export class EnemySystem {
     for (const sl of this.slashes) {
       if (sl.t > 0) { sl.t -= dt; const k = Math.max(0, sl.t / sl.life); sl.mesh.material.opacity = k * 0.95; const sc = sl.base * (1 + (1 - k) * 0.35); sl.mesh.scale.setScalar(sc); if (sl.t <= 0) sl.mesh.visible = false; }
     }
-    // 掉落物旋转
-    for (const d of this.drops) {
-      d.t += dt; d.mesh.rotation.y += dt * 2.6; d.mesh.position.y = 0.55 + Math.sin(d.t * 3) * 0.12;
+    // 掉落物旋转 + 生命周期清理（BUILD 48：24/28 秒后移除，最后 4.5 秒缩小闪烁提示）
+    const fadeT = this.dropFadeT ?? 4.5;
+    for (let i = this.drops.length - 1; i >= 0; i--) {
+      const d = this.drops[i];
+      d.age = (d.age || 0) + dt; d.t += dt;
+      if (d.age >= d.life) { this._removeDrop(i); continue; }
+      d.mesh.rotation.y += dt * 2.6; d.mesh.position.y = 0.55 + Math.sin(d.t * 3) * 0.12;
+      const rem = d.life - d.age;
+      if (rem < fadeT) {
+        const k = Math.max(0, rem / fadeT);
+        const blink = 0.5 + 0.5 * Math.sin(d.age * 18);
+        d.mesh.scale.setScalar((0.28 + 0.72 * k) * (0.78 + 0.22 * blink));
+      } else if (d.mesh.scale.x !== 1) d.mesh.scale.setScalar(1);
     }
   }
 

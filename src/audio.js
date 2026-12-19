@@ -1,5 +1,5 @@
 // ============================================================
-//  音频 v40：真实枪声采样（手枪/步枪降噪微调）+ 加长混响 + 贝斯 slap 前置/钟鼓锣后置 1~5 连杀确认音 + 全部分类音量独立可调
+//  音频 v41：真实枪声采样 + 短促低频重击/清脆金属确认音 1~5 连杀 + 每波清空四连邦邦邦邦 + 全部分类音量独立可调
 //  · 枪声主体永远是原始采样；不再叠加合成噪声/瞬态/锯齿层（v34 声音变怪的原因已移除）
 //  · 低频：总线前 low-shelf + 同采样低通低频层 + 重武器专用下潜层（仍来自采样本身）/ 极短 sub
 //  · 空间：共享卷积 Reverb 发送（武器房间感/狙击长尾），干声比例保持为主
@@ -14,7 +14,7 @@ export class GameAudio {
     this.verbIn = null; this.verbConv = null; this.verbOut = null;
     this.volume = 0.8; this.killVol = 1.0; this.gunVol = 1.0; this.enemyVol = 1.0; this.sfxVol = 1.0; this.stepVol = 1.0; this.ambVol = 1.0; this.uiVol = 1.0; this.lastStep = 0; this.enemyShotTick = 0;
     this.droneNodes = null; this.audioOff = {};
-    this.__sampleStats = { played: 0, fallback: 0, killed: 0, killFallback: 0, fallbackByKind: {} };
+    this.__sampleStats = { played: 0, fallback: 0, killed: 0, killFallback: 0, waveClear: 0, waveClearFallback: 0, fallbackByKind: {} };
     this.deaf = false;
     // 采样映射：pistol_1/2、smg_1/2、shotgun_1/2、rifle_1/2、sniper_1/2、enemy_1/2
     this.gunMap = {
@@ -28,12 +28,12 @@ export class GameAudio {
     };
     this.gunKind = { k50: 'pistol', mp9: 'smg', m890: 'shotgun', vx47: 'rifle', ax338: 'sniper', aa12: 'shotgun', enemy: 'rifle' };
     this.killTiers = ['kill_1', 'kill_2', 'kill_3', 'kill_4', 'kill_5'];
-    this.audioVer = '40';
+    this.audioVer = '41';
     this.samples = [
       'pistol_1', 'pistol_2', 'smg_1', 'smg_2', 'rifle_1', 'rifle_2', 'shotgun_1', 'shotgun_2', 'sniper_1', 'sniper_2', 'enemy_1', 'enemy_2',
       'step_1', 'step_2', 'step_3', 'step_4', 'step_5', 'step_6',
       'kill_1', 'kill_2', 'kill_3', 'kill_4', 'kill_5', 'kill_cello',
-      'sfx_hit', 'sfx_head', 'sfx_pickup', 'sfx_level', 'sfx_unlock', 'sfx_ui', 'sfx_deny', 'sfx_equip', 'sfx_magout', 'sfx_magin', 'sfx_bolt', 'sfx_dry', 'sfx_reload', 'sfx_over', 'sfx_wave', 'sfx_pulse', 'sfx_dash', 'sfx_focus', 'sfx_hurt', 'sfx_death',
+      'sfx_hit', 'sfx_head', 'sfx_pickup', 'sfx_level', 'sfx_unlock', 'sfx_ui', 'sfx_deny', 'sfx_equip', 'sfx_magout', 'sfx_magin', 'sfx_bolt', 'sfx_dry', 'sfx_reload', 'sfx_over', 'sfx_wave', 'sfx_pulse', 'sfx_dash', 'sfx_focus', 'sfx_hurt', 'sfx_death', 'sfx_waveclear',
     ];
     // 外部 CC0 素材加工提示音（VSCO-2 CE 大提琴 / Kenney UI Audio）；击杀确认改为真实钟/鼓/锣 CC0 采样（v38）
     this.sfxMap = {
@@ -372,8 +372,8 @@ export class GameAudio {
       L.upX.setTargetAtTime(upx, t, 0.01); L.upY.setTargetAtTime(upy, t, 0.01); L.upZ.setTargetAtTime(upz, t, 0.01);
     } else { L.setPosition(p.x, p.y, p.z); L.setOrientation(fx, fy, fz, upx, upy, upz); }
   }
-  // 1~5 连杀确认音：0~105ms 贝斯 slap 前置主音（更响、更脆），随后教堂钟/巨钟/定音鼓/大锣/Warsow FragSound 尾音（v40），走独立 killBus
-  // 每档主音高依次为 -2 / 0 / +2 / +4 / +7 半音；第 5 档额外叠高八度钟声+大锣长尾。连杀靠音高与层次升级，不靠加大音量。
+  // 1~5 连杀确认音（v41·方案 A）：极短干净的低频重击 + 清脆金属确认音，无长尾；走独立 killBus
+  // 金属层每档依次升 0 / +2 / +4 / +5 / +7 半音；第 5 档叠短促金属和弦并略加宽空间。连杀靠音高/层次升级，不靠加大音量。
   killConfirm(streak = 1, head = false) {
     const tier = Math.max(1, Math.min(5, Math.round(+streak) || 1));
     if (this.killVol <= 0.005) return;
@@ -394,6 +394,23 @@ export class GameAudio {
   }
   // 兼容旧调用入口
   kill(head = false, streak = 1) { this.killConfirm(streak, head); }
+  // 波次清除“邦邦邦邦”（v41）：四连低频重击 + 清脆金属确认，和击杀确认同风格；最后一杀先让确认音收一下再起
+  waveClear(delay = 0.18) {
+    if (this.killVol <= 0.005 || !this.ready) return false;
+    const name = 'sfx_waveclear', gain = 0.98 * this.killVol;
+    if (this.buffers[name]) {
+      const ok = this._playBuffer(name, gain, 1.0, 0, Math.max(0, delay), 0, this.killBus);
+      if (ok) { this.__sampleStats.waveClear++; return true; }
+    }
+    this.__sampleStats.waveClearFallback++;
+    const seq = [1, 2, 4, 5];
+    seq.forEach((tier, i) => {
+      const fn = () => { if (this.ready) this._playBuffer(this.killTiers[tier - 1], 0.92 * this.killVol, 1.0, 0, 0, 0, this.killBus); };
+      const ms = Math.round((Math.max(0, delay) + i * 0.125) * 1000);
+      if (ms > 0) setTimeout(fn, ms); else fn();
+    });
+    return false;
+  }
   _killFallback(tier, head, gain) {
     if (!this.ctx) return; const c = this.ctx, t0 = c.currentTime;
     const freqs = [49, 55, 61.7, 65.4, 73.4], f = freqs[tier - 1] * (head ? 1.05 : 1), dur = 0.55 + tier * 0.12;

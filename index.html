@@ -446,7 +446,7 @@ body.touch.editmode #hudBR, body.touch.editmode #hudTL, body.touch.editmode #hud
   setTimeout(function(){ try{ var t=document.getElementById('loadText'); if(t && !window.__ready && t.textContent.indexOf('出错')<0){ t.textContent='加载较慢，请检查网络（点此刷新重试）'; t.style.cursor='pointer'; t.onclick=function(){ location.reload(); }; } }catch(e){} }, 20000);
 })();
 </script>
-<script type="importmap">{"imports":{"three":"./vendor/three.module.js","three/addons/":"./vendor/jsm/","app/world":"./src/world.js?v=40","app/weapons":"./src/weapons.js?v=40","app/enemies":"./src/enemies.js?v=40","app/audio":"./src/audio.js?v=40","app/settings":"./src/settings.js?v=40","addons/postprocessing/MaskPass.js":"./vendor/jsm/postprocessing/MaskPass.js","addons/postprocessing/Pass.js":"./vendor/jsm/postprocessing/Pass.js","addons/postprocessing/ShaderPass.js":"./vendor/jsm/postprocessing/ShaderPass.js","addons/shaders/CopyShader.js":"./vendor/jsm/shaders/CopyShader.js","addons/shaders/LuminosityHighPassShader.js":"./vendor/jsm/shaders/LuminosityHighPassShader.js","addons/shaders/OutputShader.js":"./vendor/jsm/shaders/OutputShader.js","addons/utils/BufferGeometryUtils.js":"./vendor/jsm/utils/BufferGeometryUtils.js","addons/utils/SkeletonUtils.js":"./vendor/jsm/utils/SkeletonUtils.js"}}</script>
+<script type="importmap">{"imports":{"three":"./vendor/three.module.js","three/addons/":"./vendor/jsm/","app/world":"./src/world.js?v=41","app/weapons":"./src/weapons.js?v=41","app/enemies":"./src/enemies.js?v=41","app/audio":"./src/audio.js?v=41","app/settings":"./src/settings.js?v=41","addons/postprocessing/MaskPass.js":"./vendor/jsm/postprocessing/MaskPass.js","addons/postprocessing/Pass.js":"./vendor/jsm/postprocessing/Pass.js","addons/postprocessing/ShaderPass.js":"./vendor/jsm/postprocessing/ShaderPass.js","addons/shaders/CopyShader.js":"./vendor/jsm/shaders/CopyShader.js","addons/shaders/LuminosityHighPassShader.js":"./vendor/jsm/shaders/LuminosityHighPassShader.js","addons/shaders/OutputShader.js":"./vendor/jsm/shaders/OutputShader.js","addons/utils/BufferGeometryUtils.js":"./vendor/jsm/utils/BufferGeometryUtils.js","addons/utils/SkeletonUtils.js":"./vendor/jsm/utils/SkeletonUtils.js"}}</script>
 </head>
 <body>
 <div id="app">
@@ -537,7 +537,7 @@ body.touch.editmode #hudBR, body.touch.editmode #hudTL, body.touch.editmode #hud
   <!-- ================= 暂停 / 设置 / 改装 ================= -->
   <div id="pause" class="overlay hidden">
     <div class="ov-box">
-      <div class="ov-title" id="pauseTitle">已暂停 <small id="pauseSub">ASH HARBOR · 灰烬港区 · BUILD 40</small></div>
+      <div class="ov-title" id="pauseTitle">已暂停 <small id="pauseSub">ASH HARBOR · 灰烬港区 · BUILD 41</small></div>
       <div class="pause-grid">
         <div class="pause-nav">
           <button class="btn active" data-pane="main" id="navMain">继续游戏</button>
@@ -679,7 +679,7 @@ body.touch.editmode #hudBR, body.touch.editmode #hudTL, body.touch.editmode #hud
         <button class="btn" id="btnMenuHelp">操作说明</button>
       </div>
     </div>
-    <div id="menuFoot">写实素材：Poly Haven CC0 · BLACKSITE RANGE 武器模型 · 个人配置自动保存与导出/导入 · 步枪/手枪采样降噪 · 真实枪声采样 + 加长混响/低频尾音 · 碰撞箱与模型精确对齐 · 1~5 连杀贝斯 slap 前置 + 钟鼓锣后置尾音确认音（第五杀特殊和弦）与环绕星标击杀徽章 · 分类音量独立调节 · 战术手套视图 · 进度自动保存 · BUILD 40</div>
+    <div id="menuFoot">写实素材：Poly Haven CC0 · BLACKSITE RANGE 武器模型 · 个人配置自动保存与导出/导入 · 步枪/手枪采样降噪 · 真实枪声采样 + 加长混响/低频尾音 · 碰撞箱与模型精确对齐 · 1~5 连杀短促低频重击 + 清脆金属确认音（第五杀和弦）与环绕星标击杀徽章 · 每波清空四连邦邦邦邦 · 分类音量独立调节 · 战术手套视图 · 进度自动保存 · BUILD 41</div>
   </div>
 
   <!-- ================= 加载 ================= -->
@@ -687,12 +687,12 @@ body.touch.editmode #hudBR, body.touch.editmode #hudTL, body.touch.editmode #hud
     <h1>黑域协议 <em>BLACKSITE</em></h1>
     <div id="loadTrack"><div id="loadBar"></div></div>
     <div id="loadText">正在接入灰烬港区…</div>
-    <div id="loadVer">BUILD 40</div>
+    <div id="loadVer">BUILD 41</div>
   </div>
 
   <div id="toast"></div>
   <div id="rotateHint"><div class="ico">▭</div><div>建议横屏游玩 · 获得完整视野与操作空间</div></div>
 </div>
-<script type="module" src="./src/main.js?v=40"></script>
+<script type="module" src="./src/main.js?v=41"></script>
 </body>
 </html>

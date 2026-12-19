@@ -51,6 +51,11 @@ const TEXDEF = {
   cblue:     { tex: 'rusty_corrugated_iron', tile: 2.1, tint: 0x3a7cb8 },
   cochre:     { tex: 'rusty_corrugated_iron', tile: 2.1, tint: 0xcc9c38 },
   cgrey:     { tex: 'rusty_corrugated_iron', tile: 2.1, tint: 0x9c9c94 },
+  // BUILD 47：建筑收口石材/基座/路缘石/碎砾
+  trim:      { tex: 'concrete_wall_008', tile: 1.25, tint: 0x928b80 },
+  trimDark:  { tex: 'damaged_plaster', tile: 1.35, tint: 0x686158 },
+  curb:      { tex: 'concrete_wall_008', tile: 1.1, tint: 0x8d8f8a },
+  rock:      { tex: 'concrete_wall_008', tile: 0.75, tint: 0x6f6a61 },
 };
 const PLAINDEF = {
   dark:     { color: 0x1a1816, rough: 0.98, metal: 0.0 },
@@ -75,20 +80,33 @@ const PLAINDEF = {
   leaf:     { color: 0x6d7c3c, rough: 0.9, side: THREE.DoubleSide },
   cloth2:   { color: 0x5f6f73, rough: 0.95, side: THREE.DoubleSide },
   cloth3:   { color: 0x7a3d33, rough: 0.95, side: THREE.DoubleSide },
+  windowGlass: { color: 0x16242c, rough: 0.06, metal: 0.15 },
+  windowDark:  { color: 0x0b1014, rough: 0.28, metal: 0.15, emissive: 0x0d1419, emissiveIntensity: 0.25 },
+  windowWarm:  { color: 0x3a2414, rough: 0.55, metal: 0.0, emissive: 0xffa24e, emissiveIntensity: 1.35 },
+  windowDim:   { color: 0x2d2118, rough: 0.6, metal: 0.0, emissive: 0xc9793c, emissiveIntensity: 0.55 },
+  grate:       { color: 0x151718, rough: 0.38, metal: 0.8 },
+  brass:       { color: 0x8e713a, rough: 0.35, metal: 0.85 },
+  gutter:      { color: 0x181b1b, rough: 0.34, metal: 0.55 },
+  leafDry:     { color: 0x6f5226, rough: 0.92, metal: 0.0, side: THREE.DoubleSide },
+  leafGreen:   { color: 0x445a2d, rough: 0.9, metal: 0.0, side: THREE.DoubleSide },
+  root:        { color: 0x34271b, rough: 0.95, metal: 0.0 },
 };
 
 let MAXANISO = 16;
 
-async function loadTexMaps(renderer, onProgress) {
+const HD2K_NAMES = new Set(['brick_wall_005','cobblestone_floor_04','concrete_floor','concrete_wall_008','damaged_plaster','dry_ground_01','painted_plaster_wall','plaster_brick_01','road_damaged','rusty_corrugated_iron','rusty_metal_04','sand_01','wood_planks_dirt']);
+async function loadTexMaps(renderer, onProgress, useHD = false) {
   const loader = new THREE.TextureLoader();
   const names = [...new Set(Object.values(TEXDEF).map(d => d.tex))];
   const maps = {};
   let done = 0; const total = names.length * 3;
   await Promise.all(names.map(async (n) => {
-    const [diff, nor, arm] = await Promise.all([
-      loader.loadAsync(`./assets/tex/${n}_diff.webp`),
-      loader.loadAsync(`./assets/tex/${n}_nor.webp`),
-      loader.loadAsync(`./assets/tex/${n}_arm.webp`),
+    // BUILD 47：桌面端优先读 2K PBR（4 倍像素量），触屏/加载失败时回退 1K，兼顾清晰度与手机显存
+    let base = (useHD && HD2K_NAMES.has(n)) ? './assets/tex2k/' : './assets/tex/';
+    let [diff, nor, arm] = await Promise.all([
+      loader.loadAsync(`${base}${n}_diff.webp`).catch(() => loader.loadAsync(`./assets/tex/${n}_diff.webp`)),
+      loader.loadAsync(`${base}${n}_nor.webp`).catch(() => loader.loadAsync(`./assets/tex/${n}_nor.webp`)),
+      loader.loadAsync(`${base}${n}_arm.webp`).catch(() => loader.loadAsync(`./assets/tex/${n}_arm.webp`)),
     ]);
     done += 3; onProgress && onProgress(done / total);
     diff.colorSpace = THREE.SRGBColorSpace;
@@ -202,6 +220,24 @@ function makeMaterials(maps) {
     const pm = M.sand.clone(); pm.alphaMap = at; pm.transparent = true; pm.depthWrite = false; pm.polygonOffset = true; pm.polygonOffsetFactor = -3; pm.polygonOffsetUnits = -3;
     M.sandPatch = pm;
   }
+  // BUILD 47：墙脚潮渍/青苔渐变（柔化建筑与地面硬接缝）
+  {
+    const c = document.createElement('canvas'); c.width = 256; c.height = 128; const g = c.getContext('2d');
+    g.clearRect(0, 0, 256, 128);
+    let sd = 7741; const R = () => { sd = (sd * 1664525 + 1013904223) >>> 0; return sd / 4294967296; };
+    const bot = g.createLinearGradient(0, 128, 0, 12);
+    bot.addColorStop(0, 'rgba(23,20,15,0.86)'); bot.addColorStop(0.28, 'rgba(31,30,21,0.62)'); bot.addColorStop(0.68, 'rgba(38,38,26,0.24)'); bot.addColorStop(1, 'rgba(40,38,28,0)');
+    g.fillStyle = bot; g.fillRect(0, 0, 256, 128);
+    for (let i = 0; i < 46; i++) {
+      const x = R() * 256, w = 3 + R() * 15, top = R() * 40, len = 42 + R() * 84;
+      const gr = g.createLinearGradient(0, top, 0, top + len);
+      gr.addColorStop(0, 'rgba(26,32,18,0)'); gr.addColorStop(0.55, `rgba(27,34,20,${0.18 + R() * 0.28})`); gr.addColorStop(1, 'rgba(22,24,16,0)');
+      g.fillStyle = gr; g.fillRect(x, top, w, len);
+    }
+    for (let i = 0; i < 34; i++) { const x = R() * 256, y = 90 + R() * 34, r = 6 + R() * 18; const gr = g.createRadialGradient(x, y, 0, x, y, r); gr.addColorStop(0, 'rgba(34,42,23,0.42)'); gr.addColorStop(1, 'rgba(34,42,23,0)'); g.fillStyle = gr; g.beginPath(); g.arc(x, y, r, 0, 6.283); g.fill(); }
+    const dt = new THREE.CanvasTexture(c); dt.colorSpace = THREE.SRGBColorSpace; dt.wrapS = THREE.RepeatWrapping; dt.anisotropy = 4;
+    M.damp = new THREE.MeshStandardMaterial({ map: dt, transparent: true, opacity: 0.92, roughness: 0.96, metalness: 0, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2, envMapIntensity: 0.18 });
+  }
   function fabricCanvas(bg, stripe, mode) {
     const c = document.createElement('canvas'); c.width = c.height = 128; const g = c.getContext('2d');
     g.fillStyle = bg; g.fillRect(0, 0, 128, 128);
@@ -232,6 +268,30 @@ function makeMaterials(maps) {
       map: makeContainerPaintTex(pal), roughness: 0.76, metalness: 0.24,
       envMapIntensity: 0.5, normalScale: new THREE.Vector2(1, 1),
     });
+  }
+  // BUILD 47：窗玻璃/窗框/湿地面与石材的物理质感强化
+  M.windowGlass = new THREE.MeshPhysicalMaterial({ color: 0x17262d, roughness: 0.055, metalness: 0.22, transparent: true, opacity: 0.38, depthWrite: false, side: THREE.DoubleSide, envMapIntensity: 2.0, clearcoat: 1.0, clearcoatRoughness: 0.04 });
+  for (const k of ['windowDark', 'windowWarm', 'windowDim']) { if (M[k]) { M[k].side = THREE.DoubleSide; M[k].envMapIntensity = 0.8; } }
+  if (M.windowDark) { M.windowDark.roughness = 0.22; M.windowDark.metalness = 0.28; }
+  if (M.gutter) { M.gutter.envMapIntensity = 1.2; }
+  if (M.grate) { M.grate.envMapIntensity = 1.0; }
+  for (const k of ['trim', 'trimDark', 'curb', 'rock']) {
+    if (!M[k]) continue;
+    M[k].normalScale.set(1.65, 1.65); M[k].aoMapIntensity = 1.35; M[k].envMapIntensity = 0.72;
+  }
+  // 地面/路面湿润反射：压暗反照率 + 降粗糙度，配合 SSR 产生雨夜电影反射
+  for (const k of ['ground', 'sand', 'asphalt', 'concfloor']) {
+    if (!M[k]) continue;
+    M[k].roughness = 0.56; M[k].metalness = 0.30; M[k].envMapIntensity = 1.4; M[k].normalScale.set(1.9, 1.9); M[k].aoMapIntensity = 1.4;
+    M[k].color.multiplyScalar(0.70);
+  }
+  if (M.cobble) {
+    M.cobble.roughness = 0.66; M.cobble.metalness = 0.16; M.cobble.envMapIntensity = 1.2; M.cobble.normalScale.set(1.85, 1.85); M.cobble.aoMapIntensity = 1.35;
+    M.cobble.color.multiplyScalar(0.88);
+  }
+  for (const k of ['white', 'worn', 'cream', 'brick', 'concrete', 'plasterbrick', 'pbrick']) {
+    if (!M[k]) continue;
+    M[k].normalScale.set(1.55, 1.55); M[k].aoMapIntensity = 1.25; M[k].envMapIntensity = 0.55;
   }
   return M;
 }
@@ -293,18 +353,45 @@ export async function buildWorld(renderer, scene, opts = {}) {
 
   // ---- 并行加载：HDRI / 贴图 / 道具原型 ----
   const propNames = ['old_military_crate','wooden_crate_01','Barrel_01','barrel_03','concrete_road_barrier','concrete_road_barrier_02','street_lamp_01','ammo_box','medical_box','metal_jerrycan','covered_car','portable_generator','dead_tree_trunk','flood_lights'];
+  // BUILD 47：扫描级墙缝植被 + 建筑外挂件 + 地面杂物（Poly Haven CC0 1k GLTF）
+  const detailNames = ['fern_02','weed_plant_02','shrub_03','nettle_plant','exterior_aircon_unit','trashbag','old_tyre','planter_box_01'];
   onProgress({ stage: 'sky', p: 0.04 });
   const hdrPromise = new RGBELoader().loadAsync('./assets/hdri/sky.hdr');
-  const texPromise = loadTexMaps(renderer, (p) => onProgress({ stage: 'textures', p: 0.06 + p * 0.28 }));
+  const hdTex = opts.hdTex ?? !isMobile;
+  const texPromise = loadTexMaps(renderer, (p) => onProgress({ stage: 'textures', p: 0.06 + p * 0.28 }), hdTex);
   const protoPromise = (async () => {
-    const protos = {}; let done = 0;
+    const protos = {}; let done = 0; const total = propNames.length + detailNames.length;
     await Promise.all(propNames.map(async (n) => {
       try {
         const g = await gltfLoader.loadAsync(`./assets/models/props/${n}/${n}.gltf`);
         g.scene.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; if (o.material) { o.material.envMapIntensity = 0.55; } } });
         protos[n] = g.scene;
       } catch (e) { console.warn('prop load fail', n, e); }
-      done++; onProgress({ stage: 'props', p: 0.34 + (done / propNames.length) * 0.26 });
+      done++; onProgress({ stage: 'props', p: 0.34 + (done / total) * 0.26 });
+    }));
+    await Promise.all(detailNames.map(async (n) => {
+      try {
+        const g = await gltfLoader.loadAsync(`./assets/models/detail/${n}/${n}_1k.gltf`);
+        g.scene.traverse(o => {
+          if (!o.isMesh) return;
+          o.castShadow = true; o.receiveShadow = true;
+          if (o.material) {
+            o.material.envMapIntensity = 0.5;
+            if (/leaf|leaves|fern|weed|plant|grass|shrub/i.test((o.material.name || '') + ' ' + n)) { o.material.envMapIntensity = 0.32; o.material.roughness = 0.86; }
+          }
+        });
+        // 多株/多款式资产包：拆成单株单款原型，避免一次种出一整排
+        const meshRoots = g.scene.children.filter(c => c.isMesh);
+        if (meshRoots.length > 1) {
+          meshRoots.forEach((ch, i) => {
+            const holder = new THREE.Group();
+            const cc = ch.clone(); cc.position.set(0, 0, 0); cc.updateMatrix(); holder.add(cc); holder.updateMatrixWorld(true);
+            protos[`${n}_v${i}`] = holder;
+          });
+        }
+        protos[n] = g.scene;
+      } catch (e) { console.warn('detail prop load fail', n, e); }
+      done++; onProgress({ stage: 'props', p: 0.34 + (done / total) * 0.26 });
     }));
     return protos;
   })();
@@ -332,10 +419,10 @@ export async function buildWorld(renderer, scene, opts = {}) {
 
   // ---- 环境 ----
   hdr.mapping = THREE.EquirectangularReflectionMapping;
-  scene.background = hdr; scene.environment = hdr; scene.environmentIntensity = 0.34;
-  scene.backgroundIntensity = 0.64;
-  const FOG_COLOR = 0xd4b085;
-  scene.fog = new THREE.FogExp2(FOG_COLOR, 0.0065);
+  scene.background = hdr; scene.environment = hdr; scene.environmentIntensity = 0.70;
+  scene.backgroundIntensity = 0.68;
+  const FOG_COLOR = 0xd0ab82;
+  scene.fog = new THREE.FogExp2(FOG_COLOR, 0.0072);
 
   const M = makeMaterials(maps);
 
@@ -343,6 +430,7 @@ export async function buildWorld(renderer, scene, opts = {}) {
   const buckets = new Map();       // matKey -> geo[]
   const decalBuckets = new Map();  // decalKey -> geo[]
   const mapRects = [];             // minimap 大结构 {x0,x1,z0,z1,kind}
+  const hollowBuildings = [];      // BUILD 47：主建筑精确占地，用于墙缝植被/空调外机/杂物散布
   const propQueue = [];
   const spawnPoints = [];
   const lamps = [];
@@ -427,6 +515,25 @@ export async function buildWorld(renderer, scene, opts = {}) {
     return g;
   }
 
+  // BUILD 47：确定性哈希 + 本地几何辅助（不打断原有全局 rnd 序列，保证旧地图布局与碰撞稳定）
+  function bhash(a, b = 0, c = 0) { const v = Math.sin(a * 127.1 + b * 311.7 + c * 74.7) * 43758.5453; return v - Math.floor(v); }
+  function boxGeo(matKey, gw, gh, gd, lx, ly, lz, tile) {
+    const g = new THREE.BoxGeometry(gw, gh, gd);
+    if (TEXDEF[matKey]) uvBox(g, gw, gh, gd, tile ?? TEXDEF[matKey].tile ?? 2.0);
+    g.translate(lx, ly, lz);
+    return g;
+  }
+  function pushLocalGeo(key, geo, cx, y0, cz, ry) {
+    if (ry) geo.rotateY(ry);
+    geo.translate(cx, y0, cz);
+    pushBucket(key, ni(geo));
+    return geo;
+  }
+  function pushWallBox(key, gw, gh, gd, lx, ly, lz, cx, y0, cz, ry, tile) {
+    const g = boxGeo(key, gw, gh, gd, lx, ly, lz, tile);
+    g.rotateY(ry); g.translate(cx, y0, cz); pushBucket(key, ni(g));
+  }
+
   // 拱形开洞墙：沿本地 X 展开，厚度 t，ry 旋转。openings: {x(局部中心), w, h(总高), sill(窗台高), arch, pass}
   function archWall(mat, w, h, t, cx, y0, cz, ry = 0, openings = [], o = {}) {
     const tile = TEXDEF[mat]?.tile ?? 2.6;
@@ -500,6 +607,79 @@ export async function buildWorld(renderer, scene, opts = {}) {
       if (curY < h) addSpan(curY, h);
     }
     if (o.map) mapRects.push({ x0: cx - Math.max(w, t) / 2, x1: cx + Math.max(w, t) / 2, z0: cz - Math.max(w, t) / 2, z1: cz + Math.max(w, t) / 2, kind: 'bld', ry });
+
+    // BUILD 47：为每个洞口加实体窗台/石质窗套/拱券线脚/窗棂/反光玻璃/室内暗衬/防盗栏；门洞加石门套与门槛。
+    // 让建筑不再是“开洞纸盒”，接缝与立面有真实厚度和层次。
+    for (let oi = 0; oi < ops.length; oi++) {
+      const op = ops[oi]; if (op.r - op.l < 0.25 || op.top - op.sill < 0.25) continue;
+      const lx = op.x, ys = op.sill, oh = op.top - ys;
+      const ow = Math.min(op.w, op.r - op.l);
+      const hh = bhash(cx + lx * 0.73, cz + oi * 1.31, 5.2);
+      if (op.pass || ys < 0.16) {
+        // 门套：石材门柱 + 过梁 + 踏步门槛
+        pushWallBox('trim', ow + 0.34, 0.12, t + 0.30, lx, ys + 0.06, 0, cx, y0, cz, ry, 1.2);
+        pushWallBox('trim', 0.14, oh, t + 0.16, lx - ow / 2 - 0.055, ys + oh / 2, 0, cx, y0, cz, ry, 1.2);
+        pushWallBox('trim', 0.14, oh, t + 0.16, lx + ow / 2 + 0.055, ys + oh / 2, 0, cx, y0, cz, ry, 1.2);
+        pushWallBox('trim', ow + 0.46, 0.17, t + 0.20, lx, ys + oh + 0.065, 0, cx, y0, cz, ry, 1.2);
+        // 门楣上方小牛腿/拱心石
+        if (hh > 0.35) pushWallBox('trim', 0.24, 0.26, t + 0.24, lx, ys + oh + 0.17, 0, cx, y0, cz, ry, 1.2);
+        continue;
+      }
+      const jh = op.arch ? Math.max(0.22, op.cy - ys) : oh;
+      // 窗台（外挑石台 + 下方阴影挑檐）
+      pushWallBox('trim', ow + 0.36, 0.14, t + 0.24, lx, ys - 0.07, 0, cx, y0, cz, ry, 1.2);
+      pushWallBox('trimDark', Math.max(0.3, ow - 0.04), 0.075, t + 0.15, lx, ys - 0.175, 0, cx, y0, cz, ry, 1.2);
+      // 两侧石门柱
+      pushWallBox('trim', 0.125, jh, t + 0.15, lx - ow / 2 - 0.035, ys + jh / 2, 0, cx, y0, cz, ry, 1.2);
+      pushWallBox('trim', 0.125, jh, t + 0.15, lx + ow / 2 + 0.035, ys + jh / 2, 0, cx, y0, cz, ry, 1.2);
+      if (op.arch) {
+        const R = Math.min(ow / 2 + 0.045, op.rad + 0.045);
+        for (const zz of [t / 2 + 0.018, -t / 2 - 0.018]) {
+          const tg = new THREE.TorusGeometry(R, 0.068, 6, 14, Math.PI);
+          tg.translate(lx, op.cy, zz);
+          pushLocalGeo('trim', tg, cx, y0, cz, ry);
+        }
+        if (hh > 0.42) pushWallBox('trim', 0.22, 0.28, t + 0.24, lx, op.top + 0.015, 0, cx, y0, cz, ry, 1.2);
+      } else {
+        pushWallBox('trim', ow + 0.40, 0.16, t + 0.19, lx, op.top + 0.075, 0, cx, y0, cz, ry, 1.2);
+        if (hh > 0.55) pushWallBox('trim', 0.22, 0.20, t + 0.23, lx, op.top + 0.085, 0, cx, y0, cz, ry, 1.2);
+      }
+      // 玻璃与室内暗衬（构件按拱形收边）
+      const sw = Math.max(0.12, ow - 0.12), sb = ys + 0.075, stop = op.top - 0.075;
+      const mkPanel = (width, zoff) => {
+        const sh = new THREE.Shape();
+        if (op.arch && op.cy > sb + 0.08) {
+          const rr2 = Math.max(0.06, width / 2), ccy = op.cy;
+          sh.moveTo(-rr2, sb); sh.lineTo(rr2, sb); sh.lineTo(rr2, ccy);
+          sh.absarc(0, ccy, rr2, 0, Math.PI, false); sh.lineTo(-rr2, sb);
+        } else {
+          sh.moveTo(-width / 2, sb); sh.lineTo(width / 2, sb); sh.lineTo(width / 2, stop); sh.lineTo(-width / 2, stop); sh.lineTo(-width / 2, sb);
+        }
+        const pg = new THREE.ShapeGeometry(sh, 10);
+        pg.translate(lx, 0, zoff);
+        return pg;
+      };
+      const backKey = hh < 0.14 ? 'windowWarm' : hh < 0.35 ? 'windowDim' : 'windowDark';
+      pushLocalGeo(backKey, mkPanel(sw, -0.04), cx, y0, cz, ry);
+      pushLocalGeo('windowGlass', mkPanel(Math.max(0.1, ow - 0.16), 0.045), cx, y0, cz, ry);
+      // 深色金属窗棂
+      const mh = op.arch ? Math.max(0.3, jh - 0.04) : oh - 0.10;
+      pushWallBox('metalDark', 0.045, mh, 0.085, lx, ys + mh / 2 + 0.04, 0.02, cx, y0, cz, ry, 2);
+      if (!op.arch || op.cy - ys > 0.6) {
+        const hy = op.arch ? Math.min(op.cy - 0.12, ys + (op.cy - ys) * 0.55) : ys + oh * 0.54;
+        const hw = op.arch ? Math.min(ow - 0.14, 2 * Math.sqrt(Math.max(0.01, op.rad * op.rad - Math.max(0, op.cy - hy) ** 2)) - 0.08) : ow - 0.14;
+        pushWallBox('metalDark', Math.max(0.12, hw), 0.045, 0.085, lx, hy, 0.02, cx, y0, cz, ry, 2);
+      }
+      // 底层防盗窗栅（两侧立面都加，剪影更丰富）
+      if (ys < 2.3 && hh > 0.52) {
+        for (const side of [1, -1]) for (const k of [-0.25, 0, 0.25]) {
+          pushWallBox('metalDark', 0.032, oh - 0.10, 0.032, lx + ow * k, ys + oh / 2 + 0.02, side * (t / 2 + 0.085), cx, y0, cz, ry, 2);
+        }
+        for (const side of [1, -1]) for (const k of [0.28, 0.72]) {
+          pushWallBox('metalDark', ow - 0.08, 0.032, 0.035, lx, ys + oh * k, side * (t / 2 + 0.085), cx, y0, cz, ry, 2);
+        }
+      }
+    }
   }
 
   // 窗洞生成：len 长度内均匀 count 个
@@ -532,6 +712,70 @@ export async function buildWorld(renderer, scene, opts = {}) {
     archWall(mats.W, d, h, t, x - w / 2, 0, z, Math.PI / 2, ops.W, {});
     // 地台
     box(cfg.floorMat || 'concfloor', w - 0.2, 0.07, d - 0.2, x, 0.02, z, 0, { solid: true, tile: 3.0 });
+    // BUILD 47：基座勒脚 + 压顶线脚 + 转角石 + 潮渍/青苔贴层 + 落水管 + 檐口收口
+    {
+      const ox = w / 2 + t / 2 + 0.02, oz = d / 2 + t / 2 + 0.02; // 墙外表面
+      // 四面勒脚（下端埋入地面，上端压顶）
+      box('trimDark', w + 0.42, 0.48, 0.22, x, 0, z - oz - 0.01, 0, { solid: false, tile: 1.4 });
+      box('trimDark', w + 0.42, 0.48, 0.22, x, 0, z + oz + 0.01, 0, { solid: false, tile: 1.4 });
+      box('trimDark', 0.22, 0.48, d + 0.08, x - ox - 0.01, 0, z, 0, { solid: false, tile: 1.4 });
+      box('trimDark', 0.22, 0.48, d + 0.08, x + ox + 0.01, 0, z, 0, { solid: false, tile: 1.4 });
+      // 压顶石线脚（四边略微外挑，形成真实阴影缝）
+      box('trim', w + 0.66, 0.11, 0.30, x, 0.47, z - oz - 0.02, 0, { solid: false, tile: 1.2 });
+      box('trim', w + 0.66, 0.11, 0.30, x, 0.47, z + oz + 0.02, 0, { solid: false, tile: 1.2 });
+      box('trim', 0.30, 0.11, d + 0.12, x - ox - 0.02, 0.47, z, 0, { solid: false, tile: 1.2 });
+      box('trim', 0.30, 0.11, d + 0.12, x + ox + 0.02, 0.47, z, 0, { solid: false, tile: 1.2 });
+      // 转角交错砌石
+      const nQ = Math.max(2, Math.min(5, Math.floor((Math.min(h - 1.2, 2.8)) / 0.47)));
+      for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
+        for (let qi = 0; qi < nQ; qi++) {
+          const qw = qi % 2 ? 0.42 : 0.56;
+          box('trim', qw, 0.43, qw, x + sx * (ox + 0.03), 0.04 + qi * 0.47, z + sz * (oz + 0.03), 0, { solid: false, tile: 1.1 });
+        }
+      }
+      // 墙脚潮渍/青苔渐变贴层（略高于压顶，打散干硬交界）
+      const dampPlane = (pw, px, py, pz, pry, tileW) => {
+        const g = new THREE.PlaneGeometry(pw, 1.75, 4, 1);
+        const uv = g.attributes.uv; const rep = Math.max(1, Math.round(tileW / 3.2));
+        for (let i = 0; i < uv.count; i++) uv.setX(i, uv.getX(i) * rep);
+        // 下缘做轻微不齐的破边，避免一条直线
+        const pa = g.attributes.position;
+        for (let i = 0; i < pa.count; i++) { if (pa.getY(i) > 0.7) { const ph = bhash(px + pa.getX(i) * 1.7, pz + i, 2.4); pa.setY(i, pa.getY(i) - ph * 0.25); } }
+        g.rotateY(pry); g.translate(px, py, pz);
+        pushBucket('damp', ni(g));
+      };
+      const dy = 0.56 + 0.86;
+      dampPlane(w, x, dy, z - oz - 0.012, Math.PI, w);
+      dampPlane(w, x, dy, z + oz + 0.012, 0, w);
+      dampPlane(d, x - ox - 0.012, dy, z, -Math.PI / 2, d);
+      dampPlane(d, x + ox + 0.012, dy, z, Math.PI / 2, d);
+      // 楼层腰线（高于底层窗顶、低于二层窗台）
+      if (h >= 5.3) {
+        box('trim', w + 0.46, 0.12, 0.10, x, 2.98, z - oz - 0.02, 0, { solid: false, tile: 1.3 });
+        box('trim', w + 0.46, 0.12, 0.10, x, 2.98, z + oz + 0.02, 0, { solid: false, tile: 1.3 });
+        box('trim', 0.10, 0.12, d + 0.14, x - ox - 0.02, 2.98, z, 0, { solid: false, tile: 1.3 });
+        box('trim', 0.10, 0.12, d + 0.14, x + ox + 0.02, 2.98, z, 0, { solid: false, tile: 1.3 });
+      }
+      // 檐口封边 + 金属天沟 + 落水管（部分转角）
+      if (!noRoof) {
+        const ry0 = roofY + 0.02;
+        box('trimDark', w + 0.72, 0.26, 0.14, x, ry0 + 0.04, z - d / 2 - 0.34, 0, { solid: false, tile: 1.5 });
+        box('trimDark', w + 0.72, 0.26, 0.14, x, ry0 + 0.04, z + d / 2 + 0.34, 0, { solid: false, tile: 1.5 });
+        box('trimDark', 0.14, 0.26, d + 0.54, x - w / 2 - 0.34, ry0 + 0.04, z, 0, { solid: false, tile: 1.5 });
+        box('trimDark', 0.14, 0.26, d + 0.54, x + w / 2 + 0.34, ry0 + 0.04, z, 0, { solid: false, tile: 1.5 });
+        const gg1 = new THREE.CylinderGeometry(0.075, 0.075, w + 0.56, 8); gg1.rotateZ(Math.PI / 2); gg1.translate(x, ry0 + 0.35, z - d / 2 - 0.34); pushBucket('metalDark', ni(gg1));
+        const gg2 = new THREE.CylinderGeometry(0.075, 0.075, w + 0.56, 8); gg2.rotateZ(Math.PI / 2); gg2.translate(x, ry0 + 0.35, z + d / 2 + 0.34); pushBucket('metalDark', ni(gg2));
+        const pipeCorners = [[-1, -1, 0.31], [1, 1, 0.73], [-1, 1, 0.47], [1, -1, 0.18]];
+        for (const [sx, sz, cnd] of pipeCorners) {
+          if (bhash(x + sx * 3.1, z + sz * 5.7, 9.1) > cnd) continue;
+          const px = x + sx * (ox + 0.105), pz = z + sz * (oz + 0.105);
+          const pg = new THREE.CylinderGeometry(0.055, 0.055, Math.max(1.5, roofY - 0.58), 8);
+          pg.translate(px, 0.58 + Math.max(1.5, roofY - 0.58) / 2, pz); pushBucket('metalDark', ni(pg));
+          for (let cyy = 1.2; cyy < roofY; cyy += 2.25) box('metalDark', 0.18, 0.055, 0.18, px, cyy, pz, 0, { solid: false, uv: false });
+        }
+      }
+    }
+    hollowBuildings.push({ x, z, w, d, h });
     if (!noRoof) {
       box(roofMat, w + 0.55, 0.34, d + 0.55, x, roofY, z, 0, { solid: true, tile: 2.8 });
       // 女儿墙
@@ -810,6 +1054,7 @@ export async function buildWorld(renderer, scene, opts = {}) {
   //  细节贴花（程序化贴图）：污渍 / 油渍 / 裂缝 / 井盖 / 警示带 / 导向箭头 / 积水 / 墙渍 / 海报 / 涂鸦
   // ============================================================
   const detailBuckets = new Map(); // mat -> { mat, ro, geos }
+  let rippleTex = null, puddleMat = null;
   {
     let sd = 1337; const R = () => { sd = (sd * 1664525 + 1013904223) >>> 0; return sd / 4294967296; };
     const mkTex = (w, h, draw) => { const c = document.createElement('canvas'); c.width = w; c.height = h; const g = c.getContext('2d'); draw(g, w, h); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; return t; };
@@ -890,6 +1135,32 @@ export async function buildWorld(renderer, scene, opts = {}) {
       g.globalCompositeOperation = 'destination-out'; for (let i = 0; i < 26; i++) { g.fillStyle = `rgba(0,0,0,${0.2 + R() * 0.6})`; g.beginPath(); g.arc(R() * 192, R() * 256, 4 + R() * 14, 0, 6.29); g.fill(); } g.globalCompositeOperation = 'source-over';
     });
     const texToxic = mkTex(256, 256, (g) => { g.clearRect(0, 0, 256, 256); for (let i = 0; i < 26; i++) { const a = R() * 6.28, d = R() * 66; blot(g, 128 + Math.cos(a) * d, 128 + Math.sin(a) * d * 0.85, 24 + R() * 36, 'rgba(150,245,70,0.30)', 'rgba(150,245,70,0)'); } for (let i = 0; i < 10; i++) blot(g, 128 + (R() - 0.5) * 120, 128 + (R() - 0.5) * 120, 5 + R() * 10, 'rgba(220,255,120,0.26)', 'rgba(220,255,120,0)'); });
+    // BUILD 47：雨滴涟漪法线（给积水/湿地面一层流动反射扰动）
+    const texRipple = (() => {
+      const sz = 128, c = document.createElement('canvas'); c.width = c.height = sz; const g = c.getContext('2d');
+      const img = g.createImageData(sz, sz), hgt = new Float32Array(sz * sz);
+      let sd2 = 5521; const R = () => { sd2 = (sd2 * 1664525 + 1013904223) >>> 0; return sd2 / 4294967296; };
+      const drops = []; for (let i = 0; i < 26; i++) drops.push([R() * sz, R() * sz, 0.4 + R() * 0.8]);
+      for (let y = 0; y < sz; y++) for (let x = 0; x < sz; x++) {
+        let h = 0;
+        for (const [dx, dy, f] of drops) {
+          let ddx = Math.abs(x - dx), ddy = Math.abs(y - dy); ddx = Math.min(ddx, sz - ddx); ddy = Math.min(ddy, sz - ddy);
+          const d = Math.sqrt(ddx * ddx + ddy * ddy);
+          h += Math.sin(d * 0.55 - 1.1) * Math.exp(-d * 0.095) * f;
+        }
+        h += 0.12 * Math.sin(x * 0.21 + y * 0.13) + 0.08 * Math.sin(x * 0.11 - y * 0.27);
+        hgt[y * sz + x] = h;
+      }
+      const at = (x, y) => hgt[((y + sz) % sz) * sz + ((x + sz) % sz)];
+      for (let y = 0; y < sz; y++) for (let x = 0; x < sz; x++) {
+        const dx = (at(x + 1, y) - at(x - 1, y)) * 1.8, dy = (at(x, y + 1) - at(x, y - 1)) * 1.8;
+        const len = Math.sqrt(dx * dx + dy * dy + 1), i = (y * sz + x) * 4;
+        img.data[i] = (-dx / len * 0.5 + 0.5) * 255; img.data[i + 1] = (-dy / len * 0.5 + 0.5) * 255; img.data[i + 2] = (1 / len * 0.5 + 0.5) * 255; img.data[i + 3] = 255;
+      }
+      g.putImageData(img, 0, 0);
+      const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(2.2, 2.2); t.anisotropy = 4; return t;
+    })();
+    rippleTex = texRipple;
     const defs = {
       grunge: { tex: texGrunge, rough: 0.96, metal: 0.0, env: 0.22 },
       bio: { tex: texBio, rough: 0.9, metal: 0.0, env: 0.2 },
@@ -916,8 +1187,11 @@ export async function buildWorld(renderer, scene, opts = {}) {
     for (const [k, d] of Object.entries(defs)) {
       const p = { map: d.tex, transparent: true, roughness: d.rough, metalness: d.metal, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3, envMapIntensity: d.env };
       if (d.color) p.color = new THREE.Color(d.color);
-      dm[k] = new THREE.MeshStandardMaterial(p);
+      dm[k] = k === 'puddle'
+        ? new THREE.MeshPhysicalMaterial({ map: d.tex, color: 0x2c4048, transparent: true, opacity: 0.9, roughness: 0.055, metalness: 0.58, clearcoat: 1.0, clearcoatRoughness: 0.035, envMapIntensity: 1.8, normalMap: texRipple, normalScale: new THREE.Vector2(0.55, 0.55), depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 })
+        : new THREE.MeshStandardMaterial(p);
     }
+    puddleMat = dm.puddle;
     const detail = (k, w, h, x, y, z, rx = 0, ry = 0) => {
       const g = new THREE.PlaneGeometry(w, h); if (rx) g.rotateX(rx); if (ry) g.rotateY(ry); g.translate(x, y, z);
       const mat = dm[k]; if (!detailBuckets.has(mat)) detailBuckets.set(mat, { mat, geos: [] });
@@ -952,6 +1226,10 @@ export async function buildWorld(renderer, scene, opts = {}) {
     // —— 老城沙土区 ——
     for (let i = 0; i < 6; i++) gd('grunge', 4 + R() * 5, 4 + R() * 5, -100 + R() * 88, 26 + R() * 74, YS + 0.001, R() * 6);
     gd('puddle', 3.4, 2.0, -88, 62, YS + 0.004, 0.3); gd('puddle', 2.8, 1.6, -22, 48, YS + 0.004, -0.2);
+    // BUILD 47：加密积水/湿斑，沿路缘与广场低洼处形成连续反射面
+    for (const [x, z, w, d, r, yb] of [[-6.6, 70, 3.2, 1.7, 0.2, YA], [5.8, 54, 2.8, 1.5, -0.3, YA], [-6.0, 34, 3.6, 1.8, 0.4, YA], [6.2, 12, 2.8, 1.4, 0.1, YA], [-5.8, -22, 3.4, 1.7, 0.5, YA], [5.6, -46, 3.0, 1.6, -0.2, YA], [-5.2, -64, 3.2, 1.5, 0.3, YA], [6.2, -88, 2.8, 1.5, 0.1, YA], [7.4, 46, 2.2, 1.2, 0.2, YA], [-7.2, 8, 2.4, 1.3, -0.4, YA], [13.8, -42, 4.4, 2.2, 0.2, YC], [46, -52, 5.0, 2.4, -0.3, YC], [68, -48, 4.0, 2.0, 0.5, YC], [80, -70, 5.2, 2.6, 0.1, YC], [-50, -46, 4.2, 2.2, 0.4, YC], [-80, -60, 4.6, 2.3, -0.2, YC], [-36, -82, 4.0, 2.0, 0.2, YC], [-66, 50, 3.4, 1.8, 0.4, YP], [-46, 66, 3.8, 2.0, -0.2, YP], [-55, 41, 3.0, 1.6, 0.1, YP], [-68, 62, 2.8, 1.5, 0.5, YP]]) {
+      gd('puddle', w, d, x, z, yb + 0.004 + (yb === YP ? 0.01 : 0), r);
+    }
     // —— 墙面：水渍 / 海报 / 涂鸦（贴在已有招牌同一墙面，向外推 3cm）——
     wd('drip', 1.4, 3.6, -6.5, 1.8, 82.56, 0); wd('drip', 1.4, 3.6, 6.5, 1.8, 82.56, 0);
     wd('post2', 1.15, 1.55, 6.5, 3.6, 82.56, 0); wd('post1', 1.15, 1.55, -6.5, 3.6, 82.56, 0);
@@ -1786,6 +2064,246 @@ export async function buildWorld(renderer, scene, opts = {}) {
     }
   }
 
+  // ============================================================
+  //  BUILD 47：街道立体细节（路缘石/排水沟/雨水篦子/碎砾/落叶/草丛/墙缝植被/建筑外挂件）
+  // ============================================================
+  {
+    // 独立确定性随机数，避免影响旧地图随机序列
+    let sd47 = 470047; const R47 = () => { sd47 = (sd47 * 1664525 + 1013904223) >>> 0; return sd47 / 4294967296; };
+    const rr47 = (a, b) => a + R47() * (b - a);
+    const groundYAt = (px, pz) => {
+      if (Math.abs(px) < 8.6 || Math.abs(pz + 16) < 5.6) return 0.052;
+      if (pz < -24 || pz < 0 && px > 9) return 0.058;
+      if (px > -79 && px < -33 && pz > 36 && pz < 70) return 0.072;
+      return 0.058;
+    };
+
+    // ---- 1) 路缘石 + 排水暗沟 + 雨水篦子 ----
+    function drainGrate(gx, gz, alongX = false) {
+      if (alongX) {
+        box('trimDark', 0.78, 0.03, 0.46, gx, 0.035, gz, 0, { solid: false, tile: 1.0 });
+        for (let i = -3; i <= 3; i++) box('grate', 0.028, 0.014, 0.38, gx + i * 0.105, 0.064, gz, 0, { solid: false, uv: false });
+        box('trimDark', 0.80, 0.035, 0.045, gx, 0.058, gz - 0.2, 0, { solid: false, tile: 1 });
+        box('trimDark', 0.80, 0.035, 0.045, gx, 0.058, gz + 0.2, 0, { solid: false, tile: 1 });
+      } else {
+        box('trimDark', 0.46, 0.03, 0.78, gx, 0.035, gz, 0, { solid: false, tile: 1.0 });
+        for (let i = -3; i <= 3; i++) box('grate', 0.38, 0.014, 0.028, gx, 0.064, gz + i * 0.105, 0, { solid: false, uv: false });
+        box('trimDark', 0.045, 0.035, 0.80, gx - 0.2, 0.058, gz, 0, { solid: false, tile: 1 });
+        box('trimDark', 0.045, 0.035, 0.80, gx + 0.2, 0.058, gz, 0, { solid: false, tile: 1 });
+      }
+    }
+    for (const side of [-1, 1]) {
+      const cx = side * 8.62;
+      // 深色湿排水沟
+      box('gutter', 0.44, 0.018, 79.5, side * 8.30, 0.031, -64.2, 0, { solid: false, uv: false });
+      box('gutter', 0.44, 0.018, 110.5, side * 8.30, 0.031, 49.2, 0, { solid: false, uv: false });
+      for (let z = -103.6; z < 103.6; z += 1.26) {
+        if (z > -25.4 && z < -6.6) continue;
+        if (bhash(z, side, 3.7) < 0.055) continue; // 缺块/破损
+        const hh = 0.105 + bhash(z * 1.7, side, 1.2) * 0.045;
+        box('curb', 0.26, hh, 1.17, cx + (bhash(z, side, 8.1) - 0.5) * 0.025, 0.012, z, 0, { solid: false, tile: 1.05 });
+      }
+      for (const z of [-96, -72, -44, 0, 20, 42, 64, 88, 103]) drainGrate(side * 7.96, z);
+    }
+    // 港口路（东西向）路缘
+    for (const side of [-1, 1]) {
+      const cz = side < 0 ? -24.42 : -7.58;
+      for (const seg of [[-103.5, -9.4], [9.4, 103.5]]) {
+        for (let x = seg[0]; x < seg[1]; x += 1.26) {
+          if (Math.abs(x - (seg[0] + seg[1]) / 2) < 2.6) continue;
+          if (bhash(x, side, 6.3) < 0.08) continue;
+          box('curb', 1.17, 0.115 + bhash(x, side, 4.1) * 0.035, 0.26, x, 0.012, cz, 0, { solid: false, tile: 1.05 });
+        }
+      }
+      for (const x of [-90, -62, -34, 32, 60, 88]) drainGrate(x, side < 0 ? -23.62 : -8.38, true);
+    }
+    // 老城广场四周石缘（保留四处出入口）
+    for (const [edge, fixed, a0, a1, horiz] of [['N', 36.15, -79.1, -32.9, true], ['S', 69.85, -79.1, -32.9, true], ['W', -79.15, 36.2, 69.8, false], ['E', -32.85, 36.2, 69.8, false]]) {
+      const mid = (a0 + a1) / 2;
+      for (let t = a0 + 0.6; t < a1; t += 1.22) {
+        if (Math.abs(t - mid) < 3.3) continue;
+        if (bhash(t, fixed, 7.1) < 0.09) continue;
+        if (horiz) box('curb', 1.13, 0.10 + bhash(t, fixed, 2) * 0.03, 0.24, t, 0.03, fixed, 0, { solid: false, tile: 1.05 });
+        else box('curb', 0.24, 0.10 + bhash(t, fixed, 2) * 0.03, 1.13, fixed, 0.03, t, 0, { solid: false, tile: 1.05 });
+      }
+    }
+
+    // ---- 2) 程序化草丛/枯叶/碎石/断砖 ----
+    function grassTuft(px, pz, yy, sc, matKey = 'leafGreen') {
+      const pos = [], uvs = [];
+      const n = 5 + ((R47() * 4) | 0);
+      for (let i = 0; i < n; i++) {
+        const a = rr47(0, Math.PI * 2), lean = rr47(0.12, 0.46), h = rr47(0.18, 0.46) * sc, w = rr47(0.014, 0.03) * sc;
+        const cx0 = rr47(-0.07, 0.07) * sc, cz0 = rr47(-0.07, 0.07) * sc;
+        const dx = Math.cos(a), dz = Math.sin(a), sx = -dz * w, sz = dx * w;
+        const bx = px + cx0, bz = pz + cz0, tx = bx + dx * lean * sc, tz = bz + dz * lean * sc;
+        // 两段弯曲叶片，每段双面四边形
+        const mx = bx + dx * lean * 0.45 * sc, mz = bz + dz * lean * 0.45 * sc, my = yy + h * 0.62;
+        const tx2 = bx + dx * lean * 1.15 * sc, tz2 = bz + dz * lean * 1.15 * sc, ty = yy + h;
+        const quad = (ax, ay, az, bx2, by2, bz2, cxx, cy2, czz, dxx, dy2, dzz) => {
+          pos.push(ax, ay, az, bx2, by2, bz2, cxx, cy2, czz, ax, ay, az, cxx, cy2, czz, dxx, dy2, dzz);
+          uvs.push(0, 0, 1, 0, 1, 1, 0, 0, 1, 1, 0, 1);
+        };
+        quad(bx - sx, yy, bz - sz, bx + sx, yy, bz + sz, mx + sx * 0.7, my, mz + sz * 0.7, mx - sx * 0.7, my, mz - sz * 0.7);
+        quad(mx - sx * 0.7, my, mz - sz * 0.7, mx + sx * 0.7, my, mz + sz * 0.7, tx2, ty, tz2, tx2, ty, tz2);
+      }
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+      g.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+      g.computeVertexNormals();
+      pushBucket(matKey, ni(g));
+    }
+    function leafQuad(px, pz, yy) {
+      const w = rr47(0.07, 0.17), d = w * rr47(0.38, 0.62);
+      const g = new THREE.PlaneGeometry(w, d);
+      g.rotateX(-Math.PI / 2); g.rotateY(rr47(0, 6.28)); g.rotateZ(rr47(-0.15, 0.15));
+      g.translate(px, yy + rr47(0.002, 0.012), pz);
+      pushBucket(R47() < 0.72 ? 'leafDry' : 'leafGreen', ni(g));
+    }
+    function stoneChunk(px, pz, size, matKey = 'rock') {
+      const g = new THREE.DodecahedronGeometry(size, 0);
+      g.scale(rr47(0.8, 1.5), rr47(0.42, 0.88), rr47(0.7, 1.2));
+      g.rotateX(rr47(0, 3.14)); g.rotateY(rr47(0, 6.28)); g.rotateZ(rr47(0, 3.14));
+      g.translate(px, groundYAt(px, pz) + size * 0.22, pz);
+      pushBucket(matKey, ni(g));
+    }
+    function brickChunk(px, pz, yy, w = 0.24, h = 0.09, d = 0.115) {
+      const g = new THREE.BoxGeometry(w, h, d);
+      if (TEXDEF.rock) uvBox(g, w, h, d, 0.6);
+      g.rotateX(rr47(-0.5, 0.5)); g.rotateY(rr47(0, 6.28)); g.rotateZ(rr47(-0.5, 0.5));
+      g.translate(px, yy + h * 0.35, pz);
+      pushBucket('trimDark', ni(g));
+    }
+
+    // ---- 3) 围绕每栋主建筑：墙缝植物/杂草/碎石/落叶/断砖 + 外挂空调/杂物 ----
+    const plantPool = ['fern_02', 'fern_02', 'fern_02', 'fern_02', 'shrub_03', 'shrub_03', 'shrub_03', 'weed_plant_02', 'weed_plant_02', 'nettle_plant'];
+    const plantVarCount = { fern_02: 4, weed_plant_02: 5, shrub_03: 4, nettle_plant: 6 };
+    const pickVariant = (base) => `${base}_v${Math.min(plantVarCount[base] - 1, (R47() * plantVarCount[base]) | 0)}`;
+    const plantScale = (base) => base === 'fern_02' ? rr47(0.68, 1.22) : base === 'shrub_03' ? rr47(1.05, 1.72) : base === 'nettle_plant' ? rr47(1.3, 2.1) : rr47(1.8, 2.8);
+    let plantBudget = isMobile ? 52 : 190;
+    const clutterSel = ['trashbag', 'old_tyre', 'planter_box_01'];
+    for (let bi = 0; bi < hollowBuildings.length; bi++) {
+      const b = hollowBuildings[bi];
+      const { x, z, w, d, h } = b;
+      const ox = w / 2 + 0.40, oz = d / 2 + 0.40; // 墙外表面 + 勒脚外沿
+      const edges = [
+        { nx: 0, nz: -1, cx: x, cz: z - oz, len: w, ax: 1 }, // N
+        { nx: 0, nz: 1, cx: x, cz: z + oz, len: w, ax: 1 },  // S
+        { nx: -1, nz: 0, cx: x - ox, cz: z, len: d, ax: 0 }, // W
+        { nx: 1, nz: 0, cx: x + ox, cz: z, len: d, ax: 0 },  // E
+      ];
+      for (let ei = 0; ei < 4; ei++) {
+        const e = edges[ei];
+        const half = e.len / 2 - 0.35;
+        // 碎石 / 砂砾：贴墙根散落
+        const nS = isMobile ? 4 : 7;
+        for (let i = 0; i < nS; i++) {
+          const t = rr47(-half, half), off = rr47(0.04, 0.62);
+          const px = e.cx + (e.ax ? t : e.nx * off), pz = e.cz + (e.ax ? e.nz * off : t);
+          stoneChunk(px, pz, rr47(0.045, 0.17));
+        }
+        // 断砖/混凝土块
+        if (R47() < (isMobile ? 0.3 : 0.52)) {
+          const t = rr47(-half, half), off = rr47(0.1, 0.45);
+          const px = e.cx + (e.ax ? t : e.nx * off), pz = e.cz + (e.ax ? e.nz * off : t);
+          brickChunk(px, pz, groundYAt(px, pz), rr47(0.18, 0.30), rr47(0.07, 0.13), rr47(0.09, 0.14));
+          if (R47() < 0.45) brickChunk(px + rr47(-0.25, 0.25), pz + rr47(-0.2, 0.2), groundYAt(px, pz) + 0.05, rr47(0.15, 0.24), rr47(0.06, 0.1), rr47(0.08, 0.12));
+        }
+        // 枯叶
+        const nL = isMobile ? 5 : 12;
+        for (let i = 0; i < nL; i++) {
+          const t = rr47(-half, half), off = rr47(0.02, 1.35);
+          const px = e.cx + (e.ax ? t : e.nx * off), pz = e.cz + (e.ax ? e.nz * off : t);
+          leafQuad(px, pz, groundYAt(px, pz));
+        }
+        // 英雄级扫描植物丛：沿墙根/转角（控制总量，桌面更密，手机精简）
+        const wantPlant = (R47() < 0.72) && plantBudget > 0;
+        if (wantPlant && e.len > 2.4) {
+          const t = rr47(-half, half) * 0.9, off = rr47(0.12, 0.42);
+          const px = e.cx + (e.ax ? t : e.nx * off), pz = e.cz + (e.ax ? e.nz * off : t);
+          const pn = plantPool[(R47() * plantPool.length) | 0];
+          const sc = plantScale(pn);
+          propQueue.push({ n: pickVariant(pn), x: px, z: pz, y: 0.005, ry: rr47(0, 6.28), s: sc, nocollide: true });
+          plantBudget--;
+        }
+        // 低模草丛：大量铺在墙根与路缘（每丛仅十几三角）
+        const nG = Math.round(e.len / (isMobile ? 3.6 : 1.9));
+        for (let i = 0; i < nG; i++) {
+          const t = rr47(-half, half), off = rr47(0.08, 1.0);
+          const px = e.cx + (e.ax ? t : e.nx * off), pz = e.cz + (e.ax ? e.nz * off : t);
+          if (bhash(px, pz, 11.3) < 0.45) grassTuft(px, pz, groundYAt(px, pz), rr47(0.55, 1.15), R47() < 0.35 ? 'leafDry' : 'leafGreen');
+        }
+      }
+      // 转角苔草/小灌木
+      if (plantBudget > 0 && R47() < (isMobile ? 0.65 : 0.92)) {
+        const sx = R47() < 0.5 ? -1 : 1, sz = R47() < 0.5 ? -1 : 1;
+        const px = x + sx * (ox + 0.16), pz = z + sz * (oz + 0.16);
+        const pbase = R47() < 0.7 ? 'fern_02' : 'weed_plant_02';
+        propQueue.push({ n: pickVariant(pbase), x: px, z: pz, y: 0.005, ry: rr47(0, 6.28), s: plantScale(pbase), nocollide: true });
+        plantBudget--;
+        if (!isMobile && plantBudget > 0) {
+          const sx2 = -sx, p2 = R47() < 0.4 ? 'fern_02' : 'shrub_03';
+          propQueue.push({ n: pickVariant(p2), x: x + sx2 * (ox + 0.12), z: z + sz * (oz + rr47(0.05, 0.4)), y: 0.005, ry: rr47(0, 6.28), s: plantScale(p2) * 0.86, nocollide: true });
+          plantBudget--;
+        }
+      }
+      // 外挂空调机组 + 承重支架（墙面高处的机械细节，让立面有真实生活痕迹）
+      if (h >= 5.2 && R47() < (isMobile ? 0.34 : 0.72) && (bi % 2 === 0 || !isMobile)) {
+        const ei2 = (R47() * 4) | 0;
+        const isns = ei2 < 2, sgn = ei2 === 0 || ei2 === 2 ? -1 : 1;
+        const wallT = isns ? (w / 2 - 1.0) : (d / 2 - 1.0);
+        const tt = rr47(-wallT, wallT);
+        const wy = 3.55 + Math.floor(R47() * 2) * 1.45 + rr47(-0.25, 0.3);
+        const wallX = isns ? x + tt : x + sgn * (w / 2 + 0.18);
+        const wallZ = isns ? z + sgn * (d / 2 + 0.18) : z + tt;
+        const out = 0.235;
+        const acx = wallX + (isns ? 0 : sgn * out), acz = wallZ + (isns ? sgn * out : 0);
+        const acRy = isns ? (sgn < 0 ? 0 : Math.PI) : (sgn > 0 ? Math.PI / 2 : -Math.PI / 2);
+        propQueue.push({ n: 'exterior_aircon_unit_v' + (R47() < 0.65 ? 0 : 1), x: acx, z: acz, y: wy, ry: acRy, s: 0.66, nocollide: true });
+        // 金属支架 + 墙面固定片
+        for (const off of [-0.23, 0.23]) {
+          if (isns) {
+            box('metalDark', 0.05, 0.055, 0.42, acx + off, wy - 0.055, wallZ + sgn * 0.20, 0, { solid: false, uv: false });
+            box('metalDark', 0.045, 0.44, 0.045, acx + off, wy - 0.16, wallZ + sgn * 0.025, 0, { solid: false, uv: false });
+          } else {
+            box('metalDark', 0.42, 0.055, 0.05, wallX + sgn * 0.20, wy - 0.055, acz + off, 0, { solid: false, uv: false });
+            box('metalDark', 0.045, 0.44, 0.045, wallX + sgn * 0.025, wy - 0.16, acz + off, 0, { solid: false, uv: false });
+          }
+        }
+      }
+      // 建筑杂物：垃圾袋 / 旧轮胎 / 花槽（放在墙角外侧，不挡门）
+      if (!isMobile || bi % 2 === 0) {
+        if (R47() < 0.62) {
+          const sx = R47() < 0.5 ? -1 : 1, sz = R47() < 0.5 ? -1 : 1;
+          const cn = clutterSel[(R47() * clutterSel.length) | 0];
+          const s = cn === 'planter_box_01' ? rr47(0.52, 0.68) : cn === 'old_tyre' ? rr47(0.55, 0.72) : rr47(0.75, 1.15);
+          propQueue.push({ n: cn, x: x + sx * (ox + rr47(0.45, 0.9)), z: z + sz * (oz + rr47(0.45, 0.9)), y: 0.004, ry: rr47(0, 6.28), s, nocollide: true });
+        }
+      }
+    }
+    // 路缘石与排水沟旁：草、落叶、碎石（打破人工直线）
+    for (const side of [-1, 1]) {
+      for (let z = -102; z < 103; z += (isMobile ? 4.4 : 2.3)) {
+        if (z > -26 && z < -6) continue;
+        const px = side * rr47(8.78, 9.25), pz = z + rr47(-1, 1);
+        if (R47() < 0.62) grassTuft(px, pz, groundYAt(px, pz), rr47(0.5, 1.05));
+        if (R47() < 0.5) leafQuad(side * rr47(8.1, 9.6), pz + rr47(-1, 1), groundYAt(px, pz));
+        if (R47() < 0.42) stoneChunk(side * rr47(8.05, 9.0), pz, rr47(0.04, 0.11));
+      }
+    }
+    // 额外地面枯叶/小石：广场、港区、道路随机点缀贴地
+    for (let i = 0; i < (isMobile ? 90 : 240); i++) {
+      const px = rr47(-98, 98), pz = rr47(-98, 100);
+      if (Math.abs(px) < 6 && Math.abs(pz) > 30 && R47() < 0.5) continue;
+      leafQuad(px, pz, groundYAt(px, pz));
+    }
+    for (let i = 0; i < (isMobile ? 55 : 130); i++) {
+      const px = rr47(-96, 96), pz = rr47(-96, 98);
+      // 集中在建筑/路缘附近，中心路面少量
+      stoneChunk(px, pz, rr47(0.035, 0.085));
+    }
+  }
+
   // ---- 合并静态几何 ----
   let triCount = 0;
   for (const [key, geos] of buckets) {
@@ -1824,10 +2342,12 @@ export async function buildWorld(renderer, scene, opts = {}) {
       const bbox = new THREE.Box3().setFromObject(proto);
       const size = bbox.getSize(new THREE.Vector3()), center = bbox.getCenter(new THREE.Vector3());
       const meshes = []; proto.traverse(o => { if (o.isMesh) meshes.push(o); });
+      const isPlantProto = /^(fern_02|weed_plant_02|shrub_03|nettle_plant)/.test(name);
       for (const m of meshes) {
         if (!m.geometry.boundingSphere) m.geometry.computeBoundingSphere();
         const inst = new THREE.InstancedMesh(m.geometry, m.material, list.length);
-        inst.castShadow = true; inst.receiveShadow = true; inst.frustumCulled = false;
+        // 移动端扫描植物不参与阴影投射，省一遍高面数实例的深度渲染；桌面保留植物投影
+        inst.castShadow = !(isMobile && isPlantProto); inst.receiveShadow = true; inst.frustumCulled = false;
         const rel = new THREE.Matrix4().copy(proto.matrixWorld).invert().multiply(m.matrixWorld);
         list.forEach((p, i) => {
           const s = p.s ?? 1, ry = p.ry ?? 0, y = p.y ?? 0;
@@ -1881,23 +2401,58 @@ export async function buildWorld(renderer, scene, opts = {}) {
   }
 
   // ---- 光照 ----
-  const hemi = new THREE.HemisphereLight(0xe2c9a4, 0x463a30, 0.56);
+  const hemi = new THREE.HemisphereLight(0xe8d1ad, 0x4d4339, 1.10);
   scene.add(hemi);
-  const sun = new THREE.DirectionalLight(0xffb877, 1.85);
+  const sun = new THREE.DirectionalLight(0xffb26a, 2.35);
   const SUN_DIR = new THREE.Vector3(0.60, 0.20, 0.38).normalize();
   sun.castShadow = true;
-  // 全图阴影：阴影相机覆盖整个 208m 地图（±106m），走到哪都有影子，不再出现“有的地方有影、有的没影”
+  // BUILD 47：阴影相机改为随玩家移动的高精度近景级联区间（±56m），把 4K 阴影贴图的有效精度提升 2.4 倍
   const SHADOW_SIZE = isMobile ? 2048 : 4096;
   sun.shadow.mapSize.set(SHADOW_SIZE, SHADOW_SIZE);
   sun.shadow.camera.near = 1; sun.shadow.camera.far = 380;
-  const SH = 132; sun.shadow.camera.left = -SH; sun.shadow.camera.right = SH; sun.shadow.camera.top = SH; sun.shadow.camera.bottom = -SH;
+  let shadowHalf = isMobile ? 58 : 56;
+  sun.shadow.camera.left = -shadowHalf; sun.shadow.camera.right = shadowHalf; sun.shadow.camera.top = shadowHalf; sun.shadow.camera.bottom = -shadowHalf;
   sun.shadow.camera.updateProjectionMatrix();
-  sun.shadow.bias = -0.00055; sun.shadow.normalBias = 0.08; sun.shadow.radius = 5;
+  sun.shadow.bias = -0.00028; sun.shadow.normalBias = 0.045; sun.shadow.radius = 4;
   scene.add(sun); scene.add(sun.target);
   // 冷色天光补光（背光面偏蓝灰，拉出末日冷暖对比）
-  const fill = new THREE.DirectionalLight(0x87a2c2, 0.44); fill.position.set(-0.55, 0.42, -0.72); scene.add(fill);
+  const fill = new THREE.DirectionalLight(0x8caacc, 0.96); fill.position.set(-0.55, 0.42, -0.72); scene.add(fill);
   // 反向暖橙轮廓补光（太阳低角度反打，让建筑边缘和敌人轮廓从雾里分离）
-  const rim = new THREE.DirectionalLight(0xffa050, 0.50); rim.position.set(-0.35, 0.25, 0.9); scene.add(rim);
+  const rim = new THREE.DirectionalLight(0xffa150, 0.94); rim.position.set(-0.35, 0.25, 0.9); scene.add(rim);
+  // 体积光束 + 暖色点光源池：灯具不再只是“会发光的贴纸”，会在湿地面和墙面投下真实暖光
+  const volConeMat = new THREE.ShaderMaterial({
+    uniforms: { uColor: { value: new THREE.Color(0xffc386) }, uOpacity: { value: 0.085 } },
+    vertexShader: `varying vec2 vUv; varying vec3 vN; varying vec3 vW;
+      void main(){ vUv = uv; vec4 wp = modelMatrix * vec4(position, 1.0); vW = wp.xyz; vN = normalize(mat3(modelMatrix) * normal); gl_Position = projectionMatrix * viewMatrix * wp; }`,
+    fragmentShader: `uniform vec3 uColor; uniform float uOpacity; varying vec2 vUv; varying vec3 vN; varying vec3 vW;
+      void main(){
+        vec3 V = normalize(cameraPosition - vW);
+        // 轮廓边缘淡出（软边光柱）+ 沿高度从灯口向下衰减
+        float edge = smoothstep(0.0, 0.62, abs(dot(normalize(vN), V)));
+        float vert = pow(clamp(vUv.y, 0.0, 1.0), 2.2);
+        float dust = 0.72 + 0.28 * sin(vW.y * 2.3 + vW.x * 0.7) * sin(vW.z * 1.9 - vW.x * 0.4);
+        float a = uOpacity * vert * (0.16 + 0.84 * edge) * dust;
+        gl_FragColor = vec4(uColor, a);
+      }`,
+    transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending,
+  });
+  const lampLights = [];
+  function addLampGlow(lx, ly, lz, inten = 42, dist = 22, color = 0xffb36d, cone = true) {
+    const pl = new THREE.PointLight(color, inten, dist, 1.85); pl.position.set(lx, ly, lz); pl.castShadow = false; scene.add(pl); lampLights.push(pl);
+    if (cone) {
+      const cg = new THREE.CylinderGeometry(0.20, 3.3, 7.0, 18, 1, true);
+      const cm = new THREE.Mesh(cg, volConeMat); cm.position.set(lx, ly - 3.35, lz); cm.renderOrder = 3; scene.add(cm);
+    }
+  }
+  // 暖色灯池：主路两侧、广场、港区（移动端只保留关键 2 盏控制前向渲染开销）
+  if (!isMobile) {
+    addLampGlow(-8.4, 7.6, 78.0, 52, 24); addLampGlow(8.5, 7.6, 82.0, 46, 22);
+    addLampGlow(8.5, 7.6, 16.0, 46, 22); addLampGlow(-8.5, 7.6, 26.0, 38, 20);
+    addLampGlow(-8.5, 7.6, 53.0, 36, 20); addLampGlow(60.0, 9.6, -44.0, 48, 26, 0xffc07a);
+    addLampGlow(-52.0, 5.0, 54.0, 30, 19, 0xffa85c);
+  } else {
+    addLampGlow(-8.4, 7.6, 78.0, 42, 19); addLampGlow(60.0, 9.6, -44.0, 40, 20, 0xffc07a);
+  }
 
   // ---- 尘埃微粒 ----
   const dustCount = isMobile ? 140 : 280;
@@ -1943,7 +2498,17 @@ export async function buildWorld(renderer, scene, opts = {}) {
     }
   }
 
+  // 港区高杆灯 & 广场灯笼的纯体积光锥（不加额外光源，只补空气感）
+  {
+    for (const [lx, ly, lz, rad, hh] of [[60, 13.2, -44, 4.4, 11.5], [-52, 6.8, 54, 3.0, 5.6], [42, 10.5, -62, 3.8, 9.0]]) {
+      const cg = new THREE.CylinderGeometry(0.24, rad, hh, 18, 1, true);
+      const cm = new THREE.Mesh(cg, volConeMat); cm.position.set(lx, ly - hh / 2, lz); cm.renderOrder = 3; scene.add(cm);
+    }
+  }
+
   function update(dt, px, pz, time) {
+    // BUILD 47：雨滴涟漪在水面法线上缓慢流动
+    if (rippleTex) { rippleTex.offset.x = (time * 0.018) % 1; rippleTex.offset.y = (time * 0.011) % 1; }
     // 阴影相机跟随玩家（量化到 2m，减少阴影抖动）
     _sunT.set(Math.round(px * 2) / 2, 0, Math.round(pz * 2) / 2);
     sun.target.position.copy(_sunT);
@@ -1977,9 +2542,17 @@ export async function buildWorld(renderer, scene, opts = {}) {
   function setQuality(q) {
     const low = q === 'low';
     const sz = low ? 1024 : (q === 'medium' ? (isMobile ? 2048 : 3072) : (isMobile ? 3072 : 4096));
+    // 高画质收紧阴影视锥到近景（阴影跟随玩家），低/中保持稍大范围
+    shadowHalf = q === 'high' ? (isMobile ? 50 : 52) : (q === 'medium' ? (isMobile ? 58 : 60) : 84);
+    sun.shadow.camera.left = -shadowHalf; sun.shadow.camera.right = shadowHalf; sun.shadow.camera.top = shadowHalf; sun.shadow.camera.bottom = -shadowHalf;
+    sun.shadow.camera.updateProjectionMatrix();
+    sun.shadow.bias = low ? -0.00045 : -0.00028;
+    sun.shadow.normalBias = low ? 0.06 : 0.042;
     sun.shadow.mapSize.set(sz, sz);
     if (sun.shadow.map) { sun.shadow.map.dispose(); sun.shadow.map = null; }
     sun.castShadow = !low;
+    // 点光源池在低画质关闭，避免低端机前向光照过重
+    for (const pl of lampLights) pl.visible = !low;
   }
   function districtAt(x, z) {
     let best = null, bestD = 1e9;
@@ -1988,5 +2561,5 @@ export async function buildWorld(renderer, scene, opts = {}) {
   }
 
   onProgress({ stage: 'map', p: 0.9 });
-  return { colliders, mapRects, spawnPoints, districts: DISTRICTS, sun, hemi, fill, rim, dust, update, setQuality, districtAt, sunDir: SUN_DIR, FOG_COLOR, triCount, mats: M };
+  return { colliders, mapRects, spawnPoints, districts: DISTRICTS, sun, hemi, fill, rim, dust, lampLights, update, setQuality, districtAt, sunDir: SUN_DIR, FOG_COLOR, triCount, mats: M, puddleMat, rippleTex };
 }

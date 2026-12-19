@@ -92,7 +92,7 @@ const canvas = $('game');
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance', alpha: false, stencil: false });
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 1.02;
+renderer.toneMappingExposure = 1.06;
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.autoClear = false;
@@ -146,56 +146,126 @@ const GradeShader = {
     }`,
 };
 // 自研屏幕空间环境光遮蔽（SSAO）：给墙角、掩体根部、敌人脚下补上接触阴影，消除“贴纸感”
+// 自研合成级后期：SSAO 接触阴影 + SSR 湿地面光追反射（单次全屏 Pass 同时读场景色与深度，避免深度反馈环）
 const SSAOShader = {
   uniforms: {
     tDiffuse: { value: null }, tDepth: { value: null }, res: { value: new THREE.Vector2(1280, 720) },
     cameraNear: { value: 0.06 }, cameraFar: { value: 1300 },
     projInv: { value: new THREE.Matrix4() }, proj: { value: new THREE.Matrix4() },
-    radius: { value: 0.85 }, intensity: { value: 0.72 },
+    view: { value: new THREE.Matrix4() }, camWorld: { value: new THREE.Matrix4() }, camPos: { value: new THREE.Vector3() },
+    radius: { value: 0.95 }, intensity: { value: 0.96 },
+    ssrStrength: { value: 0.82 }, ssrSteps: { value: 18 },
   },
   vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
   fragmentShader: `
     uniform sampler2D tDiffuse; uniform sampler2D tDepth; uniform vec2 res;
-    uniform float cameraNear, cameraFar, radius, intensity; uniform mat4 projInv, proj;
+    uniform float cameraNear, cameraFar, radius, intensity, ssrStrength, ssrSteps;
+    uniform mat4 projInv, proj, view, camWorld; uniform vec3 camPos;
     varying vec2 vUv;
     float readD(vec2 uv){ return texture2D(tDepth, uv).x; }
     vec3 viewPos(vec2 uv, float d){ vec4 p = projInv * vec4(uv * 2.0 - 1.0, d * 2.0 - 1.0, 1.0); return p.xyz / p.w; }
     float hash21(vec2 p){ return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
+    float vnoise(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.0-2.0*f);
+      float a=hash21(i), b=hash21(i+vec2(1.0,0.0)), c=hash21(i+vec2(0.0,1.0)), d=hash21(i+vec2(1.0,1.0));
+      return mix(mix(a,b,f.x), mix(c,d,f.x), f.y); }
+    vec3 sampleSoft(vec2 uv, vec2 along){
+      vec3 c0 = texture2D(tDiffuse, clamp(uv, vec2(0.002), vec2(0.998))).rgb;
+      vec3 c1 = texture2D(tDiffuse, clamp(uv + along * 0.016, vec2(0.002), vec2(0.998))).rgb;
+      vec3 c2 = texture2D(tDiffuse, clamp(uv + vec2(along.y, -along.x) * 0.012, vec2(0.002), vec2(0.998))).rgb;
+      return c0 * 0.56 + c1 * 0.24 + c2 * 0.20;
+    }
     void main(){
       vec3 col = texture2D(tDiffuse, vUv).rgb;
       float d = readD(vUv);
       if (d >= 0.9995) { gl_FragColor = vec4(col, 1.0); return; }
       vec3 vp = viewPos(vUv, d);
       float distCam = -vp.z;
-      float fade = smoothstep(58.0, 20.0, distCam) * smoothstep(0.22, 0.8, distCam);
-      if (fade <= 0.001) { gl_FragColor = vec4(col, 1.0); return; }
       vec3 n = normalize(cross(dFdx(vp), dFdy(vp)));
       if (dot(n, vp) > 0.0) n = -n;
-      float ang = hash21(vUv * res) * 6.2831853;
-      float radUv = clamp(radius * proj[1][1] * 0.5 / max(0.35, distCam), 0.004, 0.085);
-      float occ = 0.0;
-      for (int i = 0; i < 12; i++) {
-        float fi = float(i);
-        float t = (fi + 0.5) / 12.0;
-        float a = ang + fi * 2.399963;
-        vec2 suv = vUv + vec2(cos(a), sin(a)) * sqrt(t) * radUv;
-        float sd = readD(suv);
-        if (sd >= 0.9995) continue;
-        vec3 sp = viewPos(suv, sd);
-        vec3 diff = sp - vp;
-        float dl = length(diff);
-        if (dl > 0.02 && dl < radius * 2.4) {
-          float nd = max(dot(diff / dl, n), 0.0);
-          float range = smoothstep(radius * 2.4, radius * 0.25, dl);
-          occ += nd * range;
+
+      // ---- 1) SSAO：墙脚/掩体/敌人脚下接触阴影 ----
+      float fade = smoothstep(58.0, 20.0, distCam) * smoothstep(0.22, 0.8, distCam);
+      if (fade > 0.001) {
+        float ang = hash21(vUv * res) * 6.2831853;
+        float radUv = clamp(radius * proj[1][1] * 0.5 / max(0.35, distCam), 0.004, 0.085);
+        float occ = 0.0;
+        for (int i = 0; i < 12; i++) {
+          float fi = float(i);
+          float t = (fi + 0.5) / 12.0;
+          float a = ang + fi * 2.399963;
+          vec2 suv = vUv + vec2(cos(a), sin(a)) * sqrt(t) * radUv;
+          float sd = readD(suv);
+          if (sd >= 0.9995) continue;
+          vec3 sp = viewPos(suv, sd);
+          vec3 diff = sp - vp;
+          float dl = length(diff);
+          if (dl > 0.02 && dl < radius * 2.4) {
+            float nd = max(dot(diff / dl, n), 0.0);
+            float range = smoothstep(radius * 2.4, radius * 0.25, dl);
+            occ += nd * range;
+          }
+        }
+        float ao = clamp(1.0 - (occ / 12.0) * intensity * 2.3, 0.0, 1.0);
+        ao = mix(1.0, ao, fade);
+        col *= mix(vec3(0.60, 0.69, 0.82), vec3(1.0), ao);
+      }
+
+      // ---- 2) SSR：湿路面/积水上的屏幕空间光追反射 ----
+      if (ssrStrength > 0.01 && distCam < 48.0 && distCam > 0.15) {
+        vec3 wp = (camWorld * vec4(vp, 1.0)).xyz;
+        vec3 wn = normalize(mat3(camWorld) * n);
+        float ground = smoothstep(0.58, 0.88, wn.y) * smoothstep(0.58, 0.12, wp.y);
+        if (ground > 0.012) {
+          float wN = vnoise(wp.xz * 0.15) * 0.60 + vnoise(wp.xz * 0.52 + 4.3) * 0.26 + vnoise(wp.xz * 1.7 + 9.1) * 0.14;
+          float wet = smoothstep(0.22, 0.72, wN) * 0.82 + 0.18;
+          vec3 V = normalize(camPos - wp);
+          vec3 N = normalize(vec3(wn.x * 0.28, 1.0, wn.z * 0.28));
+          vec3 R = reflect(-V, N); if (R.y < 0.02) R.y = 0.02; R = normalize(R);
+          float cosT = max(dot(N, V), 0.0);
+          float fres = 0.10 + 0.90 * pow(1.0 - cosT, 3.1);
+          float rAmt = (0.24 + 0.76 * fres) * wet * ground * ssrStrength;
+          if (rAmt > 0.012) {
+            float jitter = hash21(vUv * res + 17.0) - 0.5;
+            vec3 p = wp + N * 0.035;
+            vec3 hitCol = vec3(0.0); float hit = 0.0; vec2 hitUv = vUv; float tTot = 0.0;
+            int maxSteps = int(ssrSteps);
+            for (int i = 0; i < 24; i++) {
+              if (i >= maxSteps) break;
+              float fi = float(i);
+              float adv = 0.30 * (1.0 + fi * 0.115) * (1.0 + jitter * 0.25);
+              p += R * adv; tTot += adv;
+              if (p.y < 0.015 || tTot > 17.0) break;
+              vec4 clip = proj * view * vec4(p, 1.0);
+              if (clip.w <= 0.001) break;
+              vec2 uv = clip.xy / clip.w * 0.5 + 0.5;
+              if (uv.x < 0.003 || uv.x > 0.997 || uv.y < 0.003 || uv.y > 0.997) break;
+              float sd = readD(uv);
+              if (sd >= 0.9995) continue;
+              vec3 sp = viewPos(uv, sd);
+              float rayZ = -(view * vec4(p, 1.0)).z;
+              float dif = rayZ - (-sp.z);
+              if (dif > 0.10 && dif < 2.0) {
+                hitCol = sampleSoft(uv, uv - vUv);
+                hitUv = uv; hit = 1.0; break;
+              }
+              if (dif > 3.6) break;
+            }
+            if (hit > 0.5) {
+              vec2 ed = smoothstep(vec2(0.0), vec2(0.085), hitUv) * smoothstep(vec2(0.0), vec2(0.085), 1.0 - hitUv);
+              float fadeFar = smoothstep(48.0, 15.0, distCam);
+              vec3 refl = hitCol * (0.70 + 0.42 * wet);
+              col = mix(col, col * 0.60 + refl * 1.0, clamp(rAmt * ed.x * ed.y * fadeFar * (0.84 + 0.36 * wet), 0.0, 0.82));
+            } else {
+              col += vec3(0.10, 0.098, 0.092) * wet * rAmt * 0.8;
+            }
+          }
         }
       }
-      float ao = clamp(1.0 - (occ / 12.0) * intensity * 2.3, 0.0, 1.0);
-      ao = mix(1.0, ao, fade);
-      col *= mix(vec3(0.66, 0.74, 0.86), vec3(1.0), ao);
       gl_FragColor = vec4(col, 1.0);
     }`,
 };
+// BUILD 47：自研屏幕空间光线步进反射（SSR）——在湿路面/积水/水膜上实时反射建筑、暖灯与天空，
+// 用屏幕空间射线与深度缓冲求交，模拟光线追踪的镜面反射层；粗糙度用 3 点小核柔化。
 // 自研体积光（屏幕空间径向散射）：太阳方向拉出穿过灰霾与云层的暖色光柱
 const GodRaysShader = {
   uniforms: { tDiffuse: { value: null }, sunPos: { value: new THREE.Vector2(0.5, 0.9) }, aspect: { value: 1.777 }, strength: { value: 0.0 }, sunColor: { value: new THREE.Color(0xffb070) } },
@@ -221,7 +291,7 @@ const GodRaysShader = {
     }`,
 };
 let composer = null, bloomPass = null, gradePass = null, composerOn = true;
-let ssaoPass = null, raysPass = null;
+let ssaoPass = null, ssrPass = null, raysPass = null;
 const _sunProj = new THREE.Vector3(), _camDirTmp = new THREE.Vector3();
 
 function setupComposer() {
@@ -236,15 +306,15 @@ function setupComposer() {
   baseRT.texture.name = 'EffectComposer.rt1';
   composer = new EffectComposer(renderer, baseRT);
   composer.setSize(cw, ch);
-  // 给合成器两个半浮点目标挂上深度纹理，供 SSAO 读取
+  // 仅场景目标 RT1 挂深度纹理；每帧渲染前重置缓冲，保证 RenderPass 永远写 RT1、后处理永远写无深度纹理的 RT2，避免采样/写入反馈环
   const attachDepth = (rt) => { const dt = new THREE.DepthTexture(rt.width, rt.height); dt.type = THREE.UnsignedIntType; rt.depthTexture = dt; };
-  attachDepth(composer.renderTarget1); attachDepth(composer.renderTarget2);
+  attachDepth(composer.renderTarget1);
   composer.addPass(new RenderPass(scene, camera));
   ssaoPass = new ShaderPass(SSAOShader);
   ssaoPass.material.extensions = { derivatives: true };
-  ssaoPass.uniforms.tDepth.value = composer.renderTarget2.depthTexture;
   composer.addPass(ssaoPass);
-  bloomPass = new UnrealBloomPass(new THREE.Vector2(window.innerWidth, window.innerHeight), 0.22, 0.52, 0.86);
+  ssrPass = ssaoPass; // BUILD 47：SSR 与 SSAO 合并为同一全屏合成级 Pass（深度只读一次）
+  bloomPass = new UnrealBloomPass(new THREE.Vector2(window.innerWidth, window.innerHeight), 0.34, 0.68, 0.76);
   composer.addPass(bloomPass);
   raysPass = new ShaderPass(GodRaysShader);
   composer.addPass(raysPass);
@@ -266,6 +336,7 @@ function resize() {
   }
   if (bloomPass) bloomPass.resolution.set(w, h);
   if (ssaoPass) ssaoPass.uniforms.res.value.set(composer ? composer.renderTarget1.width : w, composer ? composer.renderTarget1.height : h);
+  if (ssrPass) ssrPass.uniforms.res.value.set(composer ? composer.renderTarget1.width : w, composer ? composer.renderTarget1.height : h);
   if (raysPass) raysPass.uniforms.aspect.value = w / h;
   if (gradePass) gradePass.uniforms.res.value.set(w * renderer.getPixelRatio(), h * renderer.getPixelRatio());
   updateStickGeometry();
@@ -282,7 +353,8 @@ function applyQuality() {
   if (world) world.setQuality(q);
   const shadowOn = settings.shadow && q !== 'low';
   if (world) world.sun.castShadow = shadowOn;
-  if (bloomPass) bloomPass.enabled = settings.bloom && q !== 'low';
+  if (bloomPass) { bloomPass.enabled = settings.bloom && q !== 'low'; bloomPass.strength = q === 'high' ? 0.36 : 0.28; bloomPass.radius = q === 'high' ? 0.68 : 0.60; bloomPass.threshold = q === 'high' ? 0.76 : 0.82; }
+  if (ssrPass) { ssrPass.enabled = q !== 'low'; ssrPass.uniforms.ssrSteps.value = q === 'high' ? (IS_TOUCH ? 14 : 20) : (IS_TOUCH ? 9 : 14); ssrPass.uniforms.ssrStrength.value = q === 'high' ? 0.82 : 0.68; }
   if (gradePass) gradePass.uniforms.grain.value = settings.grain ? 1 : 0.15;
   composerOn = q !== 'low';
   resize();
@@ -1940,7 +2012,7 @@ function bindSettingsUI() {
   // 个人配置档案按钮
   $('btnCfgExport').addEventListener('click', () => {
     $('cfgIo').classList.remove('hidden'); $('cfgIoTitle').textContent = '导出配置档案';
-    const code = exportSettingsCode(settings, 46), ta = $('cfgIoText'); ta.value = code; ta.select();
+    const code = exportSettingsCode(settings, 47), ta = $('cfgIoText'); ta.value = code; ta.select();
     setCfgMsg('配置码已生成，正在复制…', true);
     copyCfgText(code).then(copied => setCfgMsg(copied ? '配置码已生成并复制，可粘贴到其他设备导入' : '配置码已生成，点「复制配置码」或「下载 JSON」保存', true));
     audio.mech('ui');
@@ -1952,14 +2024,14 @@ function bindSettingsUI() {
   });
   $('btnCfgClose').addEventListener('click', () => { $('cfgIo').classList.add('hidden'); });
   $('btnCfgCopy').addEventListener('click', () => {
-    const ta = $('cfgIoText'); if (!ta.value.trim()) { ta.value = exportSettingsCode(settings, 46); }
+    const ta = $('cfgIoText'); if (!ta.value.trim()) { ta.value = exportSettingsCode(settings, 47); }
     copyCfgText(ta.value).then(ok => setCfgMsg(ok ? '已复制到剪贴板' : '复制失败，请长按 / 手动全选复制', ok));
   });
   $('btnCfgDownload').addEventListener('click', () => {
     try {
-      const blob = new Blob([exportSettingsJson(settings, 46)], { type: 'application/json' });
+      const blob = new Blob([exportSettingsJson(settings, 47)], { type: 'application/json' });
       const d = new Date(), p = (n) => String(n).padStart(2, '0');
-      const name = `blacksite-profile-BUILD46-${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}.json`;
+      const name = `blacksite-profile-BUILD47-${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}.json`;
       const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name;
       document.body.appendChild(a); a.click(); a.remove();
       setTimeout(() => URL.revokeObjectURL(a.href), 4000);
@@ -2386,14 +2458,22 @@ function render(now) {
   if (audio && audio.updateListener) { try { audio.updateListener(camera); } catch (e) { } }
   renderer.clear();
   if (composer && composerOn) {
+    camera.updateMatrixWorld(true);
+    camera.matrixWorldInverse.copy(camera.matrixWorld).invert();
+    // 每帧重置缓冲：场景固定渲染到 RT1（带深度纹理），合成级 Pass 写 RT2
+    composer.readBuffer = composer.renderTarget1; composer.writeBuffer = composer.renderTarget2;
+    const sceneDepthTex = composer.renderTarget1.depthTexture;
     if (gradePass) gradePass.uniforms.time.value = now * 0.001;
     if (ssaoPass) {
+      if (sceneDepthTex) ssaoPass.uniforms.tDepth.value = sceneDepthTex;
       ssaoPass.uniforms.proj.value.copy(camera.projectionMatrix);
       ssaoPass.uniforms.projInv.value.copy(camera.projectionMatrixInverse);
+      ssaoPass.uniforms.view.value.copy(camera.matrixWorldInverse);
+      ssaoPass.uniforms.camWorld.value.copy(camera.matrixWorld);
+      ssaoPass.uniforms.camPos.value.setFromMatrixPosition(camera.matrixWorld);
       ssaoPass.uniforms.cameraNear.value = camera.near; ssaoPass.uniforms.cameraFar.value = camera.far;
     }
     if (raysPass && world) {
-      camera.updateMatrixWorld();
       camera.getWorldDirection(_camDirTmp);
       _sunProj.copy(camera.position).addScaledVector(world.sunDir, 600).project(camera);
       raysPass.uniforms.sunPos.value.set(_sunProj.x * 0.5 + 0.5, _sunProj.y * 0.5 + 0.5);
@@ -2427,6 +2507,7 @@ async function boot() {
     // 世界
     world = await buildWorld(renderer, scene, {
       isMobile: IS_TOUCH,
+      hdTex: !IS_TOUCH || /[?&]hdtex=1/.test(location.search),
       onProgress: (o) => {
         const p = o.p ?? 0;
         const names = { sky: '加载天空 HDRI…', textures: '加载 PBR 材质贴图…', props: '加载写实扫描道具…', props2: '布置场景道具…', map: '构建街区与港区…' };
@@ -2477,7 +2558,7 @@ async function boot() {
       look(dx, dy, sens) { applyLookDelta(dx, dy, sens || settings.sensMouse, false); },
       stepGame, showKillEmblem, showKillBanner, hideKillEmblem, showHitmarker, killEntity, addFeed, weaponIconSvg, saveProgress, loadProgress,
       get floats() { return floats; },
-      get composer() { return composer; }, get bloomPass() { return bloomPass; }, get ssaoPass() { return ssaoPass; },
+      get composer() { return composer; }, get bloomPass() { return bloomPass; }, get ssaoPass() { return ssaoPass; }, get ssrPass() { return ssrPass; },
     };
   } catch (err) {
     console.error(err);

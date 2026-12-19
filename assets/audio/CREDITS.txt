@@ -216,3 +216,16 @@ Built by _audio_work/build_kill_5_hi_v46.py:
   - When the last enemy of a wave dies, killEntity still calls killConfirm with waveClear=true,
     which plays the unchanged official 5th/6th cue kill_5.mp3 regardless of streak.
   - audioVer bumped to 46; samples now include kill_5_hi (45 samples); profiles export as BS46-.
+
+16) Build 47 visual upgrades — Poly Haven CC0 assets (https://polyhaven.com/license, CC0)
+  - 2K PBR textures in assets/tex2k/ (downscaled to 2048px WebP from Poly Haven CC0 sources):
+    road_damaged, concrete_wall_008, painted_plaster_wall, damaged_plaster, brick_wall_005,
+    dry_ground_01, cobblestone_floor_04, plaster_brick_01, rusty_metal_04, wood_planks_dirt,
+    sand_01, concrete_floor, rusty_corrugated_iron. Source pages: https://polyhaven.com/a/<name>
+  - Scanned 1k GLTF props/plants in assets/models/detail/ (https://polyhaven.com/a/<name>; textures re-encoded to WebP):
+    fern_02, weed_plant_02, shrub_03, nettle_plant, exterior_aircon_unit,
+    trashbag, old_tyre, planter_box_01.
+  - Build 47 procedural additions (original code, no external source): 2K texture tier, scratch/grime
+    weapon wear shader, window/door stone surrounds and glass, plinths/quoins/gutters/downpipes,
+    damp/moss wall base decals, curbs/gutters/drains, rubble/leaves/grass, SSR wet reflections
+    and SSAO combined pass, lamp light pools/volumetric cones, muzzle smoke.

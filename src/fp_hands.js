@@ -259,7 +259,7 @@ export function buildFPSleeve(side, lenM, upper = false) {
     fabric: fm.fabric,
     rubber: new THREE.MeshStandardMaterial({ color: 0x151919, roughness: 0.68, metalness: 0.04, envMapIntensity: 0.65 }),
     strap: new THREE.MeshStandardMaterial({ color: 0x454737, roughness: 0.93, metalness: 0.02, envMapIntensity: 0.4 }),
-    armor: new THREE.MeshStandardMaterial({ color: 0x2e372f, roughness: 0.50, metalness: 0.24, envMapIntensity: 1.05 }),
+    armor: new THREE.MeshStandardMaterial({ color: 0x1d251f, roughness: 0.82, metalness: 0.06, envMapIntensity: 0.38 }),
     accent: new THREE.MeshStandardMaterial({ color: 0xb85a26, roughness: 0.64, metalness: 0.08, envMapIntensity: 0.7 }),
     seam: new THREE.MeshStandardMaterial({ color: 0x111512, roughness: 0.82, metalness: 0.06, envMapIntensity: 0.35 }),
   };

@@ -1104,6 +1104,9 @@ export async function buildWorld(renderer, scene, opts = {}) {
   // ============================================================
   const detailBuckets = new Map(); // mat -> { mat, ro, geos }
   let rippleTex = null, puddleMat = null, ssrMaskTex = null, outerSeaMat = null;
+  const puddleShapes = []; // BUILD 51：所有不规则水坑多边形（世界坐标判定 / 雨滴 / 子弹溅射共用）
+  const lampRefPos = []; // BUILD 51：路灯世界坐标（供 SSR 水面暖色高光/涟漪闪点）
+  const _pInPoly = (u, v, pts) => { let inside = false; const n = pts.length / 2; for (let i = 0, j = n - 1; i < n; j = i++) { const xi = pts[i * 2], zi = pts[i * 2 + 1], xj = pts[j * 2], zj = pts[j * 2 + 1]; if (((zi > v) !== (zj > v)) && (u < (xj - xi) * (v - zi) / (zj - zi) + xi)) inside = !inside; } return inside; };
   {
     let sd = 1337; const R = () => { sd = (sd * 1664525 + 1013904223) >>> 0; return sd / 4294967296; };
     const mkTex = (w, h, draw) => { const c = document.createElement('canvas'); c.width = w; c.height = h; const g = c.getContext('2d'); draw(g, w, h); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; return t; };
@@ -1240,10 +1243,15 @@ export async function buildWorld(renderer, scene, opts = {}) {
       const p = { map: d.tex, transparent: true, roughness: d.rough, metalness: d.metal, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4, envMapIntensity: d.env };
       if (d.color) p.color = new THREE.Color(d.color);
       if (k === 'toxic') { dm[k] = new THREE.MeshStandardMaterial({ map: null, alphaMap: texToxicAlpha, color: 0x4c6b36, emissive: 0x0a1305, emissiveIntensity: 0.18, roughness: 0.22, metalness: 0.16, envMapIntensity: 1.25, transparent: true, opacity: 0.72, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 }); continue; }
-      dm[k] = k === 'puddle'
-        ? new THREE.MeshPhysicalMaterial({ map: d.tex, color: 0x263c46, transparent: true, opacity: 0.94, roughness: 0.045, metalness: 0.52, clearcoat: 1.0, clearcoatRoughness: 0.028, envMapIntensity: 2.15, normalMap: texRipple, normalScale: new THREE.Vector2(0.88, 0.88), depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 })
-        : new THREE.MeshStandardMaterial(p);
-      if (k === 'puddle') dm[k].userData.detailOrder = 3; // BUILD 48：积水最后画，覆盖油渍/污渍之上，避免半透明排序跳变
+      if (k === 'puddle') {
+        // BUILD 51：真实积水——深色低环境光水体，镜面反射交由 SSR + 逐滴波纹法线演算；去掉旧发白软斑贴图/噪点法线
+        const pm = new THREE.MeshStandardMaterial({ color: 0x05090c, roughness: 0.10, metalness: 0.0, envMapIntensity: 0.42, transparent: true, opacity: 0.86, depthWrite: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 });
+        pm.userData.detailOrder = 3; dm[k] = pm;
+        // 水坑外圈湿沥青晕（比水面略大一圈的深色浸湿边，柔化硬边）
+        const we = new THREE.MeshStandardMaterial({ color: 0x070b0d, roughness: 0.46, metalness: 0.0, envMapIntensity: 0.55, transparent: true, opacity: 0.30, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+        we.userData.detailOrder = 2; dm.wetEdge = we; continue;
+      }
+      dm[k] = new THREE.MeshStandardMaterial(p);
     }
     puddleMat = dm.puddle;
     const ssrMarks = []; // BUILD 49：记录所有积水/金属井盖/油渍位置，生成仅这些区域生效的 SSR 遮罩
@@ -1252,9 +1260,39 @@ export async function buildWorld(renderer, scene, opts = {}) {
       const mat = dm[k]; if (!detailBuckets.has(mat)) detailBuckets.set(mat, { mat, ro: mat.userData.detailOrder || 1, geos: [] });
       detailBuckets.get(mat).geos.push(g.toNonIndexed());
     };
+    // BUILD 51：不规则水坑多边形（同时驱动水面网格、SSR 反射遮罩、雨滴落点/子弹溅射判定）
+    const _buildPoly = (x, y, z, c, s, w, d, pts, scale) => {
+      const n = pts.length / 2, pos = new Float32Array(n * 9), nor = new Float32Array(n * 9), uv = new Float32Array(n * 6);
+      const W = (u, v) => [x + (u * c - v * s) * scale, z + (u * s + v * c) * scale];
+      for (let i = 0; i < n; i++) {
+        const j = (i + 1) % n; const [x0, z0] = W(pts[i * 2], pts[i * 2 + 1]); const [x1, z1] = W(pts[j * 2], pts[j * 2 + 1]);
+        pos.set([x, y, z, x1, y, z1, x0, y, z0], i * 9);
+        nor.set([0, 1, 0, 0, 1, 0, 0, 1, 0], i * 9);
+        uv.set([0.5, 0.5, pts[j * 2] / w + 0.5, pts[j * 2 + 1] / d + 0.5, pts[i * 2] / w + 0.5, pts[i * 2 + 1] / d + 0.5], i * 6);
+      }
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.BufferAttribute(nor, 3)); g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+      return g;
+    };
+    const addPuddle = (w, d, x, z, y, rot = 0) => {
+      const n = 40; const ph1 = R() * 6.283, ph2 = R() * 6.283, ph3 = R() * 6.283, ph4 = R() * 6.283;
+      const pts = new Float32Array(n * 2);
+      for (let i = 0; i < n; i++) {
+        const a = i / n * 6.2831853;
+        let nz = 1 + 0.16 * Math.sin(2 * a + ph1) + 0.12 * Math.sin(3 * a + ph2) + 0.07 * Math.sin(5 * a + ph3) + 0.032 * Math.sin(7 * a + ph4) + 0.014 * Math.sin(11 * a + ph1) + 0.012 * (R() - 0.5);
+        nz *= 0.80;
+        pts[i * 2] = Math.cos(a) * w * 0.5 * nz; pts[i * 2 + 1] = Math.sin(a) * d * 0.5 * nz;
+      }
+      const c = Math.cos(rot), s = Math.sin(rot);
+      const p = { x, z, y, w, d, rot, c, s, pts, bound: Math.max(w, d) * 0.62 };
+      puddleShapes.push(p);
+      const mat = dm.puddle; if (!detailBuckets.has(mat)) detailBuckets.set(mat, { mat, ro: 3, geos: [] }); detailBuckets.get(mat).geos.push(_buildPoly(x, y, z, c, s, w, d, pts, 1));
+      const mat2 = dm.wetEdge; if (!detailBuckets.has(mat2)) detailBuckets.set(mat2, { mat: mat2, ro: 2, geos: [] }); detailBuckets.get(mat2).geos.push(_buildPoly(x, y - 0.0025, z, c, s, w, d, pts, 1.075));
+    };
     const gd = (k, w, d, x, z, y, rot = 0) => {
+      if (k === 'puddle') { addPuddle(w, d, x, z, y, rot); return; }
       detail(k, w, d, x, y, z, -Math.PI / 2, rot);
-      if (k === 'puddle' || k === 'manhole' || k === 'oil') ssrMarks.push({ k, w, d, x, z, rot });
+      if (k === 'manhole' || k === 'oil') ssrMarks.push({ k, w, d, x, z, rot });
     }; // 地面贴花
     const wd = (k, w, h, x, y, z, ry = 0) => { // 墙面贴花：自动外推 0.03 防止闪面
       const ox = Math.sin(ry) * 0.03, oz = Math.cos(ry) * 0.03; detail(k, w, h, x + ox, y, z + oz, 0, ry);
@@ -1303,33 +1341,37 @@ export async function buildWorld(renderer, scene, opts = {}) {
       [-82, 116.5, 7.0, 2.4, 0.0, 0.03], [-42, 116.2, 6.0, 2.2, 0.0, 0.03], [8, 116.6, 7.4, 2.5, 0.0, 0.03], [56, 116.4, 6.4, 2.3, 0.0, 0.03], [94, 116.8, 5.6, 2.0, 0.0, 0.03],
     ];
     for (const [x, z, w, d, r, yb] of extraPuddles) gd('puddle', w, d, x, z, yb + 0.005, r);
-    // 水坑边缘不规则化：每个水坑旁叠加 1~2 个小水洼，打破规则椭圆感
-    for (const m of [...ssrMarks]) {
-      if (m.k !== 'puddle') continue;
-      const ox = (R() - 0.5) * m.w * 0.6, oz = (R() - 0.5) * m.d * 0.6;
-      gd('puddle', m.w * 0.55, m.d * 0.55, m.x + ox, m.z + oz, (m.x < -25 && m.x > -105 && m.z > 25 ? 0.077 : (m.x > 8 && m.z < -21 ? 0.067 : (m.x < -105 || m.x > 105 ? 0.04 : 0.061))), m.rot + 0.7);
-    }
-    // BUILD 49/50：生成世界空间 SSR 反射遮罩（1024²，覆盖 [-160,160]²）。
-    // 白=允许 SSR 反射：积水椭圆、排水井盖、油渍；其余粗糙地面只保留水膜柔光，不参与镜面反射。
+    // BUILD 51：世界空间 SSR 反射遮罩（2048²，覆盖 [-160,160]²）。白=允许反射：与水面网格逐顶点一致的不规则水坑多边形 + 井盖/油渍。
     {
-      const size = 1024, halfW = 160, c = document.createElement('canvas'); c.width = c.height = size;
+      const size = 2048, halfW = 160, c = document.createElement('canvas'); c.width = c.height = size;
       const g = c.getContext('2d'); g.fillStyle = '#000'; g.fillRect(0, 0, size, size);
       const pxm = size / (halfW * 2);
+      for (const p of puddleShapes) {
+        g.beginPath();
+        const n = p.pts.length / 2;
+        for (let i = 0; i < n; i++) {
+          const u = p.pts[i * 2], v = p.pts[i * 2 + 1];
+          const wx = p.x + u * p.c - v * p.s, wz = p.z + u * p.s + v * p.c;
+          const px = (wx + halfW) * pxm, py = (wz + halfW) * pxm;
+          if (i === 0) g.moveTo(px, py); else g.lineTo(px, py);
+        }
+        g.closePath(); g.fillStyle = 'rgba(255,255,255,0.97)'; g.fill();
+        g.strokeStyle = 'rgba(255,255,255,0.5)'; g.lineWidth = Math.max(1, pxm * 0.05); g.stroke();
+      }
       for (const m of ssrMarks) {
         g.save();
         g.translate((m.x + halfW) * pxm, (m.z + halfW) * pxm);
         g.rotate(-m.rot);
-        const rx = Math.max(0.55, m.w * 0.5 + (m.k === 'puddle' ? 0.12 : 0.02)) * pxm;
-        const rz = Math.max(0.50, m.d * 0.5 + (m.k === 'puddle' ? 0.12 : 0.02)) * pxm;
+        const rx = Math.max(0.55, m.w * 0.5 + 0.02) * pxm;
+        const rz = Math.max(0.50, m.d * 0.5 + 0.02) * pxm;
         const gr = g.createRadialGradient(0, 0, 0, 0, 0, Math.max(rx, rz));
-        const inner = m.k === 'puddle' ? 0.62 : 0.72;
-        gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(inner, 'rgba(255,255,255,0.98)'); gr.addColorStop(0.86, 'rgba(255,255,255,0.76)'); gr.addColorStop(1, 'rgba(255,255,255,0)');
+        gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(0.72, 'rgba(255,255,255,0.98)'); gr.addColorStop(0.86, 'rgba(255,255,255,0.76)'); gr.addColorStop(1, 'rgba(255,255,255,0)');
         g.fillStyle = gr; g.beginPath(); g.ellipse(0, 0, rx, rz, 0, 0, 6.2831853); g.fill();
         g.restore();
       }
       const t = new THREE.CanvasTexture(c);
       t.flipY = false; t.colorSpace = THREE.NoColorSpace; t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter;
-      t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping; t.generateMipmaps = true; t.needsUpdate = true;
+      t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping; t.generateMipmaps = true; t.anisotropy = 4; t.needsUpdate = true;
       ssrMaskTex = t;
     }
 
@@ -3202,23 +3244,53 @@ export async function buildWorld(renderer, scene, opts = {}) {
   const rainMat = new THREE.LineBasicMaterial({ color: 0xa9c8df, transparent: true, opacity: 0.28, depthWrite: false, blending: THREE.AdditiveBlending, fog: true });
   const rain = new THREE.LineSegments(rainGeo, rainMat); rain.frustumCulled = false; scene.add(rain);
 
-  // ---- BUILD 50：雨滴落地飞溅（扩散水圈 InstancedMesh + 溅起水珠 Points）+ 贴地雨雾 ----
-  const SPLASH_MAX = 170, SPLASH_RING = [];
-  const splashGeo = new THREE.RingGeometry(0.36, 0.5, 20); splashGeo.rotateX(-Math.PI / 2);
-  const splashMat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.60, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, toneMapped: false, fog: false });
-  const splashMesh = new THREE.InstancedMesh(splashGeo, splashMat, SPLASH_MAX);
-  splashMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage); splashMesh.frustumCulled = false; splashMesh.count = 0; scene.add(splashMesh);
-  for (let i = 0; i < SPLASH_MAX; i++) SPLASH_RING.push({ age: -1, life: 0.6, x: 0, y: 0.07, z: 0, r: 0.4, ring: 0 });
-  const _slM = new THREE.Matrix4(), _slQ = new THREE.Quaternion(), _slS = new THREE.Vector3(), _slP = new THREE.Vector3(), _slC = new THREE.Color();
-  let splashIdx = 0, splashAcc = 0, splashRate = 60;
-  const SPRAY_MAX = 320;
-  const sprayPos = new Float32Array(SPRAY_MAX * 3); for (let i = 0; i < SPRAY_MAX; i++) sprayPos[i * 3 + 1] = -999;
-  const sprayVel = new Float32Array(SPRAY_MAX * 3), sprayLife = new Float32Array(SPRAY_MAX), sprayMaxLife = new Float32Array(SPRAY_MAX);
-  const sprayGeo = new THREE.BufferGeometry(); sprayGeo.setAttribute('position', new THREE.BufferAttribute(sprayPos, 3));
-  const sprayTex = (() => { const c = document.createElement('canvas'); c.width = c.height = 32; const g = c.getContext('2d'); g.clearRect(0, 0, 32, 32); const gr = g.createRadialGradient(16, 18, 0, 16, 18, 13); gr.addColorStop(0, 'rgba(245,252,255,0.95)'); gr.addColorStop(0.35, 'rgba(190,220,240,0.65)'); gr.addColorStop(1, 'rgba(160,200,230,0)'); g.fillStyle = gr; g.beginPath(); g.ellipse(16, 18, 8, 11, 0, 0, 6.283); g.fill(); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t; })();
-  const sprayMat = new THREE.PointsMaterial({ map: sprayTex, color: 0xcfe4f4, size: 0.20, transparent: true, opacity: 0.78, blending: THREE.AdditiveBlending, depthWrite: false, sizeAttenuation: true, toneMapped: false, fog: false });
-  const sprayPts = new THREE.Points(sprayGeo, sprayMat); sprayPts.frustumCulled = false; scene.add(sprayPts);
-  let sprayIdx = 0;
+  // ---- BUILD 51：真实雨滴/水花物理粒子池（干地只向外溅水珠，彻底移除贴地白色冲击波圆环） ----
+  const DROP_MAX = 1200;
+  const dropPos = new Float32Array(DROP_MAX * 3); for (let i = 0; i < DROP_MAX; i++) dropPos[i * 3 + 1] = -999;
+  const dropVel = new Float32Array(DROP_MAX * 3);
+  const dropSize = new Float32Array(DROP_MAX), dropAlpha = new Float32Array(DROP_MAX);
+  const dropLife = new Float32Array(DROP_MAX), dropMaxLife = new Float32Array(DROP_MAX);
+  const dropBaseS = new Float32Array(DROP_MAX), dropBaseA = new Float32Array(DROP_MAX);
+  const dropGeo = new THREE.BufferGeometry();
+  dropGeo.setAttribute('position', new THREE.BufferAttribute(dropPos, 3));
+  dropGeo.setAttribute('aSize', new THREE.BufferAttribute(dropSize, 1));
+  dropGeo.setAttribute('aAlpha', new THREE.BufferAttribute(dropAlpha, 1));
+  const dropMat = new THREE.ShaderMaterial({
+    uniforms: { uPx: { value: 480.0 } },
+    vertexShader: `attribute float aSize; attribute float aAlpha; uniform float uPx; varying float vA;
+      void main(){ vA = aAlpha; vec4 mv = modelViewMatrix * vec4(position, 1.0); float d = max(0.25, -mv.z); gl_PointSize = clamp(aSize * uPx / d, 1.0, 30.0); gl_Position = projectionMatrix * mv; }`,
+    fragmentShader: `varying float vA;
+      void main(){ vec2 p = gl_PointCoord - 0.5; p.y *= 0.74; float r = length(p); if (r > 0.5) discard; float a = smoothstep(0.5, 0.06, r); float core = smoothstep(0.20, 0.0, r) * 0.45; gl_FragColor = vec4(0.70, 0.83, 0.94, vA * clamp(a + core, 0.0, 1.0)); }`,
+    transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false, fog: false,
+  });
+  const dropPts = new THREE.Points(dropGeo, dropMat); dropPts.frustumCulled = false; dropPts.renderOrder = 6; scene.add(dropPts);
+  let dropIdx = 0, dropActiveCount = 0;
+  function spawnDrop(x, y, z, vx, vy, vz, size, life, alpha) {
+    const j = dropIdx; dropIdx = (dropIdx + 1) % DROP_MAX;
+    dropPos[j * 3] = x; dropPos[j * 3 + 1] = y; dropPos[j * 3 + 2] = z;
+    dropVel[j * 3] = vx; dropVel[j * 3 + 1] = vy; dropVel[j * 3 + 2] = vz;
+    dropLife[j] = life; dropMaxLife[j] = life; dropBaseS[j] = size; dropBaseA[j] = alpha; dropSize[j] = size; dropAlpha[j] = alpha;
+  }
+
+  // ---- BUILD 51：逐滴涟漪事件演算（每个雨滴/子弹独立产生向外扩散的衰减波包，多个波源叠加干涉） ----
+  const RIP_MAX = 72, RIP_SHADER_MAX = 24;
+  const ripEvents = [];
+  const rippleA = new Float32Array(RIP_SHADER_MAX * 4); // x,z,age,life
+  const rippleB = new Float32Array(RIP_SHADER_MAX * 4); // amp,maxR,speed,k
+  let rippleSerial = 0, rippleSpawnedTotal = 0, bulletImpacts = 0;
+  function addRipple(x, z, amp, maxR, speed, k, life, prio) {
+    let ev = null;
+    if (ripEvents.length >= RIP_MAX) {
+      // 池满时淘汰最弱的旧波
+      let bi = 0, bs = 1e9;
+      for (let i = 0; i < ripEvents.length; i++) { const e = ripEvents[i]; const sc = e.amp * (1 - e.age / e.life) * (0.4 + 0.6 * Math.min(1, e.prio)); if (sc < bs) { bs = sc; bi = i; } }
+      if (amp * Math.min(1, prio) * 0.4 < bs) return null;
+      ev = ripEvents[bi]; ev.serial = ++rippleSerial;
+    } else { ev = { serial: ++rippleSerial }; ripEvents.push(ev); }
+    ev.x = x; ev.z = z; ev.age = 0; ev.amp = amp; ev.maxR = maxR; ev.speed = speed; ev.k = k; ev.life = life; ev.prio = prio || 1;
+    rippleSpawnedTotal++;
+    return ev;
+  }
   const groundYAt = (x, z) => {
     if (Math.abs(x) < 9.5 && z > -108 && z < 112) return 0.068;             // 主权大道柏油
     if (x > 9.5 && z < -22) return 0.074;                                    // 港区混凝土
@@ -3226,23 +3298,114 @@ export async function buildWorld(renderer, scene, opts = {}) {
     if (z > 106) return 0.030;                                                // 外围环路
     return 0.070;
   };
-  function spawnSplash(px, pz) {
-    const r = 1.4 + Math.pow(Math.random(), 0.72) * 17, a = Math.random() * 6.283;
-    const x = px + Math.cos(a) * r, z = pz + Math.sin(a) * r;
-    // 避开建筑内部（简单用碰撞体 y0<0.5 且盖住该点的粗略判断）
-    for (let i = 0; i < colliders.length; i += 7) { const c = colliders[i]; if (c.y0 < 0.4 && c.y1 > 0.5 && x > c.x0 && x < c.x1 && z > c.z0 && z < c.z1) return; }
-    const y = groundYAt(x, z);
-    const s = SPLASH_RING[splashIdx]; splashIdx = (splashIdx + 1) % SPLASH_MAX;
-    s.age = 0; s.life = 0.44 + Math.random() * 0.34; s.x = x; s.z = z; s.y = y; s.r = 0.13 + Math.random() * 0.22;
-    // 溅起水珠 3~4 颗
-    const n = 2 + ((Math.random() * 3) | 0);
-    for (let k = 0; k < n; k++) {
-      const j = sprayIdx; sprayIdx = (sprayIdx + 1) % SPRAY_MAX;
-      sprayPos[j * 3] = x + (Math.random() - 0.5) * 0.12; sprayPos[j * 3 + 1] = y + 0.025; sprayPos[j * 3 + 2] = z + (Math.random() - 0.5) * 0.12;
-      const ang = Math.random() * 6.283, sp = 0.35 + Math.random() * 0.65;
-      sprayVel[j * 3] = Math.cos(ang) * sp * 0.65; sprayVel[j * 3 + 1] = 1.0 + Math.random() * 1.25; sprayVel[j * 3 + 2] = Math.sin(ang) * sp * 0.65;
-      sprayMaxLife[j] = 0.26 + Math.random() * 0.16; sprayLife[j] = sprayMaxLife[j];
+  const _inAnyCollider = (x, z) => {
+    for (let i = 0; i < colliders.length; i += 7) { const c = colliders[i]; if (c.y0 < 0.4 && c.y1 > 0.5 && x > c.x0 && x < c.x1 && z > c.z0 && z < c.z1) return true; }
+    return false;
+  };
+  function puddleAt(x, z) {
+    let best = null, bestY = -1e9;
+    for (let i = 0; i < puddleShapes.length; i++) {
+      const p = puddleShapes[i]; const dx = x - p.x, dz = z - p.z;
+      if (dx * dx + dz * dz > p.bound * p.bound) continue;
+      const u = dx * p.c + dz * p.s, v = -dx * p.s + dz * p.c;
+      if (_pInPoly(u, v, p.pts)) { if (p.y > bestY) { best = p; bestY = p.y; } }
     }
+    return best;
+  }
+  function randomPointInPuddle(p) {
+    for (let t = 0; t < 14; t++) {
+      const u = (Math.random() * 2 - 1) * p.w * 0.5, v = (Math.random() * 2 - 1) * p.d * 0.5;
+      if (_pInPoly(u, v, p.pts)) return [p.x + u * p.c - v * p.s, p.z + u * p.s + v * p.c];
+    }
+    return [p.x, p.z];
+  }
+  let _nearList = [], _nearPx = 1e9, _nearPz = 1e9;
+  function nearPuddles(px, pz) {
+    if (Math.hypot(px - _nearPx, pz - _nearPz) < 1.25 && _nearList.length) return _nearList;
+    _nearPx = px; _nearPz = pz;
+    const out = [];
+    for (const p of puddleShapes) {
+      const ddx = p.x - px, ddz = p.z - pz, d = Math.hypot(ddx, ddz);
+      if (d < 26 + p.bound) { p._d = Math.max(0, d - p.bound * 0.5); out.push(p); }
+    }
+    out.sort((a, b) => a._d - b._d); if (out.length > 26) out.length = 26;
+    _nearList = out; return out;
+  }
+  let splashRate = 90, rippleRate = 35, splashAcc = 0, rippleAcc = 0;
+  // 雨滴落在水坑：触发一个真实向外扩散的同心圆涟漪 + 2~3 颗小水珠
+  function spawnRainRipple(px, pz) {
+    const list = nearPuddles(px, pz); if (!list.length) return false;
+    let tot = 0; for (const p of list) tot += 1 / (p._d + 3.5);
+    let r = Math.random() * tot, pick = list[0];
+    for (const p of list) { r -= 1 / (p._d + 3.5); if (r <= 0) { pick = p; break; } }
+    const [wx, wz] = randomPointInPuddle(pick);
+    const w = _quality === 'cinematic' ? 1.15 : 1.0;
+    const amp = (1.05 + Math.random() * 0.55) * w;
+    const maxR = (0.22 + Math.random() * 0.22) * w;
+    addRipple(wx, wz, amp, maxR, 0.42 + Math.random() * 0.20, 82 + Math.random() * 44, 0.92 + Math.random() * 0.55, 1);
+    const n = 2 + ((Math.random() * 2) | 0);
+    for (let k = 0; k < n; k++) {
+      const ang = Math.random() * 6.283, sp = 0.18 + Math.random() * 0.5;
+      spawnDrop(wx + (Math.random() - 0.5) * 0.05, pick.y + 0.015, wz + (Math.random() - 0.5) * 0.05, Math.cos(ang) * sp, 0.65 + Math.random() * 0.85, Math.sin(ang) * sp, 0.022 + Math.random() * 0.022, 0.2 + Math.random() * 0.18, 0.5);
+    }
+    return true;
+  }
+  // 雨滴落在干地/湿沥青：不产生任何圆环或贴图，只把水向外溅成小水珠
+  function spawnGroundSplash(px, pz, forced) {
+    let x, z, y;
+    if (forced) { x = forced[0]; z = forced[1]; y = forced[2]; }
+    else {
+      const a = Math.random() * 6.283, rr2 = 1.2 + Math.pow(Math.random(), 0.78) * 13.5;
+      x = px + Math.cos(a) * rr2; z = pz + Math.sin(a) * rr2;
+      if (_inAnyCollider(x, z)) return false;
+      const pd = puddleAt(x, z);
+      y = pd ? pd.y : groundYAt(x, z);
+    }
+    const n = forced ? 4 : (4 + ((Math.random() * 2) | 0));
+    for (let k = 0; k < n; k++) {
+      const ang = Math.random() * 6.283, sp = (0.38 + Math.random() * 0.85) * (forced ? 1.25 : 1);
+      spawnDrop(x + Math.cos(ang) * 0.02, y + 0.02, z + Math.sin(ang) * 0.02, Math.cos(ang) * sp, (0.68 + Math.random() * 0.9) * (forced ? 1.2 : 1), Math.sin(ang) * sp, 0.018 + Math.random() * 0.022, 0.20 + Math.random() * 0.16, 0.56);
+    }
+    return true;
+  }
+  // 子弹命中：打在水坑→强烈水花（竖直水柱 + 向外扩展水幕 + 多圈大涟漪 + 雾化水汽）；打在干地→小幅湿泥水溅
+  function waterBulletImpact(x, z, dx = 0, dz = 0, strength = 1) {
+    const p = puddleAt(x, z);
+    if (!p) {
+      const y = groundYAt(x, z) + 0.02;
+      for (let k = 0; k < 9; k++) {
+        const ang = Math.random() * 6.283, sp = 0.5 + Math.random() * 1.0;
+        spawnDrop(x, y, z, Math.cos(ang) * sp + dx * 0.6, 0.7 + Math.random() * 1.1, Math.sin(ang) * sp + dz * 0.6, 0.02 + Math.random() * 0.028, 0.24 + Math.random() * 0.2, 0.48);
+      }
+      return false;
+    }
+    const y = p.y + 0.015;
+    bulletImpacts++;
+    // 主冲击波包：大半径、快扩散、多圈明显
+    addRipple(x, z, 3.4 * strength, 1.55 + 0.30 * strength, 1.04, 46, 1.65, 4);
+    addRipple(x, z, 1.35 * strength, 0.90, 0.66, 82, 1.18, 3);
+    // 中央竖直水柱：细密水线 + 较大水团，像真实弹着点被砸起的水柱
+    const nJet = Math.round(22 * strength);
+    for (let k = 0; k < nJet; k++) {
+      const ang = Math.random() * 6.283, rad = Math.random() * 0.085, sp = Math.random() * 0.5;
+      spawnDrop(x + Math.cos(ang) * rad, y, z + Math.sin(ang) * rad, Math.cos(ang) * sp, (3.2 + Math.random() * 3.2) * (0.82 + 0.18 * strength), Math.sin(ang) * sp, 0.024 + Math.random() * 0.028, 0.72 + Math.random() * 0.36, 0.92);
+    }
+    for (let k = 0; k < Math.round(5 * strength); k++) {
+      const ang = Math.random() * 6.283, sp = Math.random() * 0.32;
+      spawnDrop(x + Math.cos(ang) * 0.04, y + 0.02, z + Math.sin(ang) * 0.04, Math.cos(ang) * sp, 2.4 + Math.random() * 1.9, Math.sin(ang) * sp, 0.050 + Math.random() * 0.024, 0.6 + Math.random() * 0.28, 0.80);
+    }
+    // 向外翻卷的水幕/水珠
+    const nOut = Math.round(34 * strength);
+    for (let k = 0; k < nOut; k++) {
+      const ang = Math.random() * 6.283, sp = (0.9 + Math.random() * 2.15) * strength;
+      spawnDrop(x + Math.cos(ang) * 0.065, y, z + Math.sin(ang) * 0.065, Math.cos(ang) * sp + dx * 0.5, (1.4 + Math.random() * 2.1) * (0.8 + 0.2 * strength), Math.sin(ang) * sp + dz * 0.5, 0.020 + Math.random() * 0.026, 0.52 + Math.random() * 0.34, 0.88);
+    }
+    // 慢速大水滴 & 水雾微粒
+    for (let k = 0; k < 8; k++) {
+      const ang = Math.random() * 6.283, sp = 0.35 + Math.random() * 0.85;
+      spawnDrop(x + Math.cos(ang) * 0.12, y + 0.04, z + Math.sin(ang) * 0.12, Math.cos(ang) * sp, 1.05 + Math.random() * 1.5, Math.sin(ang) * sp, 0.044 + Math.random() * 0.038, 0.38 + Math.random() * 0.24, 0.30);
+    }
+    return true;
   }
   // 贴地雨雾：大尺寸柔边灰蓝雾团，营造电影式湿冷空气感
   const mistCount = 64; const mistPos = new Float32Array(mistCount * 3), mistSeed = new Float32Array(mistCount);
@@ -3271,6 +3434,7 @@ export async function buildWorld(renderer, scene, opts = {}) {
     const poleMat = new THREE.MeshStandardMaterial({ color: 0x1c2022, roughness: 0.6, metalness: 0.7 });
     const lampMat = new THREE.MeshBasicMaterial({ color: 0xffe2b0, toneMapped: false, fog: true });
     for (const [x, z] of [[-9.5, 53], [9.5, 41], [-9.6, 26], [9.6, 16], [-9.4, -4], [9.4, -12], [-9.5, 78], [9.6, 82]]) {
+      lampRefPos.push([x - Math.sign(x) * 1.1, 8.0, z]);
       const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.13, 8.2, 8), poleMat); pole.position.set(x, 4.1, z); pole.castShadow = true; scene.add(pole);
       const arm = new THREE.Mesh(new THREE.BoxGeometry(1.3, 0.12, 0.12), poleMat); arm.position.set(x - Math.sign(x) * 0.6, 8.1, z); scene.add(arm);
       const lamp = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.16, 0.34), lampMat); lamp.position.set(x - Math.sign(x) * 1.1, 8.0, z); scene.add(lamp);
@@ -3319,31 +3483,40 @@ export async function buildWorld(renderer, scene, opts = {}) {
       rainPos[k + 3] = x + 0.09; rainPos[k + 4] = y - 0.66; rainPos[k + 5] = z - 0.03;
     }
     rainGeo.attributes.position.needsUpdate = true;
-    // 雨滴落地飞溅 + 水圈扩散
+    // BUILD 51：逐滴涟漪事件推进 + 雨滴落水/干地水花生成
     if (_quality !== 'low') {
+      rippleAcc += dt * rippleRate;
+      let rs = 0; while (rippleAcc >= 1 && rs < 10) { rippleAcc -= 1; spawnRainRipple(px, pz); rs++; }
       splashAcc += dt * splashRate;
-      let spawned = 0; while (splashAcc >= 1 && spawned < 14) { splashAcc -= 1; spawnSplash(px, pz); spawned++; }
-      let cnt = 0;
-      for (let i = 0; i < SPLASH_MAX; i++) {
-        const s = SPLASH_RING[i]; if (s.age < 0) continue;
-        s.age += dt; const t = s.age / s.life; if (t >= 1) { s.age = -1; continue; }
-        const grow = 0.045 + (1 - Math.pow(1 - t, 2.4)) * s.r;
-        const fade = Math.pow(1 - t, 1.7);
-        _slP.set(s.x, s.y + 0.006, s.z); _slS.set(grow * 2, 1, grow * 2); _slQ.identity();
-        _slM.compose(_slP, _slQ, _slS); splashMesh.setMatrixAt(cnt, _slM);
-        _slC.setRGB(0.38 * fade, 0.50 * fade, 0.62 * fade); splashMesh.setColorAt(cnt, _slC); cnt++;
+      let gs = 0; while (splashAcc >= 1 && gs < 18) { splashAcc -= 1; spawnGroundSplash(px, pz, null); gs++; }
+    }
+    // 涟漪事件老化 + 选取最显眼/最近的 24 个送入 SSR 着色器做真实法线扰动
+    for (let i = ripEvents.length - 1; i >= 0; i--) { const e = ripEvents[i]; e.age += dt; if (e.age >= e.life) ripEvents.splice(i, 1); }
+    if (rippleA) {
+      const sel = ripEvents.map(e => ({ e, s: e.amp * (e.prio >= 3 ? 2.6 : 1.0) / (1 + 0.032 * Math.hypot(e.x - px, e.z - pz)) })).sort((a, b) => b.s - a.s);
+      for (let i = 0; i < RIP_SHADER_MAX; i++) {
+        const o = i * 4;
+        if (i < sel.length) { const e = sel[i].e; rippleA[o] = e.x; rippleA[o + 1] = e.z; rippleA[o + 2] = e.age; rippleA[o + 3] = e.life; rippleB[o] = e.amp; rippleB[o + 1] = e.maxR; rippleB[o + 2] = e.speed; rippleB[o + 3] = e.k; }
+        else { rippleB[o] = 0; rippleB[o + 1] = 0; rippleB[o + 2] = 0; rippleB[o + 3] = 0; }
       }
-      splashMesh.count = cnt; splashMesh.instanceMatrix.needsUpdate = true; if (splashMesh.instanceColor) splashMesh.instanceColor.needsUpdate = true;
-      // 水珠弹道
-      for (let j = 0; j < SPRAY_MAX; j++) {
-        if (sprayLife[j] <= 0) continue;
-        sprayLife[j] -= dt;
-        if (sprayLife[j] <= 0) { sprayPos[j * 3 + 1] = -999; continue; }
-        sprayVel[j * 3 + 1] -= 6.2 * dt;
-        sprayPos[j * 3] += sprayVel[j * 3] * dt; sprayPos[j * 3 + 1] += sprayVel[j * 3 + 1] * dt; sprayPos[j * 3 + 2] += sprayVel[j * 3 + 2] * dt;
-        if (sprayPos[j * 3 + 1] < 0.05) { sprayLife[j] = 0; sprayPos[j * 3 + 1] = -999; }
+    }
+    // 水珠弹道（重力 9.8；落到地面消失）
+    if (dropPts.visible) {
+      let act = 0;
+      for (let j = 0; j < DROP_MAX; j++) {
+        if (dropLife[j] <= 0) continue;
+        dropLife[j] -= dt;
+        if (dropLife[j] <= 0) { dropPos[j * 3 + 1] = -999; dropSize[j] = 0; dropAlpha[j] = 0; continue; }
+        dropVel[j * 3 + 1] -= 9.8 * dt;
+        dropPos[j * 3] += dropVel[j * 3] * dt; dropPos[j * 3 + 1] += dropVel[j * 3 + 1] * dt; dropPos[j * 3 + 2] += dropVel[j * 3 + 2] * dt;
+        if (dropPos[j * 3 + 1] < 0.048) { dropLife[j] = 0; dropPos[j * 3 + 1] = -999; dropSize[j] = 0; dropAlpha[j] = 0; continue; }
+        const lk = dropLife[j] / dropMaxLife[j];
+        dropAlpha[j] = dropBaseA[j] * Math.min(1, lk * 2.6);
+        dropSize[j] = dropBaseS[j] * (0.68 + 0.32 * Math.min(1, lk * 3.2));
+        act++;
       }
-      sprayGeo.attributes.position.needsUpdate = true;
+      dropActiveCount = act;
+      dropGeo.attributes.position.needsUpdate = true; dropGeo.attributes.aSize.needsUpdate = true; dropGeo.attributes.aAlpha.needsUpdate = true;
     }
     // 贴地雨雾漂移
     if (mist.visible) {
@@ -3380,10 +3553,9 @@ export async function buildWorld(renderer, scene, opts = {}) {
     rainActive = low ? 560 : (q === 'medium' ? (isMobile ? 820 : 1050) : (high ? (isMobile ? 1500 : 2300) : (isMobile ? 2400 : 3200)));
     rainGeo.setDrawRange(0, rainActive * 2);
     rainMat.opacity = cine ? 0.26 : (high ? 0.29 : 0.24);
-    splashRate = low ? 16 : (q === 'medium' ? 34 : (high ? 64 : 125));
-    splashMesh.visible = !low; sprayPts.visible = !low;
-    splashMat.opacity = cine ? 0.52 : 0.46;
-    sprayMat.size = cine ? 0.24 : 0.20;
+    splashRate = low ? 30 : (q === 'medium' ? 72 : (high ? 112 : 185));
+    rippleRate = low ? 6 : (q === 'medium' ? 27 : (high ? 44 : 80));
+    dropPts.visible = !low;
     mist.visible = !low; mistMat.opacity = cine ? 0.095 : (high ? 0.055 : 0.03);
     mistMat.size = cine ? 15 : 12;
     if (skyMat) skyMat.uniforms.uCine.value = cine ? 1 : (high ? 0.35 : 0);
@@ -3395,13 +3567,15 @@ export async function buildWorld(renderer, scene, opts = {}) {
       if (m.normalScale) m.normalScale.set(cine ? 2.15 : 1.95, cine ? 2.15 : 1.95);
     }
     if (puddleMat) {
-      puddleMat.normalScale.setScalar(cine ? 1.28 : (high ? 1.0 : 0.85));
-      puddleMat.envMapIntensity = cine ? 2.35 : (high ? 2.15 : 1.9);
-      puddleMat.roughness = cine ? 0.032 : 0.045;
+      puddleMat.envMapIntensity = cine ? 0.54 : (high ? 0.46 : 0.40);
+      puddleMat.roughness = cine ? 0.085 : 0.11;
+      puddleMat.opacity = cine ? 0.88 : 0.86;
     }
     scene.environmentIntensity = cine ? 0.66 : (high ? 0.62 : 0.56);
     sun.intensity = cine ? 2.28 : 2.15; hemi.intensity = cine ? 1.36 : 1.32; fill.intensity = cine ? 0.98 : 0.92; rim.intensity = cine ? 0.90 : 0.84;
   }
+  function setViewportH(h) { dropMat.uniforms.uPx.value = Math.max(240, h) * 0.60; }
+  function waterDebug() { return { puddles: puddleShapes.length, ripples: ripEvents.length, rippleSpawned: rippleSpawnedTotal, drops: dropActiveCount, bulletImpacts, near: _nearList.length, dropPx: dropMat.uniforms.uPx.value }; }
   function districtAt(x, z) {
     let best = null, bestD = 1e9;
     for (const d of DISTRICTS) { if (x >= d.x0 && x <= d.x1 && z >= d.z0 && z <= d.z1) { const cx = (d.x0 + d.x1) / 2, cz = (d.z0 + d.z1) / 2; const dd = Math.hypot(x - cx, z - cz) + (d.id === 'mainroad' ? 30 : 0); if (dd < bestD) { bestD = dd; best = d; } } }
@@ -3409,5 +3583,5 @@ export async function buildWorld(renderer, scene, opts = {}) {
   }
 
   onProgress({ stage: 'map', p: 0.9 });
-  return { colliders, mapRects, spawnPoints, districts: DISTRICTS, sun, hemi, fill, rim, dust, lampLights, lampDefs, update, setQuality, districtAt, sunDir: SUN_DIR, FOG_COLOR, triCount, staticChunkCount, instChunkCount, protoPrimCount, rawProtoPrimCount, mergedProtoCount, mats: M, puddleMat, rippleTex, ssrMaskTex, ssrMaskHalf: 160, outerSeaMat, get quality() { return _quality; } };
+  return { colliders, mapRects, spawnPoints, districts: DISTRICTS, sun, hemi, fill, rim, dust, lampLights, lampDefs, update, setQuality, districtAt, sunDir: SUN_DIR, FOG_COLOR, triCount, staticChunkCount, instChunkCount, protoPrimCount, rawProtoPrimCount, mergedProtoCount, mats: M, puddleMat, rippleTex, ssrMaskTex, ssrMaskHalf: 160, outerSeaMat, puddleAt, waterBulletImpact, puddleShapes, rippleA, rippleB, setViewportH, waterDebug, lampRefPos, get quality() { return _quality; } };
 }

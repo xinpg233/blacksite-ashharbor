@@ -30,7 +30,7 @@ canvas{display:block}
 #fx-lowhp{position:absolute;inset:0;pointer-events:none;z-index:3;opacity:0;background:radial-gradient(ellipse at center,rgba(0,0,0,0) 50%,rgba(90,5,0,.6) 100%)}
 #fx-focus{position:absolute;inset:0;pointer-events:none;z-index:3;opacity:0;transition:opacity .25s;background:radial-gradient(ellipse at center,rgba(70,160,255,.05) 30%,rgba(30,90,200,.38) 100%);backdrop-filter:saturate(.55) hue-rotate(-8deg)}
 #fx-overload{position:absolute;inset:0;pointer-events:none;z-index:3;opacity:0;transition:opacity .2s;box-shadow:inset 0 0 120px rgba(255,140,30,.45)}
-#scopeOverlay{position:absolute;inset:0;pointer-events:none;z-index:4;background:radial-gradient(circle at center,rgba(0,0,0,0) 31%,rgba(0,0,0,.55) 33%,#030303 36%);display:none}
+#scopeOverlay{display:none!important}
 #scopeOverlay.on{display:block}
 #scopeOverlay .s-v{position:absolute;left:50%;top:0;bottom:0;width:1px;background:rgba(0,0,0,.85)}
 #scopeOverlay .s-h{position:absolute;top:50%;left:0;right:0;height:1px;background:rgba(0,0,0,.85)}
@@ -477,7 +477,7 @@ body.touch.editmode #hudBR, body.touch.editmode #hudTL, body.touch.editmode #hud
   setTimeout(function(){ try{ var t=document.getElementById('loadText'); if(t && !window.__ready && t.textContent.indexOf('出错')<0){ t.textContent='加载较慢，请检查网络（点此刷新重试）'; t.style.cursor='pointer'; t.onclick=function(){ location.reload(); }; } }catch(e){} }, 20000);
 })();
 </script>
-<script type="importmap">{"imports":{"three":"./vendor/three.module.js","three/addons/":"./vendor/jsm/","app/world":"./src/world.js?v=50","app/weapons":"./src/weapons.js?v=50","app/player":"./src/player.js?v=50","app/enemies":"./src/enemies.js?v=50","app/audio":"./src/audio.js?v=50","app/settings":"./src/settings.js?v=50","addons/postprocessing/MaskPass.js":"./vendor/jsm/postprocessing/MaskPass.js","addons/postprocessing/Pass.js":"./vendor/jsm/postprocessing/Pass.js","addons/postprocessing/ShaderPass.js":"./vendor/jsm/postprocessing/ShaderPass.js","addons/shaders/CopyShader.js":"./vendor/jsm/shaders/CopyShader.js","addons/shaders/LuminosityHighPassShader.js":"./vendor/jsm/shaders/LuminosityHighPassShader.js","addons/shaders/OutputShader.js":"./vendor/jsm/shaders/OutputShader.js","addons/utils/BufferGeometryUtils.js":"./vendor/jsm/utils/BufferGeometryUtils.js","addons/utils/SkeletonUtils.js":"./vendor/jsm/utils/SkeletonUtils.js"}}</script>
+<script type="importmap">{"imports":{"three":"./vendor/three.module.js","three/addons/":"./vendor/jsm/","app/world":"./src/world.js?v=51","app/weapons":"./src/weapons.js?v=51","app/player":"./src/player.js?v=51","app/enemies":"./src/enemies.js?v=51","app/audio":"./src/audio.js?v=51","app/settings":"./src/settings.js?v=51","addons/postprocessing/MaskPass.js":"./vendor/jsm/postprocessing/MaskPass.js","addons/postprocessing/Pass.js":"./vendor/jsm/postprocessing/Pass.js","addons/postprocessing/ShaderPass.js":"./vendor/jsm/postprocessing/ShaderPass.js","addons/shaders/CopyShader.js":"./vendor/jsm/shaders/CopyShader.js","addons/shaders/LuminosityHighPassShader.js":"./vendor/jsm/shaders/LuminosityHighPassShader.js","addons/shaders/OutputShader.js":"./vendor/jsm/shaders/OutputShader.js","addons/utils/BufferGeometryUtils.js":"./vendor/jsm/utils/BufferGeometryUtils.js","addons/utils/SkeletonUtils.js":"./vendor/jsm/utils/SkeletonUtils.js"}}</script>
 </head>
 <body>
 <div id="app">
@@ -568,7 +568,7 @@ body.touch.editmode #hudBR, body.touch.editmode #hudTL, body.touch.editmode #hud
   <!-- ================= 暂停 / 设置 / 改装 ================= -->
   <div id="pause" class="overlay hidden">
     <div class="ov-box">
-      <div class="ov-title" id="pauseTitle">已暂停 <small id="pauseSub">ASH HARBOR · 灰烬港区 · BUILD 50</small></div>
+      <div class="ov-title" id="pauseTitle">已暂停 <small id="pauseSub">ASH HARBOR · 灰烬港区 · BUILD 51</small></div>
       <div class="pause-grid">
         <div class="pause-nav">
           <button class="btn active" data-pane="main" id="navMain">继续游戏</button>
@@ -710,7 +710,7 @@ body.touch.editmode #hudBR, body.touch.editmode #hudTL, body.touch.editmode #hud
         <button class="btn" id="btnMenuHelp">操作说明</button>
       </div>
     </div>
-    <div id="menuFoot">写实素材：Poly Haven CC0 · BLACKSITE RANGE 武器模型 · 个人配置自动保存与导出/导入 · 步枪/手枪采样降噪 · 真实枪声采样 + 加长混响/低频尾音 · 碰撞箱与模型精确对齐 · 无畏契约原版 1~4 杀确认音降半八度 + 普通 5 连杀及以后整体高一个半音 + 官方 5th/6th 五杀音仅用于每波最后一杀 + 同调去头钟声尾音 + 大厅深混响 + 超 5 杀外圈公转自转五角星 + 手机端抗锯齿与高分辨率渲染 · 霰弹枪 15/12 弹丸强化 + 收缩散布 · 分类音量独立调节 · 战术手套视图 · 进度自动保存 · 2K PBR 贴图/扫描植被/建筑收口/SSAO+SSR 湿面反射/战损枪械材质 · 局域积水 SSR 反射 · 强光降曝 · 写实做旧金属枪械 · 写实特战兵可控角色与双臂 IK 持枪 · 地面弹孔修复 · 外围近景与远景巨构天际线 · 真第一人称写实特战兵持枪 · 全覆面重装特战装备 · 高细节武装四旋翼浮游炮 · 智械哨兵与风格化感染者 · 不可见分块视锥剔除 · 湿润地面/雨滴飞溅/水坑涟漪 · 外围街道立面精细化 · 电影档位（超采样/电影调色/变形拉丝/体积光/雨雾） · BUILD 50</div>
+    <div id="menuFoot">写实素材：Poly Haven CC0 · BLACKSITE RANGE 武器模型 · 个人配置自动保存与导出/导入 · 步枪/手枪采样降噪 · 真实枪声采样 + 加长混响/低频尾音 · 碰撞箱与模型精确对齐 · 无畏契约原版 1~4 杀确认音降半八度 + 普通 5 连杀及以后整体高一个半音 + 官方 5th/6th 五杀音仅用于每波最后一杀 + 同调去头钟声尾音 + 大厅深混响 + 超 5 杀外圈公转自转五角星 + 手机端抗锯齿与高分辨率渲染 · 霰弹枪 15/12 弹丸强化 + 收缩散布 · 分类音量独立调节 · 战术手套视图 · 进度自动保存 · 2K PBR 贴图/扫描植被/建筑收口/SSAO+SSR 湿面反射/战损枪械材质 · 局域积水 SSR 反射 · 强光降曝 · 写实做旧金属枪械 · 写实特战兵可控角色与双臂 IK 持枪 · 地面弹孔修复 · 外围近景与远景巨构天际线 · 真第一人称写实特战兵持枪 · 全覆面重装特战装备 · 高细节武装四旋翼浮游炮 · 智械哨兵与风格化感染者 · 不可见分块视锥剔除 · 湿润地面/雨滴飞溅/水坑涟漪 · 外围街道立面精细化 · 电影档位（超采样/电影调色/变形拉丝/体积光/雨雾） · 第一人称双臂握枪校准（右手握把/左手托护木、肩锚随开镜收拢） · BUILD 51</div>
   </div>
 
   <!-- ================= 加载 ================= -->
@@ -718,12 +718,12 @@ body.touch.editmode #hudBR, body.touch.editmode #hudTL, body.touch.editmode #hud
     <h1>黑域协议 <em>BLACKSITE</em></h1>
     <div id="loadTrack"><div id="loadBar"></div></div>
     <div id="loadText">正在接入灰烬港区…</div>
-    <div id="loadVer">BUILD 50</div>
+    <div id="loadVer">BUILD 51</div>
   </div>
 
   <div id="toast"></div>
   <div id="rotateHint"><div class="ico">▭</div><div>建议横屏游玩 · 获得完整视野与操作空间</div></div>
 </div>
-<script type="module" src="./src/main.js?v=50"></script>
+<script type="module" src="./src/main.js?v=51"></script>
 </body>
 </html>

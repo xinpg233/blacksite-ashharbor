@@ -14,8 +14,8 @@ export const WEAPONS = {
     unlockLv: 0,
     rpm: 300, dmg: 42, headMul: 2.5, pellets: 1, mag: 9, reserve: 45, reload: 1.4,
     hipSpread: 0.020, adsSpread: 0.0028, moveSpread: 0.018, bloom: 0.007, maxBloom: 0.035,
-    recoilPitch: 0.048, recoilYaw: 0.018, kick: 1.0, adsFov: 60, adsTime: 0.16,
-    hipPos: [0.185, -0.172, -0.445], hipRot: [0.02, 0.055, -0.015], adsEyeZ: -0.275, flashSize: 0.105,
+    recoilPitch: 0.048, recoilYaw: 0.018, kick: 1.0, adsFov: 54, adsTime: 0.16,
+    hipPos: [0.185, -0.172, -0.445], hipRot: [0.02, 0.055, -0.015], adsEyeZ: -0.235, flashSize: 0.105,
     desc: '可靠、轻便、弹匣小。升级提升伤害与弹容量。',
   },
   mp9: {
@@ -24,8 +24,8 @@ export const WEAPONS = {
     unlockLv: 2,
     rpm: 760, dmg: 23, headMul: 2.0, pellets: 1, mag: 36, reserve: 216, reload: 1.55,
     hipSpread: 0.021, adsSpread: 0.0042, moveSpread: 0.014, bloom: 0.0032, maxBloom: 0.042,
-    recoilPitch: 0.0105, recoilYaw: 0.0048, kick: 0.55, adsFov: 62, adsTime: 0.14,
-    hipPos: [0.165, -0.172, -0.365], hipRot: [0.015, 0.02, 0.0], adsEyeZ: -0.215, flashSize: 0.10,
+    recoilPitch: 0.0105, recoilYaw: 0.0048, kick: 0.55, adsFov: 52, adsTime: 0.14,
+    hipPos: [0.165, -0.172, -0.365], hipRot: [0.015, 0.02, 0.0], adsEyeZ: -0.195, flashSize: 0.10,
     desc: '高射速近战压制（射速已修正为 760 RPM）。',
   },
   m890: {
@@ -34,8 +34,8 @@ export const WEAPONS = {
     unlockLv: 4,
     rpm: 78, dmg: 23, headMul: 1.6, pellets: 15, mag: 8, reserve: 40, reload: 2.3,
     hipSpread: 0.036, adsSpread: 0.016, moveSpread: 0.014, bloom: 0, maxBloom: 0,
-    recoilPitch: 0.06, recoilYaw: 0.02, kick: 2.4, adsFov: 64, adsTime: 0.18,
-    hipPos: [0.185, -0.185, -0.40], hipRot: [0.015, 0.01, 0.0], adsEyeZ: -0.245, flashSize: 0.17,
+    recoilPitch: 0.06, recoilYaw: 0.02, kick: 2.4, adsFov: 57, adsTime: 0.18,
+    hipPos: [0.185, -0.185, -0.40], hipRot: [0.015, 0.01, 0.0], adsEyeZ: -0.235, flashSize: 0.17,
     desc: '15 颗弹丸的近距离清场利器，收紧散布可兼顾中距离。',
   },
   aa12: {
@@ -44,8 +44,8 @@ export const WEAPONS = {
     unlockLv: 11,
     rpm: 280, dmg: 9, headMul: 1.45, pellets: 12, mag: 12, reserve: 60, reload: 2.6,
     hipSpread: 0.044, adsSpread: 0.024, moveSpread: 0.014, bloom: 0.003, maxBloom: 0.02,
-    recoilPitch: 0.036, recoilYaw: 0.02, kick: 1.6, adsFov: 66, adsTime: 0.18,
-    hipPos: [0.185, -0.185, -0.40], hipRot: [0.015, 0.01, 0.0], adsEyeZ: -0.245, flashSize: 0.16,
+    recoilPitch: 0.036, recoilYaw: 0.02, kick: 1.6, adsFov: 59, adsTime: 0.18,
+    hipPos: [0.185, -0.185, -0.40], hipRot: [0.015, 0.01, 0.0], adsEyeZ: -0.235, flashSize: 0.16,
     desc: '12 颗弹丸的弹匣供弹全自动霰弹枪，近距离压制尸群。',
   },
   vx47: {
@@ -54,8 +54,8 @@ export const WEAPONS = {
     unlockLv: 7,
     rpm: 620, dmg: 34, headMul: 2.25, pellets: 1, mag: 30, reserve: 150, reload: 1.95,
     hipSpread: 0.026, adsSpread: 0.0022, moveSpread: 0.02, bloom: 0.004, maxBloom: 0.045,
-    recoilPitch: 0.017, recoilYaw: 0.0075, kick: 1.25, adsFov: 50, adsTime: 0.2,
-    hipPos: [0.175, -0.185, -0.385], hipRot: [0.015, 0.015, 0.0], adsEyeZ: -0.225, flashSize: 0.13,
+    recoilPitch: 0.017, recoilYaw: 0.0075, kick: 1.25, adsFov: 44, adsTime: 0.2,
+    hipPos: [0.175, -0.185, -0.385], hipRot: [0.015, 0.015, 0.0], adsEyeZ: -0.210, flashSize: 0.13,
     desc: '全息瞄具主力步枪，中距离全能。',
   },
   ax338: {
@@ -64,9 +64,9 @@ export const WEAPONS = {
     unlockLv: 9,
     rpm: 44, dmg: 175, headMul: 2.8, pellets: 1, mag: 5, reserve: 25, reload: 2.8,
     hipSpread: 0.06, adsSpread: 0.0004, moveSpread: 0.03, bloom: 0, maxBloom: 0,
-    recoilPitch: 0.075, recoilYaw: 0.02, kick: 3.0, adsFov: 14, adsTime: 0.3,
-    hipPos: [0.195, -0.192, -0.41], hipRot: [0.015, 0.01, 0.0], adsEyeZ: -0.240, flashSize: 0.16,
-    desc: '8 倍高倍镜，开镜全屏瞄准，一枪定音。',
+    recoilPitch: 0.075, recoilYaw: 0.02, kick: 3.0, adsFov: 36, adsTime: 0.3,
+    hipPos: [0.195, -0.192, -0.41], hipRot: [0.015, 0.01, 0.0], adsEyeZ: -0.150, flashSize: 0.16,
+    desc: '真实 3D 高倍光学瞄准镜，举枪贴镜即瞄，一枪定音。',
   },
 };
 
@@ -360,7 +360,7 @@ export class WeaponView {
     if (this.adsBlend < 0.002) this.adsBlend = 0; if (this.adsBlend > 0.998) this.adsBlend = 1;
     const s = this.adsBlend * this.adsBlend * (3 - 2 * this.adsBlend); // smoothstep
     this.scoped = def.sight === 'scope' && s > 0.8;
-    rig.pivot.visible = this.activeId === def.id && !this.scoped;
+    rig.pivot.visible = this.activeId === def.id; // BUILD 51：真实 3D 瞄准镜保持可见，不再切黑屏遮罩
 
     // 摆动 (鼠标视角影响)
     const swayK = THREE.MathUtils.lerp(1, 0.28, s);

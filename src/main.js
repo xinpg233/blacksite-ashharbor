@@ -177,12 +177,14 @@ const SSAOShader = {
     radius: { value: 0.95 }, intensity: { value: 0.96 },
     ssrStrength: { value: 0.82 }, ssrSteps: { value: 18 },
     tSSRMask: { value: null }, ssrMaskHalf: { value: 160.0 }, time: { value: 0 }, cine: { value: 0 },
+    uRipA: { value: null }, uRipB: { value: null }, uLampPos: { value: null }, // BUILD 51：逐滴涟漪事件 + 路灯水面倒影
   },
   vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
   fragmentShader: `
     uniform sampler2D tDiffuse; uniform sampler2D tDepth; uniform sampler2D tSSRMask; uniform vec2 res;
     uniform float cameraNear, cameraFar, radius, intensity, ssrStrength, ssrSteps, ssrMaskHalf, time, cine;
     uniform mat4 projInv, proj, view, camWorld; uniform vec3 camPos;
+    uniform vec4 uRipA[24]; uniform vec4 uRipB[24]; uniform vec4 uLampPos[8];
     varying vec2 vUv;
     float readD(vec2 uv){ return texture2D(tDepth, uv).x; }
     vec3 viewPos(vec2 uv, float d){ vec4 p = projInv * vec4(uv * 2.0 - 1.0, d * 2.0 - 1.0, 1.0); return p.xyz / p.w; }
@@ -249,32 +251,40 @@ const SSAOShader = {
           float mask = 0.0;
           if (muv.x >= 0.0 && muv.x <= 1.0 && muv.y >= 0.0 && muv.y <= 1.0) mask = texture2D(tSSRMask, muv).r;
           float wN = vnoise(wp.xz * 0.42) * 0.62 + vnoise(wp.xz * 1.35 + 4.3) * 0.38;
-          float puddle = smoothstep(0.08, 0.52, mask);
-          float wet = puddle * (0.86 + 0.14 * wN);
-          // BUILD 50：水坑中的实时雨滴涟漪扰动法线（电影档更明显），反射会随雨点打散、抖动
+          // BUILD 51：水坑遮罩边缘从多边形精确生成，不再用大范围模糊椭圆（避免白斑扩出水面）
+          float puddle = smoothstep(0.22, 0.78, mask);
+          float wet = puddle * (0.94 + 0.06 * wN);
+          // BUILD 51：真实逐滴涟漪——每个雨滴/子弹命中都是一个独立向外扩散的衰减波包（含多圈波峰），叠加干涉
           vec2 ripN = vec2(0.0);
           if (puddle > 0.01) {
-            vec2 rc = wp.xz * 0.85; vec2 cell = floor(rc); vec2 fc = fract(rc) - 0.5;
-            float ph = hash21(cell + 3.7);
-            float tt = fract(time * 1.15 + ph);
-            float dd = length(fc) * 2.0;
-            float ring = sin((dd - tt * 0.95) * 28.0) * exp(-dd * 2.6) * smoothstep(1.0, 0.15, tt) * smoothstep(0.98, 0.12, dd);
-            ripN = fc * ring * (0.42 + 0.36 * cine) * puddle;
-            // 第二层错位雨圈
-            vec2 rc2 = wp.xz * 1.63 + 11.3; vec2 cell2 = floor(rc2); vec2 fc2 = fract(rc2) - 0.5;
-            float tt2 = fract(time * 1.85 + hash21(cell2));
-            float dd2 = length(fc2) * 2.0;
-            float ring2 = sin((dd2 - tt2 * 0.9) * 36.0) * exp(-dd2 * 3.0) * smoothstep(1.0, 0.1, tt2) * smoothstep(0.95, 0.1, dd2);
-            ripN += fc2 * ring2 * 0.30 * puddle;
+            for (int i = 0; i < 24; i++) {
+              vec4 A = uRipA[i]; vec4 B = uRipB[i];
+              if (B.x <= 0.0001) break;
+              float age = A.z; float life = A.w; float r = length(wp.xz - A.xy);
+              float front = max(B.z * age, 0.0001);
+              float inside = front - r; // >0 表示在领先波前内侧（尾随波列）
+              if (inside > -0.035 && inside < B.y * 1.06) {
+                float lifeK = clamp(1.0 - age / max(life, 0.001), 0.0, 1.0);
+                float Np = clamp(B.y * B.w * 0.34, 9.0, 24.0);
+                float envR = exp(-max(inside, 0.0) * B.w / Np);
+                float envT = smoothstep(0.0, 0.045, age) * pow(lifeK, 1.35) * smoothstep(0.0, 0.055, front) * smoothstep(-0.035, 0.015, inside);
+                float ph = inside * B.w;
+                float grad = -B.x * envR * envT * cos(ph) * B.w * 0.0072;
+                vec2 dv = wp.xz - A.xy;
+                ripN += (dv / max(r, 0.018)) * grad;
+              }
+            }
+            // 雨滴落水中心微凸起（轻量），让每个波源有个亮核
+            float rl = length(ripN); if (rl > 1.9) ripN *= 1.9 / rl;
           }
           vec3 V = normalize(camPos - wp);
-          vec3 N = normalize(vec3(wn.x * 0.28 + ripN.x, 1.0, wn.z * 0.28 + ripN.y));
+          vec3 N = normalize(vec3(wn.x * 0.22 + ripN.x, 1.0, wn.z * 0.22 + ripN.y));
           vec3 R = reflect(-V, N); if (R.y < 0.02) R.y = 0.02; R = normalize(R);
           float cosT = max(dot(N, V), 0.0);
           float fres = 0.10 + 0.90 * pow(1.0 - cosT, 3.1);
           // 非积水地面：仅保留一层低强度湿膜柔光（不形成镜面倒影），避免整片地面像镜子
           float film = 0.0;
-          float rAmt = ((0.24 + 0.76 * fres) * wet) * ground * ssrStrength;
+          float rAmt = ((0.27 + 0.73 * fres) * wet) * ground * ssrStrength;
           if (rAmt > 0.012) {
             float jitter = hash21(vUv * res + 17.0) - 0.5;
             // BUILD 48：把 view/proj 变换提到循环外（视空间起点 + 视空间方向），步进内每步只做 1 次矩阵乘法，
@@ -313,8 +323,25 @@ const SSAOShader = {
               vec3 refl = hitCol * (0.70 + 0.42 * wet);
               col = mix(col, col * 0.60 + refl * 1.0, clamp(rAmt * ed.x * ed.y * fadeFar * (0.84 + 0.36 * wet), 0.0, 0.82));
             } else {
-              col += vec3(0.11, 0.135, 0.16) * (wet * 0.8 + film * 1.0) * rAmt * (0.9 + 0.2 * cine);
+              // 未命中屏幕物体时反射阴雨夜空：亮度随扰动后的反射方向 R.y 变化，涟漪波峰波谷在水面显出冷色明暗环
+              float cloud = vnoise(wp.xz * 0.32 + 7.3) * 0.62 + vnoise(wp.xz * 0.91 + 2.1) * 0.38;
+              vec3 skyRefl = mix(vec3(0.016, 0.022, 0.029), vec3(0.125, 0.155, 0.190), smoothstep(-0.02, 0.60, R.y));
+              skyRefl *= 0.72 + 0.62 * cloud;
+              col = mix(col, col * 0.55 + skyRefl, clamp(rAmt * 0.64 * wet, 0.0, 0.52));
+              col += vec3(0.050, 0.066, 0.084) * (wet * 0.50 + film * 1.0) * rAmt * (0.9 + 0.2 * cine);
+              col += vec3(0.045, 0.058, 0.072) * clamp(length(ripN) * 0.42, 0.0, 0.55) * wet;
             }
+            // BUILD 51：路灯在水面的真实镜面高光——反射方向与灯方向对齐时产生暖色光柱，涟漪法线会让光斑碎成闪动的光点/光环
+            vec3 lampTint = vec3(0.0);
+            for (int i = 0; i < 8; i++) {
+              vec4 LP = uLampPos[i]; if (LP.w < 0.5) break;
+              vec3 dl = LP.xyz - wp; float d2 = dot(dl.xz, dl.xz);
+              vec3 Ld = normalize(dl);
+              float sd = max(dot(R, Ld), 0.0);
+              float gl = pow(sd, 24.0) * 0.42 + pow(sd, 170.0) * 2.6;
+              lampTint += vec3(1.0, 0.69, 0.38) * gl * (30.0 / (d2 + 20.0));
+            }
+            col += lampTint * puddle * wet * ground * (0.50 + 0.08 * cine);
           }
         }
       }
@@ -371,6 +398,8 @@ function setupComposer() {
   // BUILD 49：绑定世界空间反射遮罩（积水/井盖/油渍）；无世界纹理时用 1×1 黑纹理兜底
   if (world && world.ssrMaskTex) { ssaoPass.uniforms.tSSRMask.value = world.ssrMaskTex; ssaoPass.uniforms.ssrMaskHalf.value = world.ssrMaskHalf || 160; }
   else { const td = new Uint8Array([0, 0, 0, 255]); const ft = new THREE.DataTexture(td, 1, 1); ft.needsUpdate = true; ssaoPass.uniforms.tSSRMask.value = ft; }
+  if (world && world.rippleA && world.rippleB) { ssaoPass.uniforms.uRipA.value = world.rippleA; ssaoPass.uniforms.uRipB.value = world.rippleB; }
+  { const lp = new Float32Array(32); const src = (world && world.lampRefPos) || []; for (let i = 0; i < Math.min(8, src.length); i++) { lp[i * 4] = src[i][0]; lp[i * 4 + 1] = src[i][1]; lp[i * 4 + 2] = src[i][2]; lp[i * 4 + 3] = 1; } ssaoPass.uniforms.uLampPos.value = lp; }
   composer.addPass(ssaoPass);
   ssrPass = ssaoPass; // BUILD 47：SSR 与 SSAO 合并为同一全屏合成级 Pass（深度只读一次）
   bloomPass = new UnrealBloomPass(new THREE.Vector2(window.innerWidth, window.innerHeight), 0.16, 0.50, 0.93);
@@ -385,6 +414,7 @@ function setupComposer() {
 function resize() {
   const w = Math.max(2, window.innerWidth), h = Math.max(2, window.innerHeight);
   renderer.setSize(w, h, false);
+  if (world && world.setViewportH) world.setViewportH(renderer.domElement.height);
   camera.aspect = w / h; camera.updateProjectionMatrix();
   weapons.resize(w / h);
   if (composer) {
@@ -1089,7 +1119,9 @@ function fireWeaponShot(def) {
       const hitGround = groundT <= wallT + 0.001 && groundT < range;
       const pt = origin.clone().addScaledVector(dir, wallT);
       if (hitGround) pt.y = groundSurfaceY(pt.x, pt.z) + 0.004;
-      if (p < holeLimit) { spawnBulletHole(pt, hitGround ? _groundNormal : dir); if (p < 3) spawnSpark(pt); hitWallAny = true; }
+      const wetHit = hitGround && world && world.waterBulletImpact ? world.waterBulletImpact(pt.x, pt.z, dir.x, dir.z, shotgun ? 0.8 : 1.0) : false;
+      if (p < holeLimit && !wetHit) { spawnBulletHole(pt, hitGround ? _groundNormal : dir); if (p < 3) spawnSpark(pt); hitWallAny = true; }
+      else if (wetHit && p < 3) spawnSpark(pt);
     }
   }
   let killedAny = false, headAny = false;
@@ -1936,7 +1968,7 @@ function updateHUD(dt) {
   }
   if (hudCache.adsCls !== weapons.adsBlend > 0.7) { hudCache.adsCls = weapons.adsBlend > 0.7; $('crosshair').classList.toggle('ads', hudCache.adsCls); }
   // 望远镜遮罩
-  if (hudCache.scoped !== weapons.scoped) { hudCache.scoped = weapons.scoped; $('scopeOverlay').classList.toggle('on', weapons.scoped); }
+  // BUILD 51：狙击枪使用枪上真实 3D 镜筒/分划板，不再显示全屏黑遮罩 #scopeOverlay
   // 特效遮罩
   const focusOn = combat.focusT > 0 ? 1 : 0;
   if (hudCache.focusOn !== focusOn) { hudCache.focusOn = focusOn; $('fx-focus').style.opacity = focusOn ? '0.85' : '0'; }
@@ -2290,7 +2322,7 @@ function bindSettingsUI() {
   // 个人配置档案按钮
   $('btnCfgExport').addEventListener('click', () => {
     $('cfgIo').classList.remove('hidden'); $('cfgIoTitle').textContent = '导出配置档案';
-    const code = exportSettingsCode(settings, 50), ta = $('cfgIoText'); ta.value = code; ta.select();
+    const code = exportSettingsCode(settings, 51), ta = $('cfgIoText'); ta.value = code; ta.select();
     setCfgMsg('配置码已生成，正在复制…', true);
     copyCfgText(code).then(copied => setCfgMsg(copied ? '配置码已生成并复制，可粘贴到其他设备导入' : '配置码已生成，点「复制配置码」或「下载 JSON」保存', true));
     audio.mech('ui');
@@ -2302,12 +2334,12 @@ function bindSettingsUI() {
   });
   $('btnCfgClose').addEventListener('click', () => { $('cfgIo').classList.add('hidden'); });
   $('btnCfgCopy').addEventListener('click', () => {
-    const ta = $('cfgIoText'); if (!ta.value.trim()) { ta.value = exportSettingsCode(settings, 50); }
+    const ta = $('cfgIoText'); if (!ta.value.trim()) { ta.value = exportSettingsCode(settings, 51); }
     copyCfgText(ta.value).then(ok => setCfgMsg(ok ? '已复制到剪贴板' : '复制失败，请长按 / 手动全选复制', ok));
   });
   $('btnCfgDownload').addEventListener('click', () => {
     try {
-      const blob = new Blob([exportSettingsJson(settings, 50)], { type: 'application/json' });
+      const blob = new Blob([exportSettingsJson(settings, 51)], { type: 'application/json' });
       const d = new Date(), p = (n) => String(n).padStart(2, '0');
       const name = `blacksite-profile-BUILD49-${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}.json`;
       const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name;

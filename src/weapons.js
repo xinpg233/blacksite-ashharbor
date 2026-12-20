@@ -287,7 +287,7 @@ function addGunDetailParts(root, id, def) {
   // 4a) 机匣侧面刻字（真实枪械铭文：型号 + 口径）
   const texts = { k50: ['K-50', '9×19MM · ASHHARBOR ARMORY'], mp9: ['MP-9', '9×19MM · RUSTTIDE DEFENSE'], m890: ['M890', '12 GA · PUMP ACTION'], vx47: ['VX-47', '5.56×45 · ASHHARBOR ARMORY'], ax338: ['AX-338', '.338 LM · BOLT ACTION'], aa12: ['AA-12', '12 GA · AUTO SHOTGUN'] };
   const tx = texts[id] || ['RUSTTIDE', 'ASHHARBOR ARMORY'];
-  const lblMat = new THREE.MeshStandardMaterial({ map: makeEngravingTexture(tx[0], tx[1]), transparent: true, opacity: 0.9, roughness: 0.46, metalness: 0.55, envMapIntensity: 0.8, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 });
+  const lblMat = new THREE.MeshStandardMaterial({ map: makeEngravingTexture(tx[0], tx[1]), color: 0xa6a299, transparent: true, opacity: 0.62, roughness: 0.58, metalness: 0.35, envMapIntensity: 0.45, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 });
   const lbl = new THREE.Mesh(new THREE.PlaneGeometry(sz.x > 0.16 ? 0.072 : 0.050, sz.x > 0.16 ? 0.018 : 0.013), lblMat);
   lbl.name = 'GS_EngravingPlate';
   const ejp = ej ? ej.position.clone() : new THREE.Vector3(0.02, 0.02, 0);

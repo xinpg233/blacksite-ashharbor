@@ -384,11 +384,30 @@ export function decorateFPArms(root) {
     if (!m) return;
     const n = (m.name || '');
     if (/Sleeve/i.test(n)) {
-      // 压低迷彩明度 + 去饱和（乘冷灰偏置，保留原布纹/褶皱贴图）
-      m.color.setRGB(0.46, 0.49, 0.45);
+      // BUILD 60：压低迷彩明度 + 去饱和；同时把原贴图里的浅米色魔术贴/袖标区域一并压成深橄榄灰，
+      // 否则贴图浅色块会在 HDR 环境+Bloom 下变成一块发亮的米白板（枪身旁边很抢眼）
+      m.color.setRGB(0.40, 0.43, 0.40);
       m.roughness = 0.89; m.metalness = 0.015; m.envMapIntensity = 0.46;
       m.bumpMap = weave; m.bumpScale = 0.018;
       if (m.normalScale) m.normalScale.set(1.45, 1.45);
+      if (m.map && m.map.image && !m.userData._sleeveTexDark) {
+        try {
+          const S = 256, c = document.createElement('canvas'); c.width = c.height = S;
+          const g = c.getContext('2d'); g.drawImage(m.map.image, 0, 0, S, S);
+          const im = g.getImageData(0, 0, S, S), d = im.data;
+          for (let i = 0; i < d.length; i += 4) {
+            const lum = (d[i] * 0.30 + d[i + 1] * 0.59 + d[i + 2] * 0.11);
+            const v = Math.max(14, Math.min(96, lum * 0.30 + 18));
+            d[i] = v * 0.96; d[i + 1] = v * 0.99; d[i + 2] = v * 0.90;
+          }
+          g.putImageData(im, 0, 0);
+          const nt = new THREE.CanvasTexture(c);
+          nt.colorSpace = m.map.colorSpace; nt.wrapS = m.map.wrapS; nt.wrapT = m.map.wrapT;
+          nt.repeat.copy(m.map.repeat); nt.offset.copy(m.map.offset); nt.flipY = m.map.flipY;
+          nt.channel = m.map.channel; nt.anisotropy = 4; nt.needsUpdate = true;
+          m.map = nt; m.userData._sleeveTexDark = true;
+        } catch (e) { }
+      }
     } else if (/Glove_Fabric/i.test(n)) {
       m.color.setRGB(0.54, 0.56, 0.53); m.roughness = 0.87; m.metalness = 0.01; m.envMapIntensity = 0.44;
       m.bumpMap = weave; m.bumpScale = 0.012;
@@ -404,9 +423,10 @@ export function decorateFPArms(root) {
     } else if (/Gunmetal/i.test(n)) {
       m.color.setRGB(0.78, 0.80, 0.82); m.roughness = 0.44; m.metalness = 0.86; m.envMapIntensity = 1.05;
     } else if (/Watch_Dial/i.test(n)) {
-      m.color.setRGB(0.76, 0.66, 0.48);
-      m.emissive = new THREE.Color(0xd98c34); m.emissiveIntensity = 0.55;
-      m.roughness = 0.30; m.metalness = 0.35; m.envMapIntensity = 1.2;
+      // BUILD 60：腕表表盘大幅压暗——原版亮米色表盘+琥珀自发光在近景/Bloom 下会变成过曝米白板，抢画面
+      m.color.setRGB(0.13, 0.115, 0.095);
+      m.emissive = new THREE.Color(0x7a4a18); m.emissiveIntensity = 0.10;
+      m.roughness = 0.48; m.metalness = 0.30; m.envMapIntensity = 0.40;
     } else {
       m.roughness = Math.max(0.6, m.roughness ?? 0.8); m.envMapIntensity = 0.55;
     }

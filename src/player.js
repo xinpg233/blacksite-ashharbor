@@ -8,7 +8,7 @@
 // ============================================================
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { buildFPGloves, buildFPSleeve, collapseOriginalHands, stripOriginalForearms, decorateFPArms } from './fp_hands.js?v=59';
+import { buildFPGloves, buildFPSleeve, collapseOriginalHands, stripOriginalForearms, decorateFPArms } from './fp_hands.js?v=60';
 
 const V3 = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -61,6 +61,17 @@ function addMesh(parent, geo, mat, p = [0, 0, 0], r = [0, 0, 0], s = [1, 1, 1]) 
   parent.add(m); return m;
 }
 
+// BUILD 60：fp_arms 静态双前臂 GLB 按枪型摆位——右手在握把/扳机侧，左臂前伸到护木/泵动护木/前握把
+const ARM_TUNE = {
+  // pos: 左臂根(手掌)在枪模局部的偏移；rot: 左前臂旋转；sz: 沿前臂轴(Z)拉伸，让肘端留在画面左下外、手掌落在护木
+  // rrot: 右前臂外旋，让袖管自然从画面右下边缘伸出，不横压在机匣上
+  k50:   { pos: [-0.015, -0.040, -0.075], rot: [0.30, -0.30, 0.20], sz: 1.75, rrot: [0.0, 0.80, 0.05] },
+  mp9:   { pos: [-0.018, -0.034, -0.185], rot: [0.32, -0.28, 0.20], sz: 1.80, rrot: [0.0, 0.28, 0.0] },
+  vx47:  { pos: [-0.020, -0.034, -0.275], rot: [0.34, -0.26, 0.22], sz: 2.00, rrot: [0.0, 0.30, 0.0] },
+  ax338: { pos: [-0.024, -0.030, -0.315], rot: [0.34, -0.24, 0.22], sz: 2.10, rrot: [0.0, 0.30, 0.0] },
+  m890:  { pos: [-0.024, -0.034, -0.270], rot: [0.34, -0.26, 0.22], sz: 2.00, rrot: [0.0, 0.30, 0.0] },
+  aa12:  { pos: [-0.024, -0.034, -0.270], rot: [0.34, -0.26, 0.22], sz: 2.00, rrot: [0.0, 0.30, 0.0] },
+};
 export class PlayerModel {
   constructor() {
     this.root = new THREE.Group(); this.root.name = 'PlayerSoldier';
@@ -326,7 +337,7 @@ export class PlayerModel {
       this.armsModel.position.copy(this._armsBasePos);
       this.armsModel.rotation.copy(this._armsBaseRot);
       this.armsModel.scale.setScalar(this._armsBaseScale);
-      if (this.armsLeft) this._armsLeftBase.copy(this.armsLeft.position);
+      if (this.armsLeft) { this._armsLeftBase.copy(this.armsLeft.position); this._armsLeftBaseScale = this.armsLeft.scale.clone(); }
       this.armsModel.traverse(o => { o.layers.set(2); if (o.isMesh) { o.castShadow = true; o.receiveShadow = false; o.frustumCulled = false; } });
     }
     const model = gltf.scene; model.rotation.y = Math.PI;
@@ -407,7 +418,7 @@ export class PlayerModel {
       }
       const optic = clone.getObjectByName('Optic_Socket');
       const rigParts = this._setupGunRig(clone, id, rig.def);
-      this.guns[id] = { pivot, root: clone, rs, ls, muzzle, optic, rim, reticle, def: rig.def, adsLocal: rig.adsLocal.clone(), scopeHide, scopeMeshes, parts: rigParts.parts, ejectCasing: rigParts.ejectCasing, ejectBase: rigParts.ejectBase };
+      this.guns[id] = { pivot, root: clone, rs, ls, muzzle, optic, rim, reticle, def: rig.def, adsLocal: rig.adsLocal.clone(), scopeHide, scopeMeshes, parts: rigParts.parts, ejectCasing: rigParts.ejectCasing, ejectBase: rigParts.ejectBase, engrave: clone.getObjectByName('GS_EngravingPlate') || null };
       done++; onProgress && onProgress(0.5 + 0.5 * done / total);
     }
     // BUILD 55：第一人称视图模型（枪模 / 镜筒 / 特战兵手臂 / 手套 / 袖子）全部放到 layer 2，
@@ -481,13 +492,15 @@ export class PlayerModel {
     let ejectCasing = null; const ejectBase = new THREE.Vector3(0.032, 0.038, -0.045);
     if (id === 'ax338') {
       const eg = new THREE.Group(); eg.name = 'BoltEjectCasing';
-      const brassMat = new THREE.MeshStandardMaterial({ color: 0xb68a3a, roughness: 0.32, metalness: 0.92, envMapIntensity: 1.15 });
-      const cbody = new THREE.Mesh(new THREE.CylinderGeometry(0.0105, 0.0115, 0.052, 12), brassMat); cbody.rotation.x = Math.PI / 2; eg.add(cbody);
-      const cneck = new THREE.Mesh(new THREE.CylinderGeometry(0.0082, 0.0105, 0.016, 12), brassMat); cneck.rotation.x = Math.PI / 2; cneck.position.z = -0.033; eg.add(cneck);
-      const ctip = new THREE.Mesh(new THREE.ConeGeometry(0.0080, 0.024, 12), new THREE.MeshStandardMaterial({ color: 0x9a6a3a, roughness: 0.45, metalness: 0.7 }));
-      ctip.rotation.x = -Math.PI / 2; ctip.position.z = -0.053; eg.add(ctip);
+      // BUILD 60：弹壳放大到真实可读尺寸并加一点黄铜微亮，保证拉栓抛壳瞬间在雨夜画面里清晰可见
+      const brassMat = new THREE.MeshStandardMaterial({ color: 0xc89a42, roughness: 0.30, metalness: 0.90, envMapIntensity: 1.25, emissive: 0x3a2a10, emissiveIntensity: 0.55 });
+      const cbody = new THREE.Mesh(new THREE.CylinderGeometry(0.0108, 0.0118, 0.056, 12), brassMat); cbody.rotation.x = Math.PI / 2; eg.add(cbody);
+      const cneck = new THREE.Mesh(new THREE.CylinderGeometry(0.0086, 0.0108, 0.018, 12), brassMat); cneck.rotation.x = Math.PI / 2; cneck.position.z = -0.035; eg.add(cneck);
+      const ctip = new THREE.Mesh(new THREE.ConeGeometry(0.0082, 0.026, 12), new THREE.MeshStandardMaterial({ color: 0xa9763c, roughness: 0.42, metalness: 0.7, emissive: 0x2a1808, emissiveIntensity: 0.4 }));
+      ctip.rotation.x = -Math.PI / 2; ctip.position.z = -0.056; eg.add(ctip);
       const ej = clone.getObjectByName('Eject_Socket');
       if (ej) { ej.getWorldPosition(ejectBase); clone.worldToLocal(ejectBase); }
+      ejectBase.x -= 0.006; ejectBase.y += 0.036; ejectBase.z += 0.016;
       eg.position.copy(ejectBase); eg.visible = false; clone.add(eg);
       eg.traverse(o => { if (o.isMesh) { o.castShadow = false; o.receiveShadow = false; o.frustumCulled = false; } });
       ejectCasing = eg;
@@ -663,12 +676,12 @@ export class PlayerModel {
     if (g.ejectCasing) {
       if (g.ejectT !== undefined && g.ejectT >= 0) {
         g.ejectT += dt;
-        const u = g.ejectT / 0.64;
+        const u = g.ejectT / 0.62;
         if (u >= 1) { g.ejectCasing.visible = false; g.ejectT = -1; }
         else {
           const b = g.ejectBase;
           g.ejectCasing.visible = true;
-          g.ejectCasing.position.set(b.x + u * 0.21, b.y + u * 0.18 - u * u * 0.20, b.z + u * 0.075);
+          g.ejectCasing.position.set(b.x + u * 0.19, b.y + u * 0.22 - u * u * 0.30, b.z + u * 0.075);
           g.ejectCasing.rotation.set(u * 8.2, u * 4.4, u * 3.1);
         }
       } else if (!this.boltActive && g.ejectCasing.visible) g.ejectCasing.visible = false;
@@ -680,18 +693,25 @@ export class PlayerModel {
       this.armsModel.position.copy(this._armsBasePos); this.armsModel.position.z += ads * 0.018;
       this.armsModel.rotation.copy(this._armsBaseRot);
       this.armsModel.scale.setScalar(as);
+      const atune = ARM_TUNE[g.def.id] || ARM_TUNE.vx47;
       if (this.armsLeft) {
         this.armsLeft.position.copy(this._armsLeftBase);
-        this.armsLeft.position.y -= handOut * 0.092 + handRet * 0.022;
-        this.armsLeft.position.z -= handOut * 0.042;
-        this.armsLeft.position.x -= handOut * 0.016;
-        this.armsLeft.rotation.x = -handOut * 0.16 + boltPull * 0.09;
-        this.armsLeft.rotation.z = handOut * 0.13 - boltPull * 0.16;
+        this.armsLeft.position.x += atune.pos[0] - handOut * 0.016;
+        this.armsLeft.position.y += atune.pos[1] - handOut * 0.092 - handRet * 0.022;
+        this.armsLeft.position.z += atune.pos[2] - handOut * 0.042;
+        this.armsLeft.rotation.set(
+          atune.rot[0] - handOut * 0.16 + boltPull * 0.09,
+          atune.rot[1],
+          atune.rot[2] + handOut * 0.13 - boltPull * 0.16
+        );
+        const lbs = this._armsLeftBaseScale || { x: 1, y: 1, z: 1 };
+        this.armsLeft.scale.set(lbs.x, lbs.y, lbs.z * (atune.sz || 1));
       }
       if (this.armsRight) {
-        if (!this._armsRightBase) this._armsRightBase = this.armsRight.position.clone();
+        if (!this._armsRightBase) { this._armsRightBase = this.armsRight.position.clone(); this._armsRightRotBase = this.armsRight.rotation.clone(); }
         this.armsRight.position.copy(this._armsRightBase);
-        this.armsRight.rotation.x = -boltPull * 0.045;
+        const rr = atune.rrot || [0, 0, 0];
+        this.armsRight.rotation.set(this._armsRightRotBase.x + rr[0] - boltPull * 0.045, this._armsRightRotBase.y + rr[1], this._armsRightRotBase.z + rr[2]);
       }
     }
   }
@@ -719,6 +739,8 @@ export class PlayerModel {
         m.visible = vis;
       }
     }
+    // BUILD 60：开镜时隐藏机匣侧面刻字亮片（放在 scopeMeshes 循环之后，避免被基准可见性重新打开）
+    if (g.engrave) g.engrave.visible = !scoped;
     if (g.rim) g.rim.visible = false;
     if (g.reticle) g.reticle.visible = false;
     this.gunMount.visible = true;

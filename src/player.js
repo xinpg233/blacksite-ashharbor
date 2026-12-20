@@ -8,7 +8,7 @@
 // ============================================================
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { buildFPGloves, buildFPSleeve, collapseOriginalHands, stripOriginalForearms, decorateFPArms } from './fp_hands.js?v=60';
+import { buildFPGloves, buildFPSleeve, collapseOriginalHands, stripOriginalForearms, decorateFPArms } from './fp_hands.js?v=61';
 
 const V3 = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -61,16 +61,16 @@ function addMesh(parent, geo, mat, p = [0, 0, 0], r = [0, 0, 0], s = [1, 1, 1]) 
   parent.add(m); return m;
 }
 
-// BUILD 60：fp_arms 静态双前臂 GLB 按枪型摆位——右手在握把/扳机侧，左臂前伸到护木/泵动护木/前握把
+// BUILD 61：fp_arms 静态双臂等比摆放（严禁任何非均匀拉伸）
+// 手掌按各枪 RightHand_Socket / LeftHand_Socket 定位；袖管单独绕腕口枢轴向外下方摆开：
+// 左手/袖管从画面左下侧斜伸托护木，右手/袖管从右下侧握把，手枪为双手前方合握。
 const ARM_TUNE = {
-  // pos: 左臂根(手掌)在枪模局部的偏移；rot: 左前臂旋转；sz: 沿前臂轴(Z)拉伸，让肘端留在画面左下外、手掌落在护木
-  // rrot: 右前臂外旋，让袖管自然从画面右下边缘伸出，不横压在机匣上
-  k50:   { pos: [-0.015, -0.040, -0.075], rot: [0.30, -0.30, 0.20], sz: 1.75, rrot: [0.0, 0.80, 0.05] },
-  mp9:   { pos: [-0.018, -0.034, -0.185], rot: [0.32, -0.28, 0.20], sz: 1.80, rrot: [0.0, 0.28, 0.0] },
-  vx47:  { pos: [-0.020, -0.034, -0.275], rot: [0.34, -0.26, 0.22], sz: 2.00, rrot: [0.0, 0.30, 0.0] },
-  ax338: { pos: [-0.024, -0.030, -0.315], rot: [0.34, -0.24, 0.22], sz: 2.10, rrot: [0.0, 0.30, 0.0] },
-  m890:  { pos: [-0.024, -0.034, -0.270], rot: [0.34, -0.26, 0.22], sz: 2.00, rrot: [0.0, 0.30, 0.0] },
-  aa12:  { pos: [-0.024, -0.034, -0.270], rot: [0.34, -0.26, 0.22], sz: 2.00, rrot: [0.0, 0.30, 0.0] },
+  k50:   { ly: -0.46, lx: 0.24, lz: 0.10, ry: 0.44, rx: 0.24, rz: -0.10 },
+  mp9:   { ly: -0.42, lx: 0.22, lz: 0.10, ry: 0.42, rx: 0.24, rz: -0.10 },
+  vx47:  { ly: -0.44, lx: 0.24, lz: 0.10, ry: 0.44, rx: 0.24, rz: -0.10 },
+  ax338: { ly: -0.42, lx: 0.24, lz: 0.10, ry: 0.42, rx: 0.24, rz: -0.10 },
+  m890:  { ly: -0.42, lx: 0.24, lz: 0.10, ry: 0.42, rx: 0.24, rz: -0.10 },
+  aa12:  { ly: -0.40, lx: 0.24, lz: 0.10, ry: 0.40, rx: 0.24, rz: -0.10 },
 };
 export class PlayerModel {
   constructor() {
@@ -93,9 +93,11 @@ export class PlayerModel {
     this._adsHandScale = 0.68;
     // BUILD 59：真实第一人称手臂 fp_arms.glb + 程序化换弹/拉栓部件
     this.armsModel = null; this.armsLeft = null; this.armsRight = null;
-    this._armsBasePos = new THREE.Vector3(0.032, -0.018, 0.022);
-    this._armsBaseRot = new THREE.Euler(-0.015, 0.045, -0.025, 'YXZ');
-    this._armsBaseScale = 0.91;
+    this._armsBasePos = new THREE.Vector3(0, 0, 0);
+    this._armsBaseRot = new THREE.Euler(0, 0, 0, 'YXZ');
+    this._armsBaseScale = 1.0;
+    this.armSleeveL = null; this.armSleeveR = null;
+    this._sleeveLBaseQ = null; this._sleeveRBaseQ = null;
     this._armsLeftBase = new THREE.Vector3();
     this.boltActive = false; this.boltT = 0; this.boltDur = 0.82; this.boltEjectDone = false;
     this._prewarmAll = false;
@@ -336,8 +338,13 @@ export class PlayerModel {
       this.armsRight = this.armsModel.getObjectByName('Right_Arm_Root');
       this.armsModel.position.copy(this._armsBasePos);
       this.armsModel.rotation.copy(this._armsBaseRot);
-      this.armsModel.scale.setScalar(this._armsBaseScale);
-      if (this.armsLeft) { this._armsLeftBase.copy(this.armsLeft.position); this._armsLeftBaseScale = this.armsLeft.scale.clone(); }
+      this.armsModel.scale.setScalar(1.0);
+      if (this.armsLeft) { this._armsLeftBase.copy(this.armsLeft.position); this._armsLeftBaseScale = new THREE.Vector3(1, 1, 1); }
+      // 袖管网格以腕口原点为枢轴单独摆动（只旋转+平移，不缩放，保持手臂等比与原褶皱）
+      this.armSleeveL = this.armsModel.getObjectByName('Merged_Left_Arm_Root_Mat_Sleeve_Dark') || this.armsModel.getObjectByName('Left_Arm_Root_Mat_Sleeve_Dark') || null;
+      this.armSleeveR = this.armsModel.getObjectByName('Merged_Right_Arm_Root_Mat_Sleeve_Dark') || this.armsModel.getObjectByName('Right_Arm_Root_Mat_Sleeve_Dark') || null;
+      if (this.armSleeveL) this._sleeveLBaseQ = this.armSleeveL.quaternion.clone();
+      if (this.armSleeveR) this._sleeveRBaseQ = this.armSleeveR.quaternion.clone();
       this.armsModel.traverse(o => { o.layers.set(2); if (o.isMesh) { o.castShadow = true; o.receiveShadow = false; o.frustumCulled = false; } });
     }
     const model = gltf.scene; model.rotation.y = Math.PI;
@@ -452,7 +459,7 @@ export class PlayerModel {
   }
   // ---- BUILD 59：弹匣 / 枪机 / 泵动护木 / 抛壳的部件映射 ----
   _setupGunRig(clone, id, def) {
-    const parts = { mag: [], bolt: [], pump: [], brass: [] };
+    const parts = { mag: [], bolt: [], pump: [], brass: [], shell: [] };
     const rec = (arr, o, cat) => arr.push({ o, cat, base: o.position.clone(), baseQ: o.quaternion.clone(), baseS: o.scale.clone(), name: o.name || '' });
     clone.traverse(o => {
       if (!o.isMesh) return;
@@ -460,47 +467,71 @@ export class PlayerModel {
       if (/^(P_Mag|Sniper_Mag|SMG_Mag|Mag_|Merged_Magazine_)/i.test(n)) { rec(parts.mag, o, 'mag'); return; }
       if (/^Sniper_Bolt/i.test(n)) { rec(parts.bolt, o, 'bolt'); return; }
       if (/^Merged_Pump_Forend|^Pump_Forend/i.test(n)) { rec(parts.pump, o, 'pump'); return; }
-      if (/^(SMG_Bolt|SMG_CHArm|SMG_CHKnob|Merged_Charging_Handle|Merged_Bolt_Carrier|Bolt_Body|Bolt_Handle|Chambered_Brass|Chambered_Bullet)/i.test(n)) { rec(parts.bolt, o, 'bolt'); return; }
+      if (/^(SMG_Bolt|SMG_CHArm|SMG_CHKnob|Merged_Charging_Handle|AA12_Charging|Charging_Handle|CHArm|CHKnob|Merged_Bolt_Carrier|Bolt_Body|Bolt_Handle|Slide_Body|Merged_Slide|Merged_Slide_)|^(P_Slide|K50_Slide)/i.test(n)) { rec(parts.bolt, o, 'bolt'); return; }
       if (/^Sniper_338/i.test(n)) rec(parts.brass, o, 'brass');
     });
-    // 霰弹枪没有盒式弹匣：补一个可随换弹动作进出机匣的弹药/弹匣占位组（三发红色霰弹 + 弹托）
-    if (!parts.mag.length) {
-      const mg = new THREE.Group(); mg.name = 'SyntheticReloadMag';
-      const isShell = (id === 'm890' || id === 'aa12');
-      const matPoly = new THREE.MeshStandardMaterial({ color: 0x1d2022, roughness: 0.86, metalness: 0.08, envMapIntensity: 0.55 });
-      const matShell = new THREE.MeshStandardMaterial({ color: 0x8e2019, roughness: 0.62, metalness: 0.08, envMapIntensity: 0.65 });
-      const matBrass = new THREE.MeshStandardMaterial({ color: 0x9d7a36, roughness: 0.36, metalness: 0.9, envMapIntensity: 1.0 });
-      if (isShell) {
-        for (let i = 0; i < 3; i++) {
-          const body = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.016, 0.072, 12), matShell);
-          body.rotation.x = Math.PI / 2; body.position.set(-0.036 + i * 0.036, 0.0, -0.012); mg.add(body);
-          const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.017, 0.017, 0.018, 12), matBrass);
-          cap.rotation.x = Math.PI / 2; cap.position.set(-0.036 + i * 0.036, 0.0, 0.032); mg.add(cap);
-        }
-        mg.position.set(0.0, -0.085, 0.035);
+    // BUILD 61：不同枪械的独立换弹机械占位件
+    const mkMat = (color, rough = 0.7, metal = 0.25) => new THREE.MeshStandardMaterial({ color, roughness: rough, metalness: metal, envMapIntensity: 0.55 });
+    if (id === 'm890') {
+      // Remington 870 管状弹仓：不做盒式弹匣，只做单发霰弹（逐发塞入，每发独立进弹）
+      const sg = new THREE.Group(); sg.name = 'SyntheticTubeShell';
+      const matShell = mkMat(0x8e2019, 0.62, 0.08), matBrass = mkMat(0x8f6f32, 0.36, 0.9);
+      const body = new THREE.Mesh(new THREE.CylinderGeometry(0.0105, 0.0105, 0.044, 12), matShell); body.rotation.x = Math.PI / 2; sg.add(body);
+      const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.0112, 0.0112, 0.012, 12), matBrass); cap.rotation.x = Math.PI / 2; cap.position.z = 0.026; sg.add(cap);
+      sg.position.set(0.0, -0.105, -0.105);
+      sg.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = false; o.frustumCulled = false; } });
+      clone.add(sg); rec(parts.shell, sg, 'shell');
+    } else if (id === 'aa12' || (!parts.mag.length && id !== 'm890')) {
+      // AA-12：厚重弹鼓/直弹匣占位；其余无模型弹匣枪（K-50/MP9）补盒式弹匣
+      const mg = new THREE.Group(); mg.name = id === 'aa12' ? 'SyntheticDrumMag' : 'SyntheticReloadMag';
+      const matPoly = mkMat(0x1d2022, 0.86, 0.08), matBrass = mkMat(0x9d7a36, 0.36, 0.9);
+      if (id === 'aa12') {
+        const drum = new THREE.Mesh(new THREE.CylinderGeometry(0.060, 0.060, 0.105, 20), matPoly); drum.rotation.z = Math.PI / 2; mg.add(drum);
+        const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.028, 0.115, 14), mkMat(0x2c2f30, 0.55, 0.7)); hub.rotation.z = Math.PI / 2; mg.add(hub);
+        const neck = new THREE.Mesh(new THREE.BoxGeometry(0.070, 0.070, 0.095), matPoly); neck.position.set(0, 0.062, 0); mg.add(neck);
+        const round = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.05, 10), matBrass); round.rotation.z = Math.PI / 2; round.position.set(0, 0.088, 0); mg.add(round);
+        mg.position.set(0.0, -0.115, 0.012);
       } else {
-        const body = new THREE.Mesh(new THREE.BoxGeometry(0.048, 0.165, 0.082), matPoly); mg.add(body);
-        const plate = new THREE.Mesh(new THREE.BoxGeometry(0.056, 0.016, 0.092), matPoly); plate.position.y = -0.086; mg.add(plate);
-        const round = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.05, 10), matBrass); round.rotation.z = Math.PI / 2; round.position.set(0, 0.07, 0); mg.add(round);
-        mg.position.set(0.0, -0.07, 0.02);
+        // K-50 / MP-9 盒式手枪弹匣
+        const h = id === 'k50' ? 0.092 : 0.155;
+        const body = new THREE.Mesh(new THREE.BoxGeometry(0.026, h, 0.048), matPoly); mg.add(body);
+        const plate = new THREE.Mesh(new THREE.BoxGeometry(0.034, 0.012, 0.056), matPoly); plate.position.y = -h / 2 - 0.004; mg.add(plate);
+        const round = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.008, 0.03, 10), matBrass); round.rotation.z = Math.PI / 2; round.position.set(0, h / 2 - 0.008, 0); mg.add(round);
+        mg.position.set(0.0, id === 'k50' ? -0.072 : -0.065, id === 'k50' ? 0.072 : 0.105);
       }
       mg.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = false; o.frustumCulled = false; } });
-      clone.add(mg);
-      rec(parts.mag, mg, 'mag');
+      clone.add(mg); rec(parts.mag, mg, 'mag');
+    } else if (!parts.mag.length) {
+      const mg = new THREE.Group(); mg.name = 'SyntheticReloadMag';
+      const matPoly = mkMat(0x1d2022, 0.86, 0.08), matBrass = mkMat(0x9d7a36, 0.36, 0.9);
+      const body = new THREE.Mesh(new THREE.BoxGeometry(0.048, 0.165, 0.082), matPoly); mg.add(body);
+      const plate = new THREE.Mesh(new THREE.BoxGeometry(0.056, 0.016, 0.092), matPoly); plate.position.y = -0.086; mg.add(plate);
+      const round = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.05, 10), matBrass); round.rotation.z = Math.PI / 2; round.position.set(0, 0.07, 0); mg.add(round);
+      mg.position.set(0.0, -0.07, 0.02);
+      mg.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = false; o.frustumCulled = false; } });
+      clone.add(mg); rec(parts.mag, mg, 'mag');
+    }
+    // K-50 空仓拉套筒：若 GLB 无独立套筒网格，补一块贴合枪身顶部的哑光钢套筒
+    if (id === 'k50' && !parts.bolt.length) {
+      clone.updateMatrixWorld(true);
+      const bb = new THREE.Box3().setFromObject(clone); const sz = bb.getSize(new THREE.Vector3()); const ct = bb.getCenter(new THREE.Vector3());
+      const sl = new THREE.Mesh(new THREE.BoxGeometry(Math.min(0.034, sz.x * 0.82), 0.014, Math.min(0.095, sz.z * 0.42)), mkMat(0x262b2e, 0.42, 0.78));
+      sl.name = 'SyntheticSlide'; sl.position.set(ct.x, bb.max.y - 0.004, ct.z + 0.018);
+      sl.castShadow = true; sl.receiveShadow = false; sl.frustumCulled = false; clone.add(sl); rec(parts.bolt, sl, 'bolt');
     }
     // AX-338 抛壳：独立黄铜弹壳，拉栓到后限位时向右上方抛出并旋转
     let ejectCasing = null; const ejectBase = new THREE.Vector3(0.032, 0.038, -0.045);
     if (id === 'ax338') {
       const eg = new THREE.Group(); eg.name = 'BoltEjectCasing';
-      // BUILD 60：弹壳放大到真实可读尺寸并加一点黄铜微亮，保证拉栓抛壳瞬间在雨夜画面里清晰可见
-      const brassMat = new THREE.MeshStandardMaterial({ color: 0xc89a42, roughness: 0.30, metalness: 0.90, envMapIntensity: 1.25, emissive: 0x3a2a10, emissiveIntensity: 0.55 });
-      const cbody = new THREE.Mesh(new THREE.CylinderGeometry(0.0108, 0.0118, 0.056, 12), brassMat); cbody.rotation.x = Math.PI / 2; eg.add(cbody);
-      const cneck = new THREE.Mesh(new THREE.CylinderGeometry(0.0086, 0.0108, 0.018, 12), brassMat); cneck.rotation.x = Math.PI / 2; cneck.position.z = -0.035; eg.add(cneck);
-      const ctip = new THREE.Mesh(new THREE.ConeGeometry(0.0082, 0.026, 12), new THREE.MeshStandardMaterial({ color: 0xa9763c, roughness: 0.42, metalness: 0.7, emissive: 0x2a1808, emissiveIntensity: 0.4 }));
-      ctip.rotation.x = -Math.PI / 2; ctip.position.z = -0.056; eg.add(ctip);
+      // BUILD 61：.338 LM 弹壳缩到真实比例（全长约 58mm），避免巨大黄铜弹壳抢镜
+      const brassMat = new THREE.MeshStandardMaterial({ color: 0xb99148, roughness: 0.32, metalness: 0.90, envMapIntensity: 1.15, emissive: 0x2e2110, emissiveIntensity: 0.32 });
+      const cbody = new THREE.Mesh(new THREE.CylinderGeometry(0.0074, 0.0082, 0.041, 12), brassMat); cbody.rotation.x = Math.PI / 2; eg.add(cbody);
+      const cneck = new THREE.Mesh(new THREE.CylinderGeometry(0.0060, 0.0076, 0.013, 12), brassMat); cneck.rotation.x = Math.PI / 2; cneck.position.z = -0.026; eg.add(cneck);
+      const ctip = new THREE.Mesh(new THREE.ConeGeometry(0.0058, 0.018, 12), new THREE.MeshStandardMaterial({ color: 0x9c7038, roughness: 0.44, metalness: 0.7, emissive: 0x221508, emissiveIntensity: 0.28 }));
+      ctip.rotation.x = -Math.PI / 2; ctip.position.z = -0.041; eg.add(ctip);
       const ej = clone.getObjectByName('Eject_Socket');
       if (ej) { ej.getWorldPosition(ejectBase); clone.worldToLocal(ejectBase); }
-      ejectBase.x -= 0.006; ejectBase.y += 0.036; ejectBase.z += 0.016;
+      ejectBase.x -= 0.004; ejectBase.y += 0.028; ejectBase.z += 0.010;
       eg.position.copy(ejectBase); eg.visible = false; clone.add(eg);
       eg.traverse(o => { if (o.isMesh) { o.castShadow = false; o.receiveShadow = false; o.frustumCulled = false; } });
       ejectCasing = eg;
@@ -633,85 +664,237 @@ export class PlayerModel {
     }
   }
 
-  // ---- BUILD 59：分阶段换弹（下压→退匣→插匣→拉栓复位）+ AX-338 拉栓抛壳 ----
-  _animateGunRig(g, reload, boltPull, boltLift, dt, fp, ads = 0) {
+  // 每把枪独立的换弹枪身姿态（不是共用同一套“下压→拉栓”模板）
+  _reloadPose(id, reload, rstate) {
+    const p = { x: 0, y: 0, z: 0, pitch: 0, yaw: 0, roll: 0 };
+    if (reload <= 0.001) return p;
+    const env = Math.sin(Math.PI * clamp(reload * 1.04, 0, 1));
+    const pulse = (a, b) => { if (reload < a || reload > b) return 0; return Math.sin((reload - a) / (b - a) * Math.PI); };
+    if (id === 'k50') {
+      p.x = 0.018 * env; p.y = -0.010 * env; p.z = 0.018 * env; p.pitch = 0.14 * env; p.roll = -0.34 * env; p.yaw = 0.10 * env;
+    } else if (id === 'mp9') {
+      p.x = 0.020 * env; p.y = -0.024 * env; p.z = 0.012 * env; p.pitch = 0.10 * env; p.roll = -0.24 * env; p.yaw = 0.16 * env;
+    } else if (id === 'm890') {
+      const pk = (rstate && rstate.pumpAt != null) ? clamp(((rstate.t || 0) - rstate.pumpAt) / (rstate.pumpDur || 0.56), 0, 1) : 0;
+      const pump = pk > 0 ? Math.sin(pk * Math.PI) : 0;
+      // Remington 870：枪身向右大侧倾、略抬枪口，暴露底部装弹口；空仓最后泵动护木带动枪身前后顿挫
+      p.x = 0.020 * env + pump * 0.008; p.y = 0.090 * env - pump * 0.020; p.z = 0.055 * env - pump * 0.010;
+      p.pitch = 0.16 * env; p.yaw = 0.28 * env; p.roll = 0.58 * env;
+    } else if (id === 'vx47') {
+      p.x = 0.034 * env; p.y = -0.008 * env; p.z = 0.022 * env; p.pitch = 0.14 * env; p.yaw = 0.42 * env; p.roll = -0.42 * env;
+    } else if (id === 'ax338') {
+      const q = reload < 0.75 ? 0 : clamp((reload - 0.75) / 0.25, 0, 1);
+      const bl = Math.sin(q * Math.PI);
+      // AX-338：枪口微抬、向右下倾，扳机护圈前弹匣卡榫抽重匣；空仓阶段随提栓/后拉联动
+      p.x = 0.074 * env; p.y = 0.002 * env; p.z = 0.030 * env;
+      p.pitch = 0.18 * env + bl * 0.06; p.yaw = 0.30 * env; p.roll = 0.54 * env + bl * 0.14;
+    } else if (id === 'aa12') {
+      const bounce = pulse(0.74, 0.92) * 0.035;
+      // AA-12：整枪沉甸甸下坠，插入弹鼓有惯性回弹
+      p.x = 0.030 * env; p.y = -0.085 * env - bounce; p.z = 0.048 * env;
+      p.pitch = 0.26 * env; p.yaw = 0.20 * env; p.roll = 0.32 * env;
+    }
+    return p;
+  }
+
+  // ---- BUILD 61：6 把枪各自独立的换弹机械动画 ----
+  //  k50 半自动手枪：卡榫退匣→插匣轻拍→(空仓)拉套筒
+  //  mp9 垂直握把供弹：双侧卡榫直拔/直插→(空仓)拉机柄
+  //  m890 管状弹仓：侧倾逐发塞弹（可打断）→(空仓)泵动护木
+  //  vx47 倾斜拔匣/阻尼插入/拍匣底→(空仓)枪机解脱
+  //  ax338 右下倾抽重匣/锁紧→(空仓)提栓-后拉抛壳-前推闭锁-下压
+  //  aa12 重型弹鼓垂直拔出/顶入→(空仓)顶部拉机柄后拉挂机
+  _reloadMechanic(id, reload, rstate) {
+    const seg = (a, b) => Math.max(0, Math.min(1, (reload - a) / Math.max(0.0001, b - a)));
+    const out = { magDrop: 0, magVis: true, magTilt: 0, rack: 0, slideK: 0, emptyBoltPull: 0, emptyBoltLift: 0, pump: 0,
+      handX: 0, handY: 0, handZ: 0, handOut: 0, shellVis: false, shellK: 0, shellIndex: 0 };
+    if (reload <= 0.001) return out;
+    const empty = !!(rstate && rstate.empty);
+    if (id === 'm890') {
+      if (rstate && rstate.kind === 'shell') {
+        const sd = rstate.shellDur || 0.48, need = Math.max(1, rstate.need || 1), t = rstate.t || 0;
+        const idx = Math.min(rstate.loaded || 0, need - 1);
+        const sp = clamp((t - idx * sd) / sd, 0, 1);
+        if ((rstate.loaded || 0) < need) {
+          out.shellVis = sp > 0.06 && sp < 0.90;
+          out.shellK = sm01(clamp((sp - 0.20) / 0.46, 0, 1));
+          out.shellIndex = idx;
+          out.handX = 0.022; out.handOut = sp < 0.80 ? 1 : 0.2;
+          out.handY = -0.070 + out.shellK * 0.060;
+          out.handZ = 0.092 - out.shellK * 0.028;
+        }
+        if (rstate.pumpAt != null && t >= rstate.pumpAt) {
+          const pk = clamp((t - rstate.pumpAt) / (rstate.pumpDur || 0.56), 0, 1);
+          out.pump = Math.sin(Math.min(1, pk * 1.02) * Math.PI);
+          out.handOut = 0; out.handY = -0.010; out.handZ = -out.pump * 0.100;
+        }
+      }
+      return out;
+    }
+    if (id === 'k50') {
+      if (reload < 0.10) { out.handOut = 0.2; }
+      else if (reload < 0.30) { const k = sm01(seg(0.10, 0.30)); out.magDrop = k * 0.86; out.magTilt = k * 0.10; out.handOut = k; out.handY = -k * 0.055; out.handZ = k * 0.020; }
+      else if (reload < 0.46) { out.magDrop = 0.86; out.magTilt = 0.10; out.magVis = false; out.handOut = 1; out.handY = -0.065; out.handZ = 0.020; }
+      else if (reload < 0.66) { const k = sm01(seg(0.46, 0.66)); out.magDrop = (1 - k) * 0.86; out.magTilt = (1 - k) * 0.10; out.handOut = 1 - k; out.handY = -0.065 * (1 - k); out.handZ = 0.020 * (1 - k); }
+      else if (reload < 0.76) { const k = seg(0.66, 0.76); out.magDrop = -0.045 * Math.sin(k * Math.PI); out.handY = -0.012 * Math.sin(k * Math.PI); }
+      else if (empty) { out.slideK = Math.sin(seg(0.76, 0.96) * Math.PI); }
+      return out;
+    }
+    if (id === 'mp9') {
+      // B&T MP9：弹匣插在垂直手枪握把内，沿握把轴线直拔直插，不前后翻转；拍底确认卡死
+      if (reload < 0.08) { out.handOut = 0.2; }
+      else if (reload < 0.30) { const k = sm01(seg(0.08, 0.30)); out.magDrop = k; out.handOut = k; out.handY = -k * 0.115; }
+      else if (reload < 0.44) { out.magDrop = 1; out.magVis = false; out.handOut = 1; out.handY = -0.115; }
+      else if (reload < 0.66) { const k = sm01(seg(0.44, 0.66)); out.magDrop = 1 - k; out.handOut = 1 - k; out.handY = -0.115 * (1 - k); }
+      else if (reload < 0.76) { const k = seg(0.66, 0.76); out.magDrop = -0.035 * Math.sin(k * Math.PI); out.handY = -0.010 * Math.sin(k * Math.PI); }
+      else if (empty) { out.rack = Math.sin(seg(0.76, 0.98) * Math.PI); }
+      return out;
+    }
+    if (id === 'vx47') {
+      if (reload < 0.10) { out.handOut = 0.15; }
+      else if (reload < 0.34) { const k = sm01(seg(0.10, 0.34)); out.magDrop = k * 1.06; out.magTilt = k * 0.16; out.handOut = k; out.handY = -k * 0.070; out.handZ = k * 0.035; }
+      else if (reload < 0.50) { out.magDrop = 1.06; out.magTilt = 0.16; out.magVis = false; out.handOut = 1; out.handY = -0.080; out.handZ = 0.040; }
+      else if (reload < 0.70) { const k = sm01(seg(0.50, 0.70)); out.magDrop = (1 - k) * 1.06; out.magTilt = (1 - k) * 0.16; out.handOut = 1 - k; out.handY = -0.080 * (1 - k); out.handZ = 0.040 * (1 - k); }
+      else if (reload < 0.80) { const k = seg(0.70, 0.80); const b = Math.sin(k * Math.PI); out.magDrop = -0.045 * b; out.magTilt = -0.03 * b; out.handY = -0.014 * b; }
+      else if (empty) { out.rack = Math.sin(seg(0.80, 0.97) * Math.PI); }
+      return out;
+    }
+    if (id === 'ax338') {
+      // Accuracy International AX338：扳机护圈前弹匣卡榫，厚重双排/单排盒弹匣直抽直插
+      if (reload < 0.10) { out.handOut = 0.12; }
+      else if (reload < 0.32) { const k = sm01(seg(0.10, 0.32)); out.magDrop = k * 1.12; out.magTilt = k * 0.09; out.handOut = k; out.handY = -k * 0.075; out.handZ = k * 0.020; }
+      else if (reload < 0.47) { out.magDrop = 1.12; out.magTilt = 0.09; out.magVis = false; out.handOut = 1; out.handY = -0.080; out.handZ = 0.020; }
+      else if (reload < 0.67) { const k = sm01(seg(0.47, 0.67)); out.magDrop = (1 - k) * 1.12; out.magTilt = (1 - k) * 0.09; out.handOut = 1 - k; out.handY = -0.080 * (1 - k); out.handZ = 0.020 * (1 - k); }
+      else if (reload < 0.75) { const k = seg(0.67, 0.75); out.magDrop = -0.04 * Math.sin(k * Math.PI); }
+      else if (empty) {
+        // 提栓解锁 → 后拉到底(抛壳) → 前推闭锁 → 下压锁紧
+        const q = seg(0.75, 1.0);
+        if (q < 0.12) { out.emptyBoltLift = sm01(q / 0.12); }
+        else if (q < 0.46) { out.emptyBoltLift = 1; out.emptyBoltPull = sm01((q - 0.12) / 0.34); }
+        else if (q < 0.56) { out.emptyBoltLift = 1; out.emptyBoltPull = 1; }
+        else if (q < 0.86) { const k = sm01((q - 0.56) / 0.30); out.emptyBoltPull = 1 - k; out.emptyBoltLift = 1 - k * 0.8; }
+        else { out.emptyBoltPull = 0; out.emptyBoltLift = Math.max(0, 0.2 * (1 - sm01((q - 0.86) / 0.14))); }
+        // 标记抛壳只触发一次
+        if (rstate && !rstate._ejected && q >= 0.48) rstate._ejected = true;
+      }
+      return out;
+    }
+    if (id === 'aa12') {
+      // AA-12 开膛待击 + 大弹鼓：明显重量惯性下沉，垂直拔出/顶入；空仓无挂机钮，需拉顶部拉机柄挂住枪机
+      if (reload < 0.12) { out.handOut = 0.15; }
+      else if (reload < 0.38) { const k = sm01(seg(0.12, 0.38)); out.magDrop = k * 1.05; out.handOut = k; out.handY = -k * 0.115; out.handZ = k * 0.015; }
+      else if (reload < 0.52) { out.magDrop = 1.05; out.magVis = false; out.handOut = 1; out.handY = -0.120; out.handZ = 0.015; }
+      else if (reload < 0.78) { const k = sm01(seg(0.52, 0.78)); out.magDrop = (1 - k) * 1.05; out.handOut = 1 - k; out.handY = -0.120 * (1 - k); out.handZ = 0.015 * (1 - k); }
+      else if (reload < 0.86) { const k = seg(0.78, 0.86); out.magDrop = 0.04 * Math.sin(k * Math.PI); out.handY = 0.010 * Math.sin(k * Math.PI); }
+      else if (empty) { out.rack = sm01(seg(0.86, 0.96)); } // 拉到位后挂住枪机保持不回位
+      return out;
+    }
+    return out;
+  }
+
+  _animateGunRig(g, reload, boltPull, boltLift, dt, fp, ads = 0, rstate = null) {
     const P = g.parts; if (!P) return;
+    const id = g.def.id;
     const isBoltGun = g.def.mode === 'bolt';
-    for (const cat of ['mag', 'bolt', 'pump', 'brass']) {
-      for (const p of P[cat]) { p.o.position.copy(p.base); p.o.quaternion.copy(p.baseQ); p.o.visible = true; }
+    for (const cat of ['mag', 'bolt', 'pump', 'brass', 'shell']) {
+      for (const p of P[cat]) { p.o.position.copy(p.base); p.o.quaternion.copy(p.baseQ); p.o.scale.copy(p.baseS); p.o.visible = true; }
     }
-    // 换弹四阶段：0~.12 压枪 → .12~.34 退匣 → .34~.52 空仓换手 → .52~.74 新匣推入 → .74~1 拉栓/拍击复位
-    let magDrop = 0, magVis = true, rack = 0, handOut = 0, handRet = 0;
-    if (reload > 0.001) {
-      if (reload <= 0.12) { handOut = 0; }
-      else if (reload <= 0.34) { const k = (reload - 0.12) / 0.22; magDrop = sm01(k); handOut = k; }
-      else if (reload <= 0.52) { magDrop = 1; magVis = false; handOut = 1; handRet = Math.sin(clamp((reload - 0.34) / 0.18, 0, 1) * Math.PI); }
-      else if (reload <= 0.74) { const k = (reload - 0.52) / 0.22; const e = sm01(k); magDrop = 1 - e; magVis = true; handOut = 1 - e; handRet = Math.sin(k * Math.PI) * 0.55; }
-      else { const k = clamp((reload - 0.74) / 0.26, 0, 1); rack = Math.sin(clamp(k * 1.12, 0, 1) * Math.PI); }
-    }
-    // 弹匣部件：退出时向下滑出并略微前倾，插入时从下方顶入到位
+    const mech = this._reloadMechanic(id, reload, rstate);
+    const empty = !!(rstate && rstate.empty);
+
+    // 弹匣/弹鼓：每把枪不同的拔出方向、倾斜、拍底与延迟节奏
     for (const p of P.mag) {
-      const synth = p.o.name === 'SyntheticReloadMag';
-      const drop = magDrop * (synth ? 0.17 : 0.25);
-      p.o.position.y = p.base.y - drop;
-      p.o.position.z = p.base.z + magDrop * (synth ? 0.02 : 0.032);
-      _q.setFromEuler(new THREE.Euler(magDrop * 0.15, 0, magDrop * 0.055));
+      const drum = /DrumMag/i.test(p.o.name);
+      const synth = /^Synthetic/i.test(p.o.name);
+      const dropDist = drum ? 0.21 : (synth ? (id === 'k50' ? 0.088 : 0.16) : 0.20);
+      p.o.position.y = p.base.y - mech.magDrop * dropDist;
+      if (id !== 'mp9' && id !== 'aa12') p.o.position.z = p.base.z + mech.magDrop * (drum ? 0.0 : (id === 'ax338' ? 0.020 : 0.028));
+      _q.setFromEuler(new THREE.Euler(mech.magTilt * (id === 'ax338' ? 0.55 : 0.8), 0, drum ? 0 : mech.magTilt * 0.30));
       p.o.quaternion.copy(p.baseQ).multiply(_q);
-      p.o.visible = magVis;
+      p.o.visible = mech.magVis;
     }
-    // 枪机 / 套筒 / 泵动护木：换弹结束段拉栓复位 + AX-338 开火后拉栓
-    const rackAmt = Math.max(rack, boltPull);
+    // M890 单发霰弹：逐发从装弹口下方推入（每发独立生命周期）
+    for (const p of P.shell) {
+      p.o.visible = mech.shellVis;
+      if (mech.shellVis) {
+        const inK = mech.shellK;
+        p.o.position.set(p.base.x + 0.012 * (1 - inK), p.base.y - 0.092 * (1 - inK), p.base.z + 0.042 * (1 - inK));
+        _q.setFromEuler(new THREE.Euler(-0.42 * (1 - inK), 0, 0.16 * (1 - inK)));
+        p.o.quaternion.copy(p.baseQ).multiply(_q);
+      }
+    }
+    // 枪机 / 套筒 / 泵动护木 / 顶部拉机柄
+    const rackTotal = Math.max(mech.rack, mech.slideK, mech.emptyBoltPull, boltPull);
     for (const p of P.bolt) {
       const n = p.name;
-      const travel = /Sniper_Bolt/i.test(n) ? 0.080 : (g.def.id === 'm890' || g.def.id === 'aa12' ? 0.062 : 0.054);
-      p.o.position.z = p.base.z + rackAmt * travel;
-      if (/Sniper_BoltKnob/i.test(n)) {
-        const lift = Math.max(boltLift, rack * 0.42, 0);
+      const sniper = /Sniper_Bolt/i.test(n);
+      const travel = sniper ? 0.080 : (p.o.name === 'SyntheticSlide' ? 0.040 : (id === 'aa12' ? 0.064 : 0.056));
+      p.o.position.z = p.base.z + rackTotal * travel;
+      if (sniper || /BoltKnob|Sniper_Bolt/i.test(n)) {
+        const lift = Math.max(boltLift, mech.emptyBoltLift, mech.rack * 0.42, 0);
         _q.setFromAxisAngle(_v3.set(0, 0, 1), -0.68 * lift);
         p.o.quaternion.copy(p.baseQ).multiply(_q);
       }
     }
-    for (const p of P.pump) p.o.position.z = p.base.z + rack * 0.095;
-    // 抛壳窗黄铜弹壳：仅 AX-338 在拉栓过半时抛出，抛物线 + 翻转
+    const pumpTotal = Math.max(mech.pump, 0);
+    for (const p of P.pump) p.o.position.z = p.base.z + pumpTotal * 0.095;
+
+    // AX-338 抛壳：仅拉栓过半抛出，尺寸为真实 .338 比例，小抛物线 + 翻转
     if (g.ejectCasing) {
+      if (empty && id === 'ax338' && rstate && rstate._ejected && !rstate._ejectFired) { rstate._ejectFired = true; g.ejectCasing.visible = true; g.ejectT = 0; }
       if (g.ejectT !== undefined && g.ejectT >= 0) {
         g.ejectT += dt;
-        const u = g.ejectT / 0.62;
+        const u = g.ejectT / 0.50;
         if (u >= 1) { g.ejectCasing.visible = false; g.ejectT = -1; }
         else {
           const b = g.ejectBase;
           g.ejectCasing.visible = true;
-          g.ejectCasing.position.set(b.x + u * 0.19, b.y + u * 0.22 - u * u * 0.30, b.z + u * 0.075);
-          g.ejectCasing.rotation.set(u * 8.2, u * 4.4, u * 3.1);
+          g.ejectCasing.position.set(b.x + u * 0.115, b.y + u * 0.135 - u * u * 0.205, b.z + u * 0.045);
+          g.ejectCasing.rotation.set(u * 7.4, u * 4.2, u * 2.8);
         }
       } else if (!this.boltActive && g.ejectCasing.visible) g.ejectCasing.visible = false;
     }
-    // fp_arms 手臂整体随枪（挂在当前枪模下）；换弹时左臂跟随弹匣下探/推入，拉栓时微收
+
+    // ---- fp_arms 等比双臂（scale 恒为 1，不使用任何拉伸）----
     if (this.armsModel) {
       if (this.armsModel.parent !== g.root) g.root.add(this.armsModel);
-      const as = this._armsBaseScale * lerp(1, 0.86, ads);
-      this.armsModel.position.copy(this._armsBasePos); this.armsModel.position.z += ads * 0.018;
-      this.armsModel.rotation.copy(this._armsBaseRot);
-      this.armsModel.scale.setScalar(as);
-      const atune = ARM_TUNE[g.def.id] || ARM_TUNE.vx47;
+      this.armsModel.position.set(0, 0, 0);
+      this.armsModel.rotation.set(0, 0, 0);
+      this.armsModel.scale.setScalar(1.0);
+      const at = ARM_TUNE[id] || ARM_TUNE.vx47;
+      const swingK = lerp(1, 0.72, ads);
+      const handC = new THREE.Vector3(0, -0.014, -0.024);
       if (this.armsLeft) {
-        this.armsLeft.position.copy(this._armsLeftBase);
-        this.armsLeft.position.x += atune.pos[0] - handOut * 0.016;
-        this.armsLeft.position.y += atune.pos[1] - handOut * 0.092 - handRet * 0.022;
-        this.armsLeft.position.z += atune.pos[2] - handOut * 0.042;
-        this.armsLeft.rotation.set(
-          atune.rot[0] - handOut * 0.16 + boltPull * 0.09,
-          atune.rot[1],
-          atune.rot[2] + handOut * 0.13 - boltPull * 0.16
-        );
-        const lbs = this._armsLeftBaseScale || { x: 1, y: 1, z: 1 };
-        this.armsLeft.scale.set(lbs.x, lbs.y, lbs.z * (atune.sz || 1));
+        this.armsLeft.scale.setScalar(1.0);
+        const le = new THREE.Euler(at.lx + mech.handOut * 0.05, at.ly + mech.handOut * 0.14, at.lz - mech.handOut * 0.10);
+        const lp = (g.ls ? g.ls.position.clone() : new THREE.Vector3(-0.02, -0.02, -0.26));
+        // 换弹：左手离开护木去退/插弹匣或塞霰弹
+        lp.x += mech.handX + mech.handOut * 0.025;
+        lp.y += mech.handY;
+        lp.z += mech.handZ + (id === 'm890' && rstate && rstate.kind === 'shell' ? -pumpTotal * 0.095 : 0);
+        const off = handC.clone().applyEuler(le);
+        this.armsLeft.position.copy(lp).sub(off);
+        this.armsLeft.rotation.copy(le);
+        // keep merged sleeve attached to glove — rotate whole arm via armsLeft instead
       }
       if (this.armsRight) {
-        if (!this._armsRightBase) { this._armsRightBase = this.armsRight.position.clone(); this._armsRightRotBase = this.armsRight.rotation.clone(); }
-        this.armsRight.position.copy(this._armsRightBase);
-        const rr = atune.rrot || [0, 0, 0];
-        this.armsRight.rotation.set(this._armsRightRotBase.x + rr[0] - boltPull * 0.045, this._armsRightRotBase.y + rr[1], this._armsRightRotBase.z + rr[2]);
+        this.armsRight.scale.setScalar(1.0);
+        const re = new THREE.Euler(at.rx, at.ry, at.rz);
+        const rp = (g.rs ? g.rs.position.clone() : new THREE.Vector3(0.0, -0.07, 0.06));
+        if (id === 'ax338' && empty && reload > 0.76) {
+          // 右手离开握把，握住栓柄：提栓 → 后拉到底 → 前推 → 下压
+          const bl = Math.max(boltPull, mech.emptyBoltPull), lf = Math.max(boltLift, mech.emptyBoltLift);
+          rp.x += -0.020 * bl; rp.y += 0.095 * lf + 0.020 * bl; rp.z += 0.085 * bl;
+        } else if (rackTotal > 0.01) {
+          // 右手随拉机柄/枪机/套筒运动（AA-12 顶部拉机柄向上+向后）
+          rp.x += rackTotal * 0.036;
+          rp.y += rackTotal * (id === 'aa12' ? 0.072 : 0.020);
+          rp.z += rackTotal * (id === 'aa12' ? 0.060 : 0.045);
+        }
+        const off = handC.clone().applyEuler(re);
+        this.armsRight.position.copy(rp).sub(off);
+        this.armsRight.rotation.copy(re);
+        // keep merged sleeve attached to glove — rotate whole arm via armsRight instead
       }
     }
   }
@@ -725,6 +908,7 @@ export class PlayerModel {
     if (!this.activeGunId || !this.guns[this.activeGunId]) return;
     const g = this.guns[this.activeGunId];
     const def = g.def;
+    const rstate = opts.reloadState || null;
     const fp = opts.firstPerson !== false;
     const lookDX = opts.lookDX || 0, lookDY = opts.lookDY || 0;
 
@@ -739,16 +923,17 @@ export class PlayerModel {
         m.visible = vis;
       }
     }
-    // BUILD 60：开镜时隐藏机匣侧面刻字亮片（放在 scopeMeshes 循环之后，避免被基准可见性重新打开）
-    if (g.engrave) g.engrave.visible = !scoped;
+    // BUILD 61：经典全屏缩放模式开镜时隐藏整套枪模/手臂（避免枪身挡住 8× 全屏视野）；画中画模式保留周边枪模
+    const classicScope = scoped && ws.scopeClassic !== false;
+    if (g.engrave) g.engrave.visible = false;
     if (g.rim) g.rim.visible = false;
     if (g.reticle) g.reticle.visible = false;
-    this.gunMount.visible = true;
+    this.gunMount.visible = !classicScope;
     // BUILD 59：第一人称隐藏原全身兵模/装备（只保留 fp_arms.glb 手臂 + 枪模），避免旧肢体穿帮并省掉整套骨骼 IK
     if (this.model) this.model.visible = !fp;
     if (this._gearRoot) this._gearRoot.visible = !fp;
     if (this._headGear) this._headGear.visible = !fp;
-    if (this.armsModel) this.armsModel.visible = fp;
+    if (this.armsModel) this.armsModel.visible = fp && !classicScope;
     this.root.position.set(player.x, player.y, player.z);
     this.root.rotation.y = player.yaw;
 
@@ -804,9 +989,10 @@ export class PlayerModel {
     const strafe = clamp((player.vx || 0) * Math.cos(player.yaw) - (player.vz || 0) * Math.sin(player.yaw), -5, 5);
     this._strafeRoll += (-strafe * 0.008 - this._strafeRoll) * Math.min(1, dt * 5);
 
-    // 换弹：枪身向左下方翻转 + 轻微左右摆动；BUILD 59 加入分阶段部件动画与 AX-338 拉栓
+    // BUILD 61：每把枪独立换弹姿态；旧 rl/rlWob 仅保留给非常轻微呼吸
     const rl = reload > 0 ? Math.sin(Math.PI * Math.min(1, reload * 1.04)) : 0;
     const rlWob = reload > 0 ? Math.sin(reload * Math.PI * 4) * 0.05 : 0;
+    const rp = this._reloadPose(def.id, reload, rstate);
     // AX-338 拉栓时序：提栓 → 后拉 → 短暂停顿(抛壳/音效卡点) → 推回闭锁
     let boltPull = 0, boltLift = 0;
     if (this.boltActive) {
@@ -823,7 +1009,7 @@ export class PlayerModel {
       }
       if (this.boltT >= this.boltDur) { this.boltActive = false; this.boltT = 0; boltPull = 0; boltLift = 0; }
     }
-    this._animateGunRig(g, reload, boltPull, boltLift, dt, fp, ads);
+    this._animateGunRig(g, reload, boltPull, boltLift, dt, fp, ads, rstate);
 
     // 后坐力弹簧
     const rRotX = (ws.recoilRot || 0) * 0.06, rRotY = (ws.recoilRot || 0) * 0.012 * (Math.sin(performance.now() * 0.05) * 0.5), rPosZ = (ws.recoil || 0) * 0.028;
@@ -834,25 +1020,26 @@ export class PlayerModel {
     const hipF = 1 - ads;
     const ht = this._hipTune || { x: 0, y: 0, z: 0, yaw: 0 };
     const boltAmt = boltPull;
-    const hx = hp[0] + bobX + this._lookSwayX * 0.25 + rl * 0.035 + ht.x * hipF + sprint * 0.036 + boltAmt * 0.020;
-    const hy = hp[1] + bobY + breatheY - (1 - eq) * 0.24 - sprint * 0.100 - rl * 0.19 - (player.landDip || 0) * 0.05 + ht.y * hipF - boltAmt * 0.022;
-    const hz = hp[2] + rPosZ - sprint * 0.020 + rl * 0.02 + ht.z * hipF + boltAmt * 0.014;
-    const hipPitch = def.hipRot[0] + this._lookSwayY * 0.9 - sprint * 0.50 + rl * 0.44 - (1 - eq) * 0.55 - rlWob * 0.4 + boltAmt * 0.055;
-    const hipYaw = def.hipRot[1] + this._lookSwayX * 1.0 + sprint * 0.24 + rl * 0.10 + ht.yaw * hipF - boltAmt * 0.075;
-    const hipRoll = def.hipRot[2] - this._lookSwayX * 0.6 - sprint * 0.32 - rl * 0.62 - this._strafeRoll + boltAmt * 0.12;
+    const rpk = hipF;
+    const hx = hp[0] + bobX + this._lookSwayX * 0.25 + rp.x * rpk + ht.x * hipF + sprint * 0.036 + boltAmt * 0.020;
+    const hy = hp[1] + bobY + breatheY - (1 - eq) * 0.24 - sprint * 0.100 + rp.y * rpk - (player.landDip || 0) * 0.05 + ht.y * hipF - boltAmt * 0.022;
+    const hz = hp[2] + rPosZ - sprint * 0.020 + rp.z * rpk + ht.z * hipF + boltAmt * 0.014;
+    const hipPitch = def.hipRot[0] + this._lookSwayY * 0.9 - sprint * 0.50 + rp.pitch * rpk - (1 - eq) * 0.55 + boltAmt * 0.055;
+    const hipYaw = def.hipRot[1] + this._lookSwayX * 1.0 + sprint * 0.24 + rp.yaw * rpk + ht.yaw * hipF - boltAmt * 0.075;
+    const hipRoll = def.hipRot[2] - this._lookSwayX * 0.6 - sprint * 0.32 + rp.roll * rpk - this._strafeRoll + boltAmt * 0.12;
 
     // ADS 位姿：把 adsLocal 瞄具中心精确对齐到相机中心（考虑摆动/后坐）
     const adsEuler = new THREE.Euler(this._lookSwayY * 0.55 + rRotX * 0.4, this._lookSwayX * 0.50 + rRotY, 0, 'YXZ');
     this._tmpQ.setFromEuler(adsEuler);
     _v2.copy(g.adsLocal).applyQuaternion(this._tmpQ);
-    const adsOff = def.sight === 'scope' ? 0.075 : 0.060; // 普通瞄具贴近 1.5cm 让红点/全息窗口更清晰饱满；狙击镜保留真实出瞳距
+    const adsOff = def.sight === 'scope' ? 0.075 : 0.050; // VX-47 全息窗贴近 5cm 让分划饱满清晰
     const adsX = -_v2.x, adsY = -_v2.y, adsZ = def.adsEyeZ - _v2.z - adsOff + rPosZ * 0.45;
     const adsPitch = adsEuler.x + rRotX * 0.4, adsYaw = adsEuler.y + rRotY, adsRoll = 0;
 
     let px = lerp(hx, adsX, ads), py = lerp(hy, adsY, ads), pz = lerp(hz, adsZ, ads);
     const rx = lerp(hipPitch, adsPitch, ads), ry = lerp(hipYaw, adsYaw, ads), rz = lerp(hipRoll, adsRoll, ads);
     // BUILD 55：狙击画中画开镜时枪身略向右下偏移，让护木/机匣/右手出现在大圆镜片右下的 1× 周边里（镜片内仍为纯净 8× 世界）
-    if (def.sight === 'scope' && ads > 0.001) { px += 0.050 * ads; py -= 0.042 * ads; }
+    if (def.sight === 'scope' && ads > 0.001 && ws.scopeClassic === false) { px += 0.050 * ads; py -= 0.042 * ads; }
 
     if (fp) {
       // 枪挂点放到相机眼位，跟随视角俯仰/侧倾；枪模自身再做腰射/ADS/后坐/换弹动作

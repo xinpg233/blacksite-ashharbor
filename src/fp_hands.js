@@ -377,6 +377,39 @@ function makeWeaveBumpTex() {
   return _fpWeaveBump;
 }
 
+let _fpCamoTex = null;
+function makeFPCamoTex() {
+  if (_fpCamoTex) return _fpCamoTex;
+  const S = 256, c = document.createElement('canvas'); c.width = c.height = S;
+  const g = c.getContext('2d'), img = g.createImageData(S, S), d = img.data;
+  const T = Math.PI * 2;
+  const dk = [25, 30, 23], base = [55, 64, 45], lt = [89, 95, 67], kh = [77, 70, 48];
+  for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+    const u = x / S, v = y / S;
+    const n1 = Math.sin(T * (u * 2 + Math.sin(T * v * 2) * 0.22) + 0.7) * Math.cos(T * (v * 3) + 1.3);
+    const n2 = Math.sin(T * (u * 5 + v * 2) + 2.1) * Math.sin(T * (v * 4 - u * 3) + 0.4);
+    const n3 = Math.sin(T * (u * 8 - v * 5) + 0.2) * Math.cos(T * (v * 7 + u * 3) + 2.4);
+    const blot = n1 * 0.52 + n2 * 0.32 + n3 * 0.18;
+    const tw = Math.sin((x + y) * Math.PI * 0.5) * 0.5 + Math.sin((x - y) * Math.PI * 0.25) * 0.16;
+    const grid = (x % 16 === 0 || y % 16 === 0) ? 1 : ((x % 16 === 1 || y % 16 === 1) ? 0.42 : 0);
+    const fiber = Math.sin(x * 12.9898 + y * 78.233) * 43758.5453; const fn = (fiber - Math.floor(fiber)) - 0.5;
+    const i = (y * S + x) * 4;
+    for (let k = 0; k < 3; k++) {
+      let col;
+      if (blot < -0.16) col = dk[k] + (base[k] - dk[k]) * (blot + 0.55);
+      else if (blot < 0.24) col = base[k] + (lt[k] - base[k]) * (blot + 0.16) * 0.7;
+      else col = kh[k] + (lt[k] - kh[k]) * Math.min(1, (blot - 0.24) * 2.2);
+      col += tw * 9 + fn * 10 + grid * 12;
+      d[i + k] = Math.max(0, Math.min(255, col));
+    }
+    d[i + 3] = 255;
+  }
+  g.putImageData(img, 0, 0);
+  const t = new THREE.CanvasTexture(c);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(2.0, 2.2); t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = 4; t.needsUpdate = true; _fpCamoTex = t; return t;
+}
+
 export function decorateFPArms(root) {
   if (!root) return root;
   const weave = makeWeaveBumpTex();
@@ -386,34 +419,21 @@ export function decorateFPArms(root) {
     if (/Sleeve/i.test(n)) {
       // BUILD 60：压低迷彩明度 + 去饱和；同时把原贴图里的浅米色魔术贴/袖标区域一并压成深橄榄灰，
       // 否则贴图浅色块会在 HDR 环境+Bloom 下变成一块发亮的米白板（枪身旁边很抢眼）
-      m.color.setRGB(0.40, 0.43, 0.40);
-      m.roughness = 0.89; m.metalness = 0.015; m.envMapIntensity = 0.46;
-      m.bumpMap = weave; m.bumpScale = 0.018;
-      if (m.normalScale) m.normalScale.set(1.45, 1.45);
-      if (m.map && m.map.image && !m.userData._sleeveTexDark) {
-        try {
-          const S = 256, c = document.createElement('canvas'); c.width = c.height = S;
-          const g = c.getContext('2d'); g.drawImage(m.map.image, 0, 0, S, S);
-          const im = g.getImageData(0, 0, S, S), d = im.data;
-          for (let i = 0; i < d.length; i += 4) {
-            const lum = (d[i] * 0.30 + d[i + 1] * 0.59 + d[i + 2] * 0.11);
-            const v = Math.max(14, Math.min(96, lum * 0.30 + 18));
-            d[i] = v * 0.96; d[i + 1] = v * 0.99; d[i + 2] = v * 0.90;
-          }
-          g.putImageData(im, 0, 0);
-          const nt = new THREE.CanvasTexture(c);
-          nt.colorSpace = m.map.colorSpace; nt.wrapS = m.map.wrapS; nt.wrapT = m.map.wrapT;
-          nt.repeat.copy(m.map.repeat); nt.offset.copy(m.map.offset); nt.flipY = m.map.flipY;
-          nt.channel = m.map.channel; nt.anisotropy = 4; nt.needsUpdate = true;
-          m.map = nt; m.userData._sleeveTexDark = true;
-        } catch (e) { }
-      }
+      const camo = makeFPCamoTex();
+      m.map = camo; m.emissiveMap = camo;
+      m.color.setRGB(0.82, 0.84, 0.76);
+      m.roughness = 0.87; m.metalness = 0.015; m.envMapIntensity = 0.84;
+      m.emissive = new THREE.Color(0x2c3226); m.emissiveIntensity = 0.19;
+      m.bumpMap = weave; m.bumpScale = 0.024;
+      if (m.normalScale) m.normalScale.set(1.55, 1.55);
+      m.userData._sleeveTexDark = true;
     } else if (/Glove_Fabric/i.test(n)) {
-      m.color.setRGB(0.54, 0.56, 0.53); m.roughness = 0.87; m.metalness = 0.01; m.envMapIntensity = 0.44;
+      m.color.setRGB(0.74, 0.76, 0.70); m.roughness = 0.87; m.metalness = 0.01; m.envMapIntensity = 0.78;
+      m.emissive = new THREE.Color(0x1c211b); m.emissiveIntensity = 0.34;
       m.bumpMap = weave; m.bumpScale = 0.012;
       if (m.normalScale) m.normalScale.set(1.25, 1.25);
     } else if (/Glove_Leather/i.test(n)) {
-      m.color.setRGB(0.46, 0.47, 0.44); m.roughness = 0.73; m.metalness = 0.04; m.envMapIntensity = 0.62;
+      m.color.setRGB(0.62, 0.63, 0.58); m.roughness = 0.73; m.metalness = 0.04; m.envMapIntensity = 0.86;
     } else if (/Grip_Rubber/i.test(n)) {
       m.color.setRGB(0.48, 0.49, 0.48); m.roughness = 0.86; m.metalness = 0.01; m.envMapIntensity = 0.36;
       m.bumpMap = weave; m.bumpScale = 0.008;

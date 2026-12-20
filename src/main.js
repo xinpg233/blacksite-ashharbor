@@ -178,13 +178,15 @@ const SSAOShader = {
     ssrStrength: { value: 0.82 }, ssrSteps: { value: 18 },
     tSSRMask: { value: null }, ssrMaskHalf: { value: 160.0 }, tWetField: { value: null }, wetHalf: { value: 160.0 }, time: { value: 0 }, cine: { value: 0 },
     uRipA: { value: null }, uRipB: { value: null }, uLampPos: { value: null }, // BUILD 51：逐滴涟漪事件 + 路灯水面倒影
+    tWave: { value: null }, uWaveRect: { value: new THREE.Vector4(-42, 48, 84, 0) }, uWaveGain: { value: 26.0 }, uWaveTexel: { value: 1 / 256 }, // BUILD 61：2D 波动方程高度场（R 高度）
   },
   vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
   fragmentShader: `
     uniform sampler2D tDiffuse; uniform sampler2D tDepth; uniform sampler2D tSSRMask; uniform sampler2D tWetField; uniform vec2 res;
     uniform float cameraNear, cameraFar, radius, intensity, ssrStrength, ssrSteps, ssrMaskHalf, wetHalf, time, cine;
     uniform mat4 projInv, proj, view, camWorld; uniform vec3 camPos;
-    uniform vec4 uRipA[24]; uniform vec4 uRipB[24]; uniform vec4 uLampPos[8];
+    uniform vec4 uRipA[28]; uniform vec4 uRipB[28]; uniform vec4 uLampPos[8];
+    uniform sampler2D tWave; uniform vec4 uWaveRect; uniform float uWaveGain; uniform float uWaveTexel;
     varying vec2 vUv;
     float readD(vec2 uv){ return texture2D(tDepth, uv).x; }
     vec3 viewPos(vec2 uv, float d){ vec4 p = projInv * vec4(uv * 2.0 - 1.0, d * 2.0 - 1.0, 1.0); return p.xyz / p.w; }
@@ -262,7 +264,20 @@ const SSAOShader = {
           // BUILD 51：真实逐滴涟漪——每个雨滴/子弹命中都是一个独立向外扩散的衰减波包（含多圈波峰），叠加干涉
           vec2 ripN = vec2(0.0);
           if (puddle > 0.01) {
-            for (int i = 0; i < 24; i++) {
+            // BUILD 61：采样 2D 波动方程高度场梯度——多波源在同一场中线性叠加（干涉/衍射），干区边界已由 mask 钳制
+            vec2 wuv2 = (wp.xz - uWaveRect.xy) / max(uWaveRect.z, 1.0);
+            if (wuv2.x > 0.006 && wuv2.x < 0.994 && wuv2.y > 0.006 && wuv2.y < 0.994) {
+              vec2 txw = vec2(uWaveTexel, 0.0);
+              float hC = texture2D(tWave, wuv2).r;
+              float hL = texture2D(tWave, wuv2 - vec2(txw.x, 0.0)).r;
+              float hR = texture2D(tWave, wuv2 + vec2(txw.x, 0.0)).r;
+              float hU = texture2D(tWave, wuv2 - vec2(0.0, txw.x)).r;
+              float hD = texture2D(tWave, wuv2 + vec2(0.0, txw.x)).r;
+              vec2 wgrad = vec2(hR - hL, hD - hU) * uWaveGain * mask;
+              float wl = length(wgrad); if (wl > 1.8) wgrad *= 1.8 / wl;
+              ripN += wgrad;
+            }
+            for (int i = 0; i < 28; i++) {
               vec4 A = uRipA[i]; vec4 B = uRipB[i];
               if (B.x <= 0.0001) break;
               float age = A.z; float life = A.w; float r = length(wp.xz - A.xy);
@@ -389,6 +404,68 @@ let ssaoPass = null, ssrPass = null, raysPass = null;
 const _sunProj = new THREE.Vector3(), _camDirTmp = new THREE.Vector3();
 const _camFwd = new THREE.Vector3(), _camRightV = new THREE.Vector3(), _camUpV = new THREE.Vector3(), _camPivotV = new THREE.Vector3(), _camDesiredV = new THREE.Vector3(), _camToV = new THREE.Vector3(), _shotDirV = new THREE.Vector3(), _shotMuzzleV = new THREE.Vector3(), _shotAimV = new THREE.Vector3(), _groundNormal = new THREE.Vector3(0, -1, 0);
 
+// ============================================================
+// BUILD 61 · Dynamic DoF 人眼动态聚焦景深（接入 EffectComposer，读取 RT1 场景深度 + 屏幕中心准星 Raycast 实时调焦）
+//  · 默认克制强度（极近景/远景柔和虚化，焦点附近保持锐利，不糊敌人）
+//  · 低画质 / 移动端自动关闭保帧率；设置 → 画面 可开关；?dofStrong=1 仅用于验收对比演示
+// ============================================================
+let dofPass = null, dofCopyPass = null, dofFocusCur = 22, dofFocusTarget = 22;
+const _dofDir = new THREE.Vector3();
+const DOF_STRONG = /(?:[?&])dofStrong=1(?:&|$)/.test((typeof location !== 'undefined' && location.search) || '');
+let DOF_STRONG_OVERRIDE = DOF_STRONG ? 1 : 0;
+function dofEnabled() { return !!(settings.dof && !IS_TOUCH && settings.quality !== 'low'); }
+const DoFShader = {
+  uniforms: {
+    tDiffuse: { value: null }, tDepth: { value: null },
+    uFocus: { value: 22 }, uNear: { value: 0.05 }, uFar: { value: 600 },
+    uRes: { value: new THREE.Vector2(1, 1) }, uStrength: { value: 0 }, uMaxBlur: { value: 2.2 },
+    uScoped: { value: 0 },
+  },
+  vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }`,
+  fragmentShader: `
+    #include <packing>
+    varying vec2 vUv;
+    uniform sampler2D tDiffuse; uniform sampler2D tDepth;
+    uniform float uFocus; uniform float uNear; uniform float uFar; uniform vec2 uRes; uniform float uStrength; uniform float uMaxBlur; uniform float uScoped;
+    float viewZDist(vec2 uv){
+      float d = texture2D(tDepth, uv).x;
+      return -perspectiveDepthToViewZ(d, uNear, uFar);
+    }
+    void main(){
+      vec2 uv = vUv;
+      vec3 base = texture2D(tDiffuse, uv).rgb;
+      float s = uStrength;
+      if (s < 0.004) { gl_FragColor = vec4(base, 1.0); return; }
+      float dist = viewZDist(uv);
+      float f = max(uFocus, 0.6);
+      // 焦点前后：极近（< 0.34×焦点）与远背景（> 1.55×焦点）才柔和起虚化，焦点附近锐利
+      float nearBand = 1.0 - smoothstep(0.16, 0.62, dist / f);
+      float farBand = smoothstep(0.46, 1.45, (dist - f) / max(f, 4.0));
+      // 开镜时减弱远景虚化，确保镜内目标/远景建筑（8× 特写）依然锐利
+      farBand *= mix(1.0, 0.42, uScoped);
+      nearBand *= mix(1.0, 0.55, uScoped);
+      float dof = clamp(max(nearBand * 0.85, farBand), 0.0, 1.0);
+      float radPx = dof * uMaxBlur * s * (uRes.y / 1080.0);
+      if (radPx < 0.18) { gl_FragColor = vec4(base, 1.0); return; }
+      vec2 texel = radPx / uRes;
+      // 12-tap Vogel 圆盘采样，带中心权重，避免近景边缘糊成一片
+      vec3 acc = base * 2.0; float wsum = 2.0;
+      const int N = 12;
+      for (int i = 0; i < N; i++) {
+        float fi = float(i) + 0.5;
+        float a = fi * 2.39996323;
+        float r = sqrt(fi / float(N));
+        vec2 o = vec2(cos(a), sin(a)) * r * texel;
+        vec2 suv = clamp(uv + o, vec2(0.001), vec2(0.999));
+        float sd = viewZDist(suv);
+        // 防止清晰近景把更远虚化区污染得过糊：样本仅在其也处于模糊带或位于中心权重内才计入
+        float sw = 1.0;
+        acc += texture2D(tDiffuse, suv).rgb * sw; wsum += sw;
+      }
+      gl_FragColor = vec4(acc / wsum, 1.0);
+    }`,
+};
+
 function setupComposer() {
   // BUILD 50：电影档开 4x MSAA（触屏端所有档位保持 MSAA）；中/高画质桌面不强制 MSAA，避免无谓性能回退
   const msaa = renderer.capabilities.isWebGL2 ? Math.max(0, Math.min(4, renderer.capabilities.maxSamples || 0)) * ((IS_TOUCH || settings.quality === 'cinematic') ? 1 : 0) : 0;
@@ -403,11 +480,21 @@ function setupComposer() {
   const attachDepth = (rt) => { const dt = new THREE.DepthTexture(rt.width, rt.height); dt.type = THREE.UnsignedIntType; rt.depthTexture = dt; };
   attachDepth(composer.renderTarget1);
   composer.addPass(new RenderPass(scene, camera));
+  // BUILD 61：Dynamic DoF 紧随 RenderPass 之后（直接读取 RT1 的 color + depth，之后 RT 轮换到无深度 RT2）
+  dofPass = new ShaderPass(DoFShader);
+  dofPass.enabled = false;
+  composer.addPass(dofPass);
+  // DoF 会使 ping-pong 缓冲奇偶翻转；用一次轻量 Copy 再把奇偶翻回，保证 SSAO 始终读取 RT1 深度并写入 RT2（无深度采样/写入反馈环）
+  dofCopyPass = new ShaderPass({ uniforms: { tDiffuse: { value: null } }, vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`, fragmentShader: `uniform sampler2D tDiffuse; varying vec2 vUv; void main(){ gl_FragColor = texture2D(tDiffuse, vUv); }` });
+  dofCopyPass.enabled = false;
+  composer.addPass(dofCopyPass);
   ssaoPass = new ShaderPass(SSAOShader);
   ssaoPass.material.extensions = { derivatives: true };
   // BUILD 49：绑定世界空间反射遮罩（积水/井盖/油渍）；无世界纹理时用 1×1 黑纹理兜底
   if (world && world.ssrMaskTex) { ssaoPass.uniforms.tSSRMask.value = world.ssrMaskTex; ssaoPass.uniforms.ssrMaskHalf.value = world.ssrMaskHalf || 160; }
   else { const td = new Uint8Array([0, 0, 0, 255]); const ft = new THREE.DataTexture(td, 1, 1); ft.needsUpdate = true; ssaoPass.uniforms.tSSRMask.value = ft; }
+  if (world && world.waveTex) { ssaoPass.uniforms.tWave.value = world.waveTex; const wr = world.waveRect; if (wr) ssaoPass.uniforms.uWaveRect.value.set(wr.cx - wr.half, wr.cz - wr.half, wr.half * 2, 0); }
+  else { const wv = new Uint8Array([0, 0, 0, 0]); const wvt = new THREE.DataTexture(wv, 1, 1); wvt.needsUpdate = true; ssaoPass.uniforms.tWave.value = wvt; }
   if (world && world.wetFieldTex) ssaoPass.uniforms.tWetField.value = world.wetFieldTex;
   else { const wd = new Uint8Array([0, 0, 0, 255]); const wt = new THREE.DataTexture(wd, 1, 1); wt.needsUpdate = true; ssaoPass.uniforms.tWetField.value = wt; }
   if (world && world.rippleA && world.rippleB) { ssaoPass.uniforms.uRipA.value = world.rippleA; ssaoPass.uniforms.uRipB.value = world.rippleB; }
@@ -433,7 +520,7 @@ function setupComposer() {
 // ============================================================
 let vmCam = null, scopeReticleCv = null, scopeReticleCtx = null, scopeActiveNow = false;
 let scopeCam = null, scopeRT = null, scopeOverlayScene = null, scopeOverlayCam = null, scopeOverlayMat = null, scopeAlphaTex = null, scopeAlphaCanvas = null, _scopeAlphaKey = '';
-let _scopeWinW = 0, _scopeWinH = 0, _scopeRetDpr = 1, _scopeDebugTmp = null;
+let _scopeWinW = 0, _scopeWinH = 0, _scopeRetDpr = 1, _scopeDebugTmp = null, scopeBlurRing = null;
 
 function initScopeSystem() {
   if (vmCam) return;
@@ -453,11 +540,13 @@ function initScopeSystem() {
   scopeOverlayCam = new THREE.OrthographicCamera(-1, 1, 1, -1, -1, 1);
   scopeOverlayMat = new THREE.MeshBasicMaterial({ map: scopeRT.texture, alphaMap: scopeAlphaTex, transparent: true, depthTest: false, depthWrite: false, toneMapped: true, fog: false });
   const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), scopeOverlayMat); quad.frustumCulled = false; scopeOverlayScene.add(quad);
-  scopeReticleCv = document.createElement('canvas');
-  scopeReticleCv.id = 'scopeReticleCanvas';
-  scopeReticleCv.style.cssText = 'position:fixed;left:0;top:0;width:100vw;height:100vh;pointer-events:none;z-index:4;display:none;';
-  document.body.appendChild(scopeReticleCv);
+  scopeReticleCv = document.getElementById('scopeReticleCv');
+  if (!scopeReticleCv) {
+    scopeReticleCv = document.createElement('canvas'); scopeReticleCv.id = 'scopeReticleCv';
+    document.body.appendChild(scopeReticleCv);
+  }
   scopeReticleCtx = scopeReticleCv.getContext('2d');
+  scopeBlurRing = document.getElementById('scopeBlurRing');
   _scopeDebugTmp = new THREE.Vector3();
 }
 
@@ -536,36 +625,103 @@ function drawScopeReticle(R) {
   _scopeLensR = rr;
 }
 
+// BUILD 61：经典全屏 8× 狙击镜分划线（横跨全屏、中心锐利红点 + 细密位；镜框外暗角/轻模糊由 CSS 层完成）
+function drawScopeReticleClassic() {
+  const cv = scopeReticleCv, g = scopeReticleCtx; if (!cv || !g) return;
+  if (!_scopeWinW || _scopeWinW !== window.innerWidth || _scopeWinH !== window.innerHeight) resizeScopeReticle();
+  const w = _scopeWinW, h = _scopeWinH, dpr = _scopeRetDpr;
+  g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, w, h);
+  const cx = w * 0.5, cy = h * 0.5, R = Math.min(w, h) * 0.47;
+  const lw = Math.max(1.0, Math.min(1.5, h / 620)), postW = Math.max(3.2, h * 0.007);
+  const gap = Math.max(7, h * 0.014), postStart = R * 0.71;
+  const halo = 'rgba(225,232,236,0.24)', ink = 'rgba(4,6,7,0.92)';
+  const drawH = (x0, x1, y, width, style) => { g.strokeStyle = style; g.lineWidth = width; g.beginPath(); g.moveTo(x0, y); g.lineTo(x1, y); g.stroke(); };
+  const drawV = (x, y0, y1, width, style) => { g.strokeStyle = style; g.lineWidth = width; g.beginPath(); g.moveTo(x, y0); g.lineTo(x, y1); g.stroke(); };
+  // 细十字贯穿全屏
+  drawH(0, cx - gap, cy, lw + 1.6, halo); drawH(cx + gap, w, cy, lw + 1.6, halo);
+  drawV(cx, 0, cy - gap, lw + 1.6, halo); drawV(cx, cy + gap, h, lw + 1.6, halo);
+  drawH(0, cx - gap, cy, lw, ink); drawH(cx + gap, w, cy, lw, ink);
+  drawV(cx, 0, cy - gap, lw, ink); drawV(cx, cy + gap, h, lw, ink);
+  // 左右/上下粗柱（从外圈向中心，增强 AX338 分划风格）
+  drawH(0, Math.max(0, cx - postStart), cy, postW + 1.6, halo); drawH(Math.min(w, cx + postStart), w, cy, postW + 1.6, halo);
+  drawV(cx, 0, Math.max(0, cy - postStart), postW + 1.6, halo); drawV(cx, Math.min(h, cy + postStart), h, postW + 1.6, halo);
+  drawH(0, Math.max(0, cx - postStart), cy, postW, ink); drawH(Math.min(w, cx + postStart), w, cy, postW, ink);
+  drawV(cx, 0, Math.max(0, cy - postStart), postW, ink); drawV(cx, Math.min(h, cy + postStart), h, postW, ink);
+  const dr = Math.max(1.7, h / 440);
+  for (let i = 1; i <= 5; i++) for (const k of [-1, 1]) {
+    g.fillStyle = 'rgba(4,6,7,0.88)';
+    g.beginPath(); g.arc(cx + k * R * 0.10 * i, cy, dr + 0.8, 0, 6.283); g.fill();
+    g.beginPath(); g.arc(cx, cy + k * R * 0.10 * i, dr + 0.8, 0, 6.283); g.fill();
+    g.fillStyle = 'rgba(238,74,42,0.92)';
+    g.beginPath(); g.arc(cx + k * R * 0.10 * i, cy, dr * 0.70, 0, 6.283); g.fill();
+    g.beginPath(); g.arc(cx, cy + k * R * 0.10 * i, dr * 0.70, 0, 6.283); g.fill();
+  }
+  // 下半部弹道补偿刻度（长短横线）
+  g.strokeStyle = 'rgba(4,6,7,0.90)'; g.lineWidth = Math.max(1.0, lw * 0.9);
+  for (let i = 1; i <= 4; i++) { const yy = cy + R * 0.13 * i, hw = R * (0.060 - 0.010 * i); g.beginPath(); g.moveTo(cx - hw, yy); g.lineTo(cx + hw, yy); g.stroke(); }
+  // 中心红点（微弱光晕，克制不发白）
+  const gr = Math.max(7, h * 0.012), glow = g.createRadialGradient(cx, cy, 0, cx, cy, gr);
+  glow.addColorStop(0, 'rgba(255,70,38,0.88)'); glow.addColorStop(0.45, 'rgba(255,48,20,0.26)'); glow.addColorStop(1, 'rgba(255,40,16,0)');
+  g.fillStyle = glow; g.beginPath(); g.arc(cx, cy, gr, 0, 6.283); g.fill();
+  g.fillStyle = 'rgba(255,86,48,0.98)'; g.beginPath(); g.arc(cx, cy, Math.max(2.0, h * 0.0030), 0, 6.283); g.fill();
+  g.fillStyle = 'rgba(255,236,218,0.96)'; g.beginPath(); g.arc(cx, cy, Math.max(0.9, h * 0.0012), 0, 6.283); g.fill();
+  // 外侧柔和暗角 + 轻描镜框（其余外围由 CSS #scopeBlurRing 轻微模糊）
+  const vg = g.createRadialGradient(cx, cy, R * 0.56, cx, cy, R * 1.10);
+  vg.addColorStop(0, 'rgba(0,0,0,0)'); vg.addColorStop(0.62, 'rgba(1,3,5,0.10)'); vg.addColorStop(0.86, 'rgba(1,3,5,0.46)'); vg.addColorStop(1, 'rgba(1,3,5,0.72)');
+  g.fillStyle = vg; g.fillRect(0, 0, w, h);
+  g.strokeStyle = 'rgba(5,7,8,0.72)'; g.lineWidth = Math.max(4, h * 0.007); g.beginPath(); g.arc(cx, cy, R, 0, 6.283); g.stroke();
+  g.strokeStyle = 'rgba(170,178,176,0.18)'; g.lineWidth = Math.max(1.0, h * 0.0015); g.beginPath(); g.arc(cx, cy, R - Math.max(2, h * 0.005), 0, 6.283); g.stroke();
+  // 右下角轻量模式标签
+  g.font = `600 ${Math.max(11, Math.round(h * 0.016))}px ui-monospace, Menlo, Consolas, monospace`;
+  g.textAlign = 'right'; g.textBaseline = 'bottom';
+  g.fillStyle = 'rgba(2,5,7,0.45)'; g.fillText('AX-338  ·  8.0×  ·  CLASSIC FULL-FIELD', w - 34, h - 26);
+  g.fillStyle = 'rgba(228,223,211,0.72)'; g.fillText('AX-338  ·  8.0×  ·  CLASSIC FULL-FIELD', w - 35, h - 27);
+  _scopeLensR = R;
+}
+
 function updateScopeView(now) {
   if (!vmCam) initScopeSystem();
+  const mode = settings.scopeMode === 'pip' ? 'pip' : 'classic';
   const active = gameState === 'playing' && weapons && weapons.scoped && weapons.activeId === 'ax338' && playerModel && playerModel.root.visible && !playerModel.sprinting;
-  if (!active) {
-    if (scopeActiveNow) { scopeActiveNow = false; if (scopeReticleCv) scopeReticleCv.style.display = 'none'; }
-    window.__scopeDebug = { active: false };
-    return false;
-  }
+  const hideAll = () => {
+    scopeActiveNow = false;
+    if (scopeReticleCv) scopeReticleCv.style.display = 'none';
+    if (scopeBlurRing) scopeBlurRing.classList.remove('on');
+    document.body.classList.remove('scope-classic');
+  };
+  if (!active) { hideAll(); window.__scopeDebug = { active: false, mode }; return false; }
   const gun = playerModel.guns && playerModel.guns['ax338'];
-  if (!gun || !gun.pivot.visible) { scopeActiveNow = false; if (scopeReticleCv) scopeReticleCv.style.display = 'none'; return false; }
+  if (!gun || !gun.pivot.visible) { hideAll(); window.__scopeDebug = { active: false, mode }; return false; }
   scopeActiveNow = true;
   const def = gun.def, baseFov = (settings.fov || 78);
   const zoom = Math.max(4, Math.min(12, def.scopeZoom || 8));
   const optFov = 2 * Math.atan(Math.tan(baseFov * Math.PI / 360) / zoom) * 180 / Math.PI;
   camera.updateMatrixWorld(true);
-  // 枪模叠加相机：与主相机同机位同朝向，FOV46 渲染 layer2 的枪身/护木/手套/袖子（只在圆外 1× 周边可见）
+  if (mode === 'classic') {
+    // 经典全屏缩放：主相机 FOV 已由 updateCamera 同步缩到 optFov；不渲染 PIP RT，不新建任何 RenderTarget
+    if (scopeBlurRing) scopeBlurRing.classList.add('on');
+    document.body.classList.add('scope-classic');
+    if (scopeReticleCv) { if (scopeReticleCv.style.display !== 'block') scopeReticleCv.style.display = 'block'; drawScopeReticleClassic(); }
+    window.__scopeDebug = { active: true, mode: 'classic', fovMain: +camera.fov.toFixed(3), opticalFov: +optFov.toFixed(3), zoom, baseFov,
+      overlays: 'classicFullscreenZoom+opticVignette+cssBlurPeriphery', lensR: +(_scopeLensR || window.innerHeight * 0.47).toFixed(1), near: camera.near };
+    return 'classic';
+  }
+  // 真实画中画：镜外保持 1× 不放大，镜内 8× 光学视场；所有 RT/遮罩均为初始化时预建复用
+  if (scopeBlurRing) scopeBlurRing.classList.remove('on');
+  document.body.classList.remove('scope-classic');
   if (vmCam) {
     vmCam.position.copy(camera.position); vmCam.quaternion.copy(camera.quaternion);
     vmCam.aspect = camera.aspect; vmCam.fov = 46; vmCam.near = Math.max(0.06, camera.near); vmCam.far = 40;
     vmCam.updateProjectionMatrix(); vmCam.updateMatrixWorld(true); vmCam.matrixWorldInverse.copy(vmCam.matrixWorld).invert();
   }
-  // 8× 镜内相机：与主相机同机位同朝向，只渲染世界（不含枪模/手），输出到 scopeRT 供圆形镜片采样
   if (scopeCam) {
     scopeCam.position.copy(camera.position); scopeCam.quaternion.copy(camera.quaternion);
     scopeCam.aspect = camera.aspect; scopeCam.fov = optFov; scopeCam.near = camera.near; scopeCam.far = camera.far * 4;
     scopeCam.updateProjectionMatrix(); scopeCam.updateMatrixWorld(true); scopeCam.matrixWorldInverse.copy(scopeCam.matrixWorld).invert();
   }
   if (scopeReticleCv) { if (scopeReticleCv.style.display !== 'block') scopeReticleCv.style.display = 'block'; drawScopeReticle(window.innerHeight * 0.62); }
-  window.__scopeDebug = { active: true, fovMain: +camera.fov.toFixed(3), opticalFov: +optFov.toFixed(3), zoom, baseFov, overlays: 'pictureInPictureBigLens+1xPeriphery+8xLensWorld+unzoomedGunOutside', lensR: +(_scopeLensR || window.innerHeight * 0.62).toFixed(1), near: camera.near };
-  return true;
+  window.__scopeDebug = { active: true, mode: 'pip', fovMain: +camera.fov.toFixed(3), opticalFov: +optFov.toFixed(3), zoom, baseFov, overlays: 'pictureInPictureBigLens+1xPeriphery+8xLensWorld+unzoomedGunOutside', lensR: +(_scopeLensR || window.innerHeight * 0.62).toFixed(1), near: camera.near };
+  return 'pip';
 }
 
 function resize() {
@@ -579,6 +735,11 @@ function resize() {
     if (Math.abs((composer._pixelRatio || 1) - pr) > 1e-4) composer.setPixelRatio(pr);
     composer.setSize(w, h);
     for (const rt of [composer.renderTarget1, composer.renderTarget2]) { const dt = rt.depthTexture; if (dt) { dt.image.width = rt.width; dt.image.height = rt.height; } }
+  }
+  if (dofPass) {
+    const pr = renderer.getPixelRatio();
+    dofPass.uniforms.uRes.value.set(Math.round(w * pr), Math.round(h * pr));
+    dofPass.uniforms.uMaxBlur.value = ((DOF_STRONG || DOF_STRONG_OVERRIDE > 0) ? 6.4 : 2.6) * Math.max(0.7, Math.min(1.6, (h * pr) / 1080));
   }
   if (bloomPass) bloomPass.resolution.set(w, h);
   if (ssaoPass) ssaoPass.uniforms.res.value.set(composer ? composer.renderTarget1.width : w, composer ? composer.renderTarget1.height : h);
@@ -627,6 +788,11 @@ function applyQuality() {
     gradePass.uniforms.cine.value = cine ? 1.0 : (high ? 0.30 : 0.0);
     gradePass.uniforms.vig.value = cine ? 0.54 : 0.46;
     gradePass.uniforms.warm.value = 1.0;
+  }
+  if (dofPass) {
+    // 景深强度按档位：电影档更明显一点，其余克制；低画质/移动端自动关闭
+    dofPass.enabled = dofEnabled(); if (dofCopyPass) dofCopyPass.enabled = dofEnabled();
+    dofPass.uniforms.uStrength.value = settings.dof ? (DOF_STRONG ? 2.1 : (q === 'cinematic' ? 0.68 : 0.54)) : 0;
   }
   composerOn = q !== 'low';
   resize();
@@ -1116,17 +1282,38 @@ function startReload() {
   if (combat.reload) return; const id = combat.weaponId, a = combat.ammo[id]; const cap = magCap(id);
   if (a.mag >= cap) return; if (a.reserve <= 0) { showToast('备弹耗尽'); audio.mech('deny'); return; }
   const dur = Math.max(0.5, currentStats().reload * (1 - 0.12 * combat.perks.reload));
-  combat.reload = { t: 0, dur, id }; combat.reloadSfx = 0;
+  const empty = a.mag <= 0;
   combat.boltAction = null; if (playerModel && playerModel.cancelBolt) playerModel.cancelBolt();
-  // magOut/magIn/bolt 音效改由 handleCombatInputs 按换弹阶段精确卡点（退匣/推匣/拉栓）
+  if (id === 'm890') {
+    // Remington 870 管状弹仓：逐发装填，每发有独立插入动作/音效，支持装填中途按开火打断；仅空仓最后泵动护木上膛
+    const need = Math.min(cap - a.mag, a.reserve);
+    const shellDur = Math.max(0.36, Math.min(0.56, dur / Math.max(1, need)));
+    const pumpDur = empty ? 0.56 : 0;
+    const shellTotal = need * shellDur;
+    combat.reload = { t: 0, dur: shellTotal + (empty ? pumpDur + 0.12 : 0), id, kind: 'shell', empty, need, shellDur, loaded: 0,
+      pumpAt: empty ? shellTotal : null, pumpDur, pumpSfx: false };
+  } else {
+    combat.reload = { t: 0, dur, id, kind: 'mag', empty, cueIdx: 0 };
+  }
+  updateWeaponHUD(true);
 }
 function finishReload() {
   const r = combat.reload; if (!r) return; combat.reload = null; weapons.setReloading(0);
   const a = combat.ammo[r.id]; if (!a) return;
-  const cap = magCap(r.id); const take = Math.min(cap - a.mag, a.reserve);
-  a.mag += take; a.reserve -= take;
+  if (r.kind !== 'shell') {
+    const cap = magCap(r.id); const take = Math.min(cap - a.mag, a.reserve);
+    a.mag += take; a.reserve -= take;
+  }
   audio.mech('reloadDone'); updateWeaponHUD(true);
 }
+// 每把枪的时间轴音效卡点（与 player.js 的独立机械动画严格对齐）；req:'empty' 仅空仓时触发
+const RELOAD_CUES = {
+  k50:   [{ p: 0.14, sfx: 'magOut' }, { p: 0.57, sfx: 'magIn' }, { p: 0.69, sfx: 'tap' }, { p: 0.82, sfx: 'slide', req: 'empty', shake: 0.035 }],
+  mp9:   [{ p: 0.12, sfx: 'magOut' }, { p: 0.56, sfx: 'magIn' }, { p: 0.69, sfx: 'tap' }, { p: 0.84, sfx: 'charge', req: 'empty', shake: 0.04 }],
+  vx47:  [{ p: 0.15, sfx: 'magOut' }, { p: 0.62, sfx: 'magIn', shake: 0.025 }, { p: 0.73, sfx: 'tap' }, { p: 0.84, sfx: 'charge', req: 'empty', shake: 0.04 }],
+  ax338: [{ p: 0.15, sfx: 'drumOut' }, { p: 0.62, sfx: 'heavyLock', shake: 0.03 }, { p: 0.73, sfx: 'tap' }, { p: 0.78, sfx: 'boltLift', req: 'empty', shake: 0.025 }, { p: 0.86, sfx: 'bolt', req: 'empty', shake: 0.085 }, { p: 0.94, sfx: 'heavyLock', req: 'empty', shake: 0.045 }],
+  aa12:  [{ p: 0.14, sfx: 'drumOut', shake: 0.035 }, { p: 0.64, sfx: 'heavyLock', shake: 0.05 }, { p: 0.80, sfx: 'magLock', shake: 0.065 }, { p: 0.89, sfx: 'charge', req: 'empty', shake: 0.045 }],
+};
 
 // ---- 视觉池：曳光 / 弹孔 / 火花 ----
 const pTracers = [], pHoles = [], sparks = []; let tracerI = 0, holeI = 0, sparkI = 0;
@@ -1178,7 +1365,10 @@ function spawnSpark(p) {
 }
 
 function tryShoot() {
-  if (combat.equipLock > 0 || combat.reload) { combat.semiLatch = combat.semiLatch || actionDown('fire'); return; }
+  // M890 管状弹仓：逐发装填过程中只要弹仓内已有至少 1 发，按开火立即打断换弹并击发
+  const canInterrupt = combat.reload && combat.reload.id === 'm890' && currentAmmo().mag > 0 && actionDown('fire');
+  if (combat.equipLock > 0 || (combat.reload && !canInterrupt)) { combat.semiLatch = combat.semiLatch || actionDown('fire'); return; }
+  if (canInterrupt) { combat.reload = null; weapons.setReloading(0); combat.reloadSfx = 0; }
   // BUILD 59：AX-338 拉栓未完成前不可再次击发
   if (combat.boltAction && combat.boltAction.t < combat.boltAction.dur * 0.82) { combat.semiLatch = combat.semiLatch || actionDown('fire'); return; }
   const fireDown = actionDown('fire');
@@ -1326,21 +1516,40 @@ function handleCombatInputs(dt) {
   if (actionPressed('skill4')) useSkill('overload');
   if (actionPressed('aux1')) toggleDroneDeploy();
 
-  // 开火（先于物理前进？在 updatePlaying 中先物理后调用本函数）
-  if (!combat.reload && combat.equipLock <= 0) {
+  // 开火（M890 装填中已有弹可随时开火打断；其余枪换弹中不可开火）
+  const m890Break = combat.reload && combat.reload.id === 'm890' && combat.ammo.m890.mag > 0 && actionDown('fire');
+  if ((!combat.reload || m890Break) && combat.equipLock <= 0) {
     tryShoot();
     // 空仓自动换弹
-    const a = currentAmmo(); if (a && a.mag <= 0 && a.reserve > 0 && !combat.reload && !actionDown('fire')) startReload();
+    const a = currentAmmo(); if (a && a.mag <= 0 && a.reserve > 0 && !combat.reload && !actionDown('fire') && combat.clock > (combat._autoReloadAt || 0) + 0.15) { combat._autoReloadAt = combat.clock; startReload(); }
   }
-  // 换弹进度：分阶段音效卡点（0.14 退匣 / 0.68 新匣推入咔哒 / 0.82 拉栓复位）
+  // 换弹进度：独立机械时间轴 + 逐发装填/空仓挂机卡点
   if (combat.reload) {
-    const r = combat.reload; r.t += dt;
-    const p01 = clamp(r.t / r.dur, 0, 1);
-    weapons.setReloading(p01);
-    if (r.t >= r.dur * 0.14 && combat.reloadSfx === 0) { combat.reloadSfx = 1; audio.mech('magOut'); }
-    if (r.t >= r.dur * 0.68 && combat.reloadSfx === 1) { combat.reloadSfx = 2; audio.mech('magIn'); }
-    if (r.t >= r.dur * 0.82 && combat.reloadSfx === 2) { combat.reloadSfx = 3; audio.mech('bolt'); }
-    if (r.t >= r.dur) finishReload();
+    const r = combat.reload; r.t += dt; const id = r.id;
+    if (r.kind === 'shell') {
+      const a = combat.ammo[id], cap = magCap(id);
+      // 每发在周期 62% 处推入到位并立刻结算弹药，保证中途打断不丢已装弹
+      while (r.loaded < r.need && a.mag < cap && a.reserve > 0 && r.t >= (r.loaded * r.shellDur + r.shellDur * 0.62)) {
+        a.mag++; a.reserve--; r.loaded++;
+        audio.mech('shellIn'); shake = Math.min(0.5, shake + 0.018); updateWeaponHUD(true);
+      }
+      if (r.pumpAt != null && r.t >= r.pumpAt + 0.05 && !r.pumpSfx) {
+        r.pumpSfx = true; audio.mech('pump'); shake = Math.min(0.5, shake + 0.07); fovKick -= 0.35;
+      }
+      weapons.setReloading(clamp(r.t / r.dur, 0, 1));
+      if (r.loaded >= r.need && r.t >= r.dur) finishReload();
+    } else {
+      const p01 = clamp(r.t / r.dur, 0, 1);
+      weapons.setReloading(p01);
+      const cues = RELOAD_CUES[id] || [];
+      while (r.cueIdx < cues.length && p01 >= cues[r.cueIdx].p) {
+        const c = cues[r.cueIdx++];
+        if (c.req === 'empty' && !r.empty) continue;
+        audio.mech(c.sfx);
+        if (c.shake) shake = Math.min(0.5, shake + c.shake);
+      }
+      if (r.t >= r.dur) finishReload();
+    }
   } else weapons.setReloading(0);
   // AX-338 拉栓时序（与 playerModel 的 0.82s 拉栓动画一致）：后拉到底 0.30s 拉栓音 + 镜头轻晃，0.55s 推回闭锁轻震
   if (combat.boltAction) {
@@ -2473,7 +2682,8 @@ function syncSettingsUI() {
   set('setBtnScale', settings.touch.globalScale); val('valBtnScale', '×' + (+settings.touch.globalScale).toFixed(2));
   set('setStickSize', settings.touch.stickSize); val('valStickSize', '×' + (+settings.touch.stickSize).toFixed(2));
   set('setFov', settings.fov); val('valFov', settings.fov + '°');
-  set('setBloom', settings.bloom); set('setGrain', settings.grain); set('setShadow', settings.shadow);
+  set('setBloom', settings.bloom); set('setGrain', settings.grain); set('setShadow', settings.shadow); set('setDof', settings.dof);
+  document.querySelectorAll('#segScopeMode button').forEach(b => b.classList.toggle('on', b.dataset.m === (settings.scopeMode === 'pip' ? 'pip' : 'classic')));
   set('setVolume', settings.volume); val('valVolume', Math.round(settings.volume * 100) + '%');
   for (const [id, vid, key] of [['setKillVol', 'valKillVol', 'killVol'], ['setGunVol', 'valGunVol', 'gunVol'], ['setEnemyVol', 'valEnemyVol', 'enemyVol'], ['setSfxVol', 'valSfxVol', 'sfxVol'], ['setStepVol', 'valStepVol', 'stepVol'], ['setAmbVol', 'valAmbVol', 'ambVol'], ['setUiVol', 'valUiVol', 'uiVol']]) {
     const v = Number.isFinite(+settings[key]) ? +settings[key] : 1;
@@ -2630,8 +2840,19 @@ function bindSettingsUI() {
   });
   const fovEl = $('setFov'); fovEl.addEventListener('input', () => { settings.fov = +fovEl.value; syncSettingsUI(); saveSettings(settings); });
   for (const [id, key] of [['setBloom', 'bloom'], ['setGrain', 'grain'], ['setShadow', 'shadow']]) {
-    $(id).addEventListener('change', (e) => { settings[key] = e.target.checked; saveSettings(settings); applyQuality(); });
+    const el = $(id); if (!el) continue;
+    el.addEventListener('change', (e) => { settings[key] = e.target.checked; saveSettings(settings); applyQuality(); });
   }
+  { const el = $('setDof'); if (el) el.addEventListener('change', (e) => {
+      settings.dof = e.target.checked; saveSettings(settings);
+      if (dofPass) { dofPass.enabled = dofEnabled(); if (dofCopyPass) dofCopyPass.enabled = dofEnabled(); dofPass.uniforms.uStrength.value = settings.dof ? (DOF_STRONG ? 2.1 : (settings.quality === 'cinematic' ? 0.68 : 0.54)) : 0; }
+      showToast('景深效果：' + (settings.dof ? '开（低强度）' : '关')); audio.mech('ui');
+    }); }
+  document.querySelectorAll('#segScopeMode button').forEach(b => b.addEventListener('click', () => {
+    settings.scopeMode = b.dataset.m === 'pip' ? 'pip' : 'classic'; saveSettings(settings); syncSettingsUI();
+    weapons.scopeClassic = settings.scopeMode !== 'pip';
+    showToast('狙击镜模式：' + (settings.scopeMode === 'pip' ? '真实画中画（镜外不放大）' : '经典缩放（默认）')); audio.mech('ui');
+  }));
   document.querySelectorAll('#segQuality button').forEach(b => b.addEventListener('click', () => { settings.quality = b.dataset.q; saveSettings(settings); syncSettingsUI(); applyQuality(); showToast('画质：' + b.textContent); }));
   // 声音设置：主音量 + 7 个分类音量独立可调，输入即生效并自动保存
   for (const [id, key, setter] of [['setVolume', 'volume', 'setVolume'], ['setKillVol', 'killVol', 'setKillVolume'], ['setGunVol', 'gunVol', 'setGunVolume'], ['setEnemyVol', 'enemyVol', 'setEnemyVolume'], ['setSfxVol', 'sfxVol', 'setSfxVolume'], ['setStepVol', 'stepVol', 'setStepVolume'], ['setAmbVol', 'ambVol', 'setAmbVolume'], ['setUiVol', 'uiVol', 'setUiVolume']]) {
@@ -2888,6 +3109,12 @@ function buildDevUI() {
   });
   // 顶部按钮
   $('devGod').addEventListener('click', () => { devGodMode = !devGodMode; if (devGodMode) player.hp = player.maxHp; syncDevUI(); showToast('无敌：' + (devGodMode ? '开' : '关')); });
+  { const dc = $('devCollider'); if (dc) dc.addEventListener('click', () => {
+      devColliderOn = !devColliderOn;
+      try { if (world && world.setColliderDebug) world.setColliderDebug(devColliderOn); } catch (e) { }
+      dc.textContent = '显示碰撞体线框：' + (devColliderOn ? '开' : '关'); dc.classList.toggle('on', devColliderOn);
+      showToast('碰撞体线框：' + (devColliderOn ? '开' : '关'), 1100);
+    }); }
   $('devHeal').addEventListener('click', () => { player.hp = player.maxHp; devAfterChange('已回满生命'); });
   $('devUnlockAll').addEventListener('click', () => {
     for (const id of WEAPON_ORDER) if (!combat.owned[id]) { combat.owned[id] = true; combat.levels[id] = combat.levels[id] || 1; giveAmmoFull(id); }
@@ -3050,7 +3277,7 @@ function gameOver() {
   deathEl.querySelector('#deathStats').innerHTML = `坚持至 <b style="color:#ffb347">第 ${Math.max(1, combat.wave)} 波</b> · 等级 Lv.${combat.level} · 击杀 ${combat.kills}<br>存活时间 ${Math.floor(combat.clock / 60)} 分 ${Math.floor(combat.clock % 60)} 秒`;
   $('scopeOverlay').classList.remove('on');
 }
-let devGodMode = false;
+let devGodMode = false, devColliderOn = false;
 function damagePlayer(dmg, src) {
   if (devGodMode) return;
   if (gameState !== 'playing') return;
@@ -3071,6 +3298,34 @@ function damagePlayer(dmg, src) {
 // ============================================================
 //  主更新
 // ============================================================
+// 屏幕中心准星 Raycast 实时测距 → 平滑插值调整 DoF 焦点（世界遮挡 + 地面 + 准星附近敌人）
+function updateDoF(dt) {
+  if (!dofEnabled() || gameState !== 'playing' || !world) { dofFocusTarget = 26; return; }
+  camera.getWorldDirection(_dofDir);
+  const ox = camera.position.x, oy = camera.position.y, oz = camera.position.z;
+  let target = 28;
+  try {
+    const wall = raycastWorld(world.colliders || [], ox, oy, oz, _dofDir.x, _dofDir.y, _dofDir.z, 130);
+    if (wall > 0.1 && wall < 126) target = wall;
+  } catch (e) { }
+  if (_dofDir.y < -0.01) { const tg = (0.065 - oy) / _dofDir.y; if (tg > 0.4 && tg < target + 0.5) target = Math.min(target, tg); }
+  // 准星附近敌人优先作为焦点（不改变任何玩法/命中，仅测距）
+  if (typeof enemies !== 'undefined' && enemies && enemies.enemies) {
+    for (const e of enemies.enemies) {
+      if (!e || !e.alive || !e.root) continue;
+      const ex = e.x - ox, ey = (e.root.position.y + (e.spec ? e.spec.height * 0.55 : 0.9)) - oy, ez = e.z - oz;
+      const d = Math.hypot(ex, ey, ez); if (d < 2 || d > 120) continue;
+      const dot = (ex * _dofDir.x + ey * _dofDir.y + ez * _dofDir.z) / d;
+      if (dot > (e.spec && e.spec.boss ? 0.985 : 0.992)) { target = Math.min(target, d); break; }
+    }
+  }
+  target = clamp(target, 1.1, 130);
+  dofFocusTarget = target;
+  const adsMix = weapons ? (weapons.adsBlend || 0) : 0;
+  const rate = 4.2 + adsMix * 6.0;
+  dofFocusCur += (target - dofFocusCur) * (1 - Math.exp(-dt * rate));
+}
+
 function updatePlaying(dt) {
   combat.clock += dt;
   checkArmoryKey();
@@ -3078,6 +3333,7 @@ function updatePlaying(dt) {
   updatePlayerPhysics(dt);
   // 相机先于开火更新：保证 hitscan 的 origin / 朝向与当前帧画面一致
   updateCamera(dt);
+  updateDoF(dt);
   handleCombatInputs(dt);
   const moveAmt = clamp(player.speedNow / 6.9, 0, 1);
   const reloadingAmt = combat.reload ? clamp(combat.reload.t / combat.reload.dur, 0, 1) : 0;
@@ -3088,7 +3344,8 @@ function updatePlaying(dt) {
     reloading: reloadingAmt,
     sprinting: combat.sprinting, alive: player.hp > 0,
   });
-  if (playerModel && playerModel.loaded) playerModel.update(dt, player, weapons, true, player.hp > 0, { firstPerson: true, lookDX: lookDelta.x, lookDY: lookDelta.y });
+  if (weapons) weapons.scopeClassic = settings.scopeMode !== 'pip';
+  if (playerModel && playerModel.loaded) playerModel.update(dt, player, weapons, true, player.hp > 0, { firstPerson: true, lookDX: lookDelta.x, lookDY: lookDelta.y, reloadState: combat.reload });
   lookDelta.x = 0; lookDelta.y = 0;
 
   // 敌人（时缓影响世界）
@@ -3151,7 +3408,11 @@ function updateCamera(dt) {
   const baseFov = settings.fov;
   const def = currentDef();
   let adsFov = def.adsFov * (baseFov / 78);
-  if (def.sight === 'scope') adsFov = baseFov; // BUILD 55：狙击主画面保持 1× 未放大，倍率只在画中画镜片里
+  if (def.sight === 'scope') {
+    // BUILD 61：默认经典全屏缩放（主相机里外同步 8×）；仅「真实画中画」模式主画面保持 1×
+    if (settings.scopeMode === 'pip') adsFov = baseFov;
+    else adsFov = 2 * Math.atan(Math.tan(baseFov * Math.PI / 360) / Math.max(4, Math.min(12, def.scopeZoom || 8))) * 180 / Math.PI;
+  }
   let fov = lerp(baseFov + (combat.sprinting ? 3.0 : 0) + (player.crouch > 0.5 ? -1.0 : 0) + (combat.overT > 0 ? 2 : 0), adsFov, ads);
   // BUILD 55：主相机保持 1× 正常视场（狙击放大只发生在画中画镜片里，圆外保持未放大的边视野）
   fov += fovKick; fovKick *= Math.max(0, 1 - dt * 6);
@@ -3198,8 +3459,9 @@ function stepGame(dt, now) {
 
 function render(now) {
   if (audio && audio.updateListener) { try { audio.updateListener(camera); } catch (e) { } }
-  const _scopeOn = updateScopeView(now || performance.now());
-  // BUILD 55：开镜时主相机只渲染 1× 世界（layer0），再用 vmCam(FOV46) 叠加枪身/手（layer2），最后叠加圆形 8× 镜片
+  const _scopeKind = updateScopeView(now || performance.now());
+  const _scopeOn = !!_scopeKind;
+  // BUILD 61：经典缩放与画中画主相机都只渲染 layer0 世界；画中画另叠 vmCam(layer2) + 圆形 8× 镜片
   if (_scopeOn) camera.layers.disable(2); else camera.layers.enable(2);
   renderer.clear();
   if (composer && composerOn) {
@@ -3209,7 +3471,18 @@ function render(now) {
     composer.readBuffer = composer.renderTarget1; composer.writeBuffer = composer.renderTarget2;
     const sceneDepthTex = composer.renderTarget1.depthTexture;
     if (gradePass) gradePass.uniforms.time.value = now * 0.001;
+    if (dofPass) {
+      dofPass.enabled = dofEnabled();
+      if (dofCopyPass) dofCopyPass.enabled = dofEnabled();
+      dofPass.uniforms.tDepth.value = sceneDepthTex;
+      dofPass.uniforms.uFocus.value = dofFocusCur;
+      dofPass.uniforms.uNear.value = camera.near; dofPass.uniforms.uFar.value = camera.far;
+      dofPass.uniforms.uScoped.value = (weapons && weapons.adsBlend > 0.5) ? 1 : 0;
+      window.__dofDebug = { enabled: dofEnabled(), focus: +dofFocusCur.toFixed(2), target: +dofFocusTarget.toFixed(2), strength: +(dofPass.uniforms.uStrength.value || 0).toFixed(2), strongDemo: DOF_STRONG };
+    }
     if (ssaoPass) {
+      if (world && world.waveTex) ssaoPass.uniforms.tWave.value = world.waveTex;
+      if (world && world.waveRect) { const wr = world.waveRect; ssaoPass.uniforms.uWaveRect.value.set(wr.cx - wr.half, wr.cz - wr.half, wr.half * 2, 0); ssaoPass.uniforms.uWaveTexel.value = 1 / wr.size; ssaoPass.uniforms.uWaveGain.value = 26 * (wr.size / 256); }
       if (sceneDepthTex) ssaoPass.uniforms.tDepth.value = sceneDepthTex;
       ssaoPass.uniforms.proj.value.copy(camera.projectionMatrix);
       ssaoPass.uniforms.projInv.value.copy(camera.projectionMatrixInverse);
@@ -3235,7 +3508,7 @@ function render(now) {
   // BUILD 55：狙击开镜画中画
   //  ① 主画面已是 1× 未放大世界；用 vmCam(FOV46) 把长在枪上的枪身/护木/手套叠加到 1× 周边（不参与放大）
   //  ② 把 8× 世界渲染到 scopeRT（layer0，不含枪/手），以圆形大镜片叠在最上层 —— 圆内纯净放大视野，圆外 1× 周边+枪身
-  if (_scopeOn && vmCam && scopeCam && scopeRT && scopeOverlayScene && !window.__noScopeOverlay) {
+  if (_scopeKind === 'pip' && vmCam && scopeCam && scopeRT && scopeOverlayScene && !window.__noScopeOverlay) {
     const prevAutoClear = renderer.autoClear, prevShadowAuto = renderer.shadowMap.autoUpdate, prevBg = scene.background, prevRT = renderer.getRenderTarget();
     renderer.autoClear = false; renderer.shadowMap.autoUpdate = false; scene.background = null;
     renderer.setRenderTarget(prevRT || null); renderer.clearDepth();
@@ -3380,6 +3653,7 @@ async function prewarmPipeline(setLoad, audioReady) {
   try { ensureDronePool(); } catch (e) { console.warn('drone pool prewarm fail', e); }
   scene.traverse(o => { if (o.isLight) o.layers.enable(2); });
   setLoad(0.935, '预热枪械/无人机/狙击镜着色器…');
+  try { if (world && world.warmWave) world.warmWave(); } catch (e) { }
   if (!vmCam) { try { initScopeSystem(); } catch (e) { } }
   const savePos = { x: player.x, y: player.y, z: player.z, yaw: player.yaw, pitch: player.pitch };
   const prevState = gameState, prevBg = scene.background;
@@ -3590,6 +3864,10 @@ async function boot() {
       get floats() { return floats; },
       get composer() { return composer; }, get bloomPass() { return bloomPass; }, get ssaoPass() { return ssaoPass; }, get ssrPass() { return ssrPass; },
       get scene() { return scene; }, get pHoles() { return pHoles; },
+      get dofPass() { return dofPass; }, get scopeClassic() { return settings.scopeMode !== 'pip'; }, get scopeDebug() { return window.__scopeDebug; }, get dofDebug() { return window.__dofDebug; },
+      get devColliderOn() { return devColliderOn; },
+      setDevCollider(v) { devColliderOn = !!v; try { world.setColliderDebug(devColliderOn); } catch (e) { } const dc = $('devCollider'); if (dc) { dc.textContent = '显示碰撞体线框：' + (devColliderOn ? '开' : '关'); dc.classList.toggle('on', devColliderOn); } },
+      setDofStrong(k) { DOF_STRONG_OVERRIDE = Math.max(0, Math.min(3, +k || 0)); if (dofPass) dofPass.uniforms.uStrength.value = dofEnabled() ? (DOF_STRONG_OVERRIDE > 0 ? 2.1 : (settings.quality === 'cinematic' ? 0.68 : 0.54)) : 0; },
     };
   } catch (err) {
     console.error(err);

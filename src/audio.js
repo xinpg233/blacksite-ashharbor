@@ -492,6 +492,15 @@ export class GameAudio {
       case 'ui': this._tone(720, 0.035, 0.1, 'sine', 120, bus); break;
       case 'deny': this._tone(220, 0.09, 0.12, 'square', -60, bus); break;
       case 'reloadDone': this._noiseBurst(0.05, 2800, 2.2, 0.2); this._tone(520, 0.05, 0.12, 'square', 120); break;
+      case 'shellIn': this._noiseBurst(0.035, 2200, 1.8, 0.22); this._tone(360, 0.055, 0.12, 'triangle', 70); break;
+      case 'pump': this._noiseBurst(0.12, 1100, 1.2, 0.25); this._tone(150, 0.11, 0.14, 'sawtooth', -60); setTimeout(() => { this._noiseBurst(0.10, 1300, 1.2, 0.22); this._tone(130, 0.09, 0.12, 'square', -40); }, 115); break;
+      case 'slide': this._noiseBurst(0.075, 2600, 2.1, 0.25); this._tone(310, 0.06, 0.12, 'square', -90); break;
+      case 'charge': this._noiseBurst(0.10, 2300, 1.9, 0.25); this._tone(170, 0.09, 0.13, 'sawtooth', 130); break;
+      case 'boltLift': this._noiseBurst(0.045, 1900, 1.6, 0.20); this._tone(240, 0.05, 0.11, 'square', -70); break;
+      case 'heavyLock': this._thump(92, 0.18, 0.52); this._noiseBurst(0.06, 1600, 1.3, 0.24); this._tone(300, 0.06, 0.11, 'square', -60); break;
+      case 'drumOut': this._noiseBurst(0.14, 760, 1.0, 0.26); this._tone(96, 0.13, 0.15, 'sawtooth', -35); break;
+      case 'tap': this._noiseBurst(0.028, 3000, 2.2, 0.22); this._tone(520, 0.035, 0.10, 'triangle', 90); break;
+      case 'magLock': this._noiseBurst(0.045, 2400, 2.0, 0.24); this._tone(380, 0.045, 0.12, 'square', -80); break;
       case 'pulse': this._thump(64, 0.55, 0.5); this._noiseBurst(0.45, 380, 0.7, 0.45, 'lowpass'); this._tone(1100, 0.35, 0.12, 'sawtooth', -900); break;
       case 'dash': this._noiseBurst(0.25, 900, 0.9, 0.3); this._tone(420, 0.22, 0.1, 'sine', 500); break;
       case 'focus': this._tone(330, 0.7, 0.18, 'sine', -140); this._tone(660, 0.6, 0.08, 'sine', -220); break;

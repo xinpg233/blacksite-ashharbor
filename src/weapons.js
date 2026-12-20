@@ -144,7 +144,8 @@ function attachGunWear(m, strength = 1.0) {
       `)
       .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
         float bsOilR = smoothstep(0.50, 0.86, bsNoise(vec3(vBSObjPos.x * 9.0, vBSObjPos.y * 23.0, vBSObjPos.z * 3.6) + 7.0));
-        roughnessFactor = clamp(roughnessFactor * (0.80 + bsFine * 0.42) + bsGrime * 0.20 * uBSWear - bsScratch * 0.28 * uBSWear - bsOilR * 0.14 * uBSWear, 0.10, 1.0);
+        float bsUp = smoothstep(0.55, 0.96, normalize(vBSObjNrm).y);
+        roughnessFactor = clamp(roughnessFactor * (0.80 + bsFine * 0.42) + bsGrime * 0.20 * uBSWear - bsScratch * 0.28 * uBSWear - bsOilR * 0.14 * uBSWear - bsUp * 0.11, 0.10, 1.0);
       `)
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
         float bsEdge = pow(1.0 - clamp(dot(normalize(normal), normalize(vViewPosition)), 0.0, 1.0), 2.4);
@@ -284,15 +285,6 @@ function addGunDetailParts(root, id, def) {
   root.updateMatrixWorld(true);
   const box = new THREE.Box3().setFromObject(root);
   const sz = new THREE.Vector3(); box.getSize(sz); const ctr = new THREE.Vector3(); box.getCenter(ctr);
-  // 4a) 机匣侧面刻字（真实枪械铭文：型号 + 口径）
-  const texts = { k50: ['K-50', '9×19MM · ASHHARBOR ARMORY'], mp9: ['MP-9', '9×19MM · RUSTTIDE DEFENSE'], m890: ['M890', '12 GA · PUMP ACTION'], vx47: ['VX-47', '5.56×45 · ASHHARBOR ARMORY'], ax338: ['AX-338', '.338 LM · BOLT ACTION'], aa12: ['AA-12', '12 GA · AUTO SHOTGUN'] };
-  const tx = texts[id] || ['RUSTTIDE', 'ASHHARBOR ARMORY'];
-  const lblMat = new THREE.MeshStandardMaterial({ map: makeEngravingTexture(tx[0], tx[1]), color: 0xa6a299, transparent: true, opacity: 0.62, roughness: 0.58, metalness: 0.35, envMapIntensity: 0.45, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 });
-  const lbl = new THREE.Mesh(new THREE.PlaneGeometry(sz.x > 0.16 ? 0.072 : 0.050, sz.x > 0.16 ? 0.018 : 0.013), lblMat);
-  lbl.name = 'GS_EngravingPlate';
-  const ejp = ej ? ej.position.clone() : new THREE.Vector3(0.02, 0.02, 0);
-  lbl.position.set(Math.max(box.max.x - 0.010, ejp.x + 0.006), ejp.y + (isPistol ? 0.024 : 0.032), ejp.z + (isPistol ? 0.045 : 0.025));
-  lbl.rotation.y = Math.PI / 2; lbl.renderOrder = 3; root.add(lbl);
   // 4b) 额外螺丝/销钉：护木/扳机护圈附近 2 颗内六角螺栓
   const hexGeo = new THREE.CylinderGeometry(isShotgun ? 0.0042 : 0.0034, isShotgun ? 0.0042 : 0.0034, 0.005, 6); hexGeo.rotateZ(Math.PI / 2);
   for (const dz of [-0.055, 0.085]) {
@@ -309,37 +301,29 @@ function addGunDetailParts(root, id, def) {
       sl.rotation.x = 0.42; root.add(sl);
     }
   }
-  // 4d) 顶面导轨/镜筒上方雨夜水膜：高光滑度低粗糙度薄层，与哑光枪身形成湿冷反差
-  const wetMat = new THREE.MeshStandardMaterial({ color: 0x8ea3b2, roughness: 0.07, metalness: 0.05, envMapIntensity: 1.55, transparent: true, opacity: 0.17, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1 });
-  const wet = new THREE.Mesh(new THREE.PlaneGeometry(Math.min(0.038, sz.x * 0.26), Math.min(0.19, sz.z * 0.26)), wetMat);
-  wet.name = 'GS_WetFilm'; wet.rotation.x = -Math.PI / 2;
-  wet.position.set(ctr.x + 0.004, box.max.y + 0.0008, ctr.z + 0.015); wet.renderOrder = 4; root.add(wet);
+  // BUILD 61：不再使用任何浮在枪身/镜筒外的透明平面贴片；雨夜湿膜由材质 Roughness/Normal 实现
+
 }
-// 瞄具细节：顶部/侧面调节旋钮滚花、目镜圈雨膜与刻字
+// 瞄具细节：仅 AX-338 狙击镜添加贴筒调节旋钮与刻度环；全息/红点瞄具保持净空，不在窗口前加任何遮挡件
 function addOpticDetailParts(opticScene, root, id) {
-  if (!opticScene) return;
+  if (!opticScene || id !== 'ax338') return;
   opticScene.updateMatrixWorld(true);
   const box = new THREE.Box3().setFromObject(opticScene); const sz = new THREE.Vector3(); box.getSize(sz); const ctr = new THREE.Vector3(); box.getCenter(ctr);
   const knurl = gunDetailTextures().knurl;
   const knobMat = new THREE.MeshStandardMaterial({ color: 0x24282c, metalness: 0.82, roughness: 0.46, envMapIntensity: 0.9, bumpMap: knurl, bumpScale: 0.018 });
   attachGunWear(knobMat, 1.1);
-  const knobGeo = new THREE.CylinderGeometry(isFinite(sz.x) ? Math.min(0.013, sz.y * 0.20) : 0.011, isFinite(sz.x) ? Math.min(0.013, sz.y * 0.20) : 0.011, 0.014, 18);
-  // 顶部高低/风偏旋钮（沿局部 +Y，稍微偏后）
+  const kr = Math.max(0.007, Math.min(0.012, sz.y * 0.14));
+  const knobGeo = new THREE.CylinderGeometry(kr, kr, 0.014, 18);
   const topK = new THREE.Mesh(knobGeo, knobMat); topK.name = 'GS_ScopeTurretTop';
-  topK.position.set(0, box.max.y - 0.002, ctr.z + 0.006); opticScene.add(topK);
-  const topCap = new THREE.Mesh(new THREE.CylinderGeometry(0.006, 0.006, 0.003, 14), gunDetailMat('pin')); topCap.position.set(0, box.max.y + 0.006, ctr.z + 0.006); opticScene.add(topCap);
-  // 右侧风偏旋钮（沿 +X）
+  topK.position.set(0, box.max.y + 0.004, ctr.z + 0.006); opticScene.add(topK);
+  const topCap = new THREE.Mesh(new THREE.CylinderGeometry(kr * 0.55, kr * 0.55, 0.003, 14), gunDetailMat('pin')); topCap.position.set(0, box.max.y + 0.012, ctr.z + 0.006); opticScene.add(topCap);
   const sideK = new THREE.Mesh(knobGeo, knobMat); sideK.name = 'GS_ScopeTurretSide';
-  sideK.rotation.z = Math.PI / 2; sideK.position.set(box.max.x + 0.004, ctr.y + 0.004, ctr.z + 0.008); opticScene.add(sideK);
-  // 镜筒顶部水膜
-  const wetMat = new THREE.MeshStandardMaterial({ color: 0x8ea3b2, roughness: 0.06, metalness: 0.04, envMapIntensity: 1.6, transparent: true, opacity: 0.20, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1 });
-  const wet = new THREE.Mesh(new THREE.PlaneGeometry(Math.min(0.022, sz.x * 0.20), Math.min(0.085, sz.z * 0.26)), wetMat);
-  wet.name = 'GS_ScopeWetFilm'; wet.rotation.x = -Math.PI / 2; wet.position.set(0, box.max.y + 0.008, ctr.z + 0.004); wet.renderOrder = 4; opticScene.add(wet);
-  // 镜筒环刻字环带（细分划：距离/倍率刻度，增加硬表面密度）
+  sideK.rotation.z = Math.PI / 2; sideK.position.set(box.max.x + 0.005, ctr.y + 0.004, ctr.z + 0.008); opticScene.add(sideK);
   const ringMat = gunDetailMat('pin');
+  const rr = Math.max(0.010, Math.min(sz.x, sz.y) * 0.27);
   for (let i = 0; i < 3; i++) {
-    const rr = Math.max(0.006, Math.min(sz.x, sz.y) * 0.24);
-    const ring = new THREE.Mesh(new THREE.TorusGeometry(rr, 0.0009, 5, 20), ringMat); ring.position.set(0, ctr.y, ctr.z - 0.014 + i * 0.014); opticScene.add(ring);
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(rr, 0.0010, 5, 22), ringMat);
+    ring.position.set(ctr.x, ctr.y, ctr.z - 0.055 + i * 0.026); opticScene.add(ring);
   }
 }
 
@@ -395,17 +379,18 @@ export class WeaponView {
       const emissiveAmt = m.emissive ? (m.emissive.r + m.emissive.g + m.emissive.b) : 0;
       // 1) 镜片/光学玻璃：冷蓝灰低反射，低透明，克制环境高光；去掉原版绿红亮光
       if (/AR_Lens|RFLens|ObjGlass|Lens|Glass/i.test(nm)) {
-        m.color.setHex(0x9ab4c2);
-        m.metalness = 0.06; m.roughness = 0.065; m.envMapIntensity = 1.25;
-        m.transparent = true; m.opacity = 0.24; m.depthWrite = false;
-        m.emissive = new THREE.Color(0x6c8796); m.emissiveIntensity = 0.10;
+        m.color.setHex(0x8eacbc);
+        m.metalness = 0.04; m.roughness = 0.075; m.envMapIntensity = 1.05;
+        m.transparent = true; m.opacity = 0.13; m.depthWrite = false;
+        m.emissive = new THREE.Color(0x5c7886); m.emissiveIntensity = 0.035;
         m.toneMapped = true; m.needsUpdate = true; return;
       }
       // 2) 内红点/全息分划：克制的哑光琥珀微亮（不刺眼、不泛绿红）
       if (/Reticle/i.test(nm)) {
-        m.color.setHex(0xd98c34); m.metalness = 0.0; m.roughness = 0.55;
-        m.emissive = new THREE.Color(0xd98c34); m.emissiveIntensity = 0.78;
-        m.transparent = true; m.opacity = 0.62; m.toneMapped = true; m.needsUpdate = true; return;
+        m.color.setHex(0xffb050); m.metalness = 0.0; m.roughness = 0.5;
+        m.emissive = new THREE.Color(0xff9c3c); m.emissiveIntensity = 1.1;
+        m.transparent = true; m.opacity = 0.94; m.depthTest = false; m.depthWrite = false; m.fog = false;
+        m.toneMapped = true; m.needsUpdate = true; return;
       }
       // 3) 夜光准星/发光标识：统一压成低亮暖琥珀，去掉夸张绿/红/青亮光
       if (/Tritium|Cyan_Glow|Glow/i.test(nm)) {

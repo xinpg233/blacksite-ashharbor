@@ -163,7 +163,7 @@ function buildHand(side) {
 
 export function buildFPGloves() { return { R: buildHand('R'), L: buildHand('L') }; }
 
-// BUILD 53：程序化战术面料贴图（防撕裂斜纹布 + 低饱和橄榄迷彩染整 + 缝线格），无缝平铺，替代原先光滑纯色圆筒
+// BUILD 54：程序化战术面料贴图（防撕裂斜纹布 + 低饱和橄榄迷彩染整 + 缝线格），无缝平铺，替代原先光滑纯色圆筒
 const _sleeveTexCache = {};
 function makeSleeveMaps(upper) {
   const key = upper ? 'upper' : 'fore'; if (_sleeveTexCache[key]) return _sleeveTexCache[key];

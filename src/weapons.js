@@ -135,12 +135,12 @@ function attachGunWear(m, strength = 1.0) {
         float bsPat = smoothstep(0.50, 0.88, bsNoise(vBSObjPos * 17.0 + 9.2));
         diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.56, 0.48, 0.38), bsGrime * 0.54 * uBSWear);
         diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.60, 0.72, 0.55) + vec3(0.018, 0.024, 0.012), bsPat * 0.40 * uBSWear);
-        // BUILD 53：机油流痕（沿枪身纵向拉长的暗亮条纹）+ 缝隙锈斑，模拟长期雨天执勤的旧枪
+        // BUILD 54：机油流痕（沿枪身纵向拉长的暗亮条纹）+ 缝隙锈斑，模拟长期雨天执勤的旧枪
         float bsOil = smoothstep(0.50, 0.86, bsNoise(vec3(vBSObjPos.x * 9.0, vBSObjPos.y * 23.0, vBSObjPos.z * 3.6) + 7.0));
         diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.48, 0.45, 0.40), bsOil * 0.34 * uBSWear);
         float bsRust = smoothstep(0.80, 0.96, bsNoise(vBSObjPos * 31.0 + 51.0)) * smoothstep(0.30, 0.78, bsGrime);
         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.30, 0.155, 0.070), bsRust * 0.52 * uBSWear);
-        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.66, 0.64, 0.58), bsScratch * 0.52 * uBSWear);
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.40, 0.385, 0.34), bsScratch * 0.30 * uBSWear);
       `)
       .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
         float bsOilR = smoothstep(0.50, 0.86, bsNoise(vec3(vBSObjPos.x * 9.0, vBSObjPos.y * 23.0, vBSObjPos.z * 3.6) + 7.0));
@@ -148,7 +148,7 @@ function attachGunWear(m, strength = 1.0) {
       `)
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
         float bsEdge = pow(1.0 - clamp(dot(normalize(normal), normalize(vViewPosition)), 0.0, 1.0), 2.4);
-        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.68, 0.66, 0.60), bsEdge * 0.36 * uBSWear * (0.35 + bsFine * 0.9));
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.34, 0.325, 0.29), bsEdge * 0.15 * uBSWear * (0.35 + bsFine * 0.9));
         roughnessFactor = clamp(roughnessFactor - bsEdge * 0.26 * uBSWear * bsFine, 0.07, 1.0);
         // 程序化铸造微坑/拉丝微法线：小幅度扰动并做长度保护，避免法线归一化出现 NaN 污染 Bloom 造成整屏发黑
         float bsM1 = bsNoise(vBSObjPos * 185.0 + 1.3);
@@ -160,7 +160,7 @@ function attachGunWear(m, strength = 1.0) {
         if (bsNl > 0.05) normal = bsN / bsNl;
       `);
   };
-  m.customProgramCacheKey = () => 'bsGunWear53-' + strength.toFixed(2);
+  m.customProgramCacheKey = () => 'bsGunWear54-' + strength.toFixed(2);
   m.needsUpdate = true;
 }
 
@@ -176,7 +176,7 @@ function makeSmokeTexture() {
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
 }
 
-// ---- BUILD 53：枪械程序化细节补件（不改动原插槽/握持坐标） ----
+// ---- BUILD 54：枪械程序化细节补件（不改动原插槽/握持坐标） ----
 const _detailMatCache = {};
 function gunDetailMat(kind) {
   if (_detailMatCache[kind]) return _detailMatCache[kind];
@@ -332,7 +332,7 @@ export class WeaponView {
           if (o.material) { const m = o.material.clone(); tuneGunMat(m, id); o.material = m; }
         }
       });
-      // BUILD 53：枪械细节补件（枪口制退器/补偿器、机匣销钉），提升近景建模密度与真实感
+      // BUILD 54：枪械细节补件（枪口制退器/补偿器、机匣销钉），提升近景建模密度与真实感
       try { addGunDetailParts(root, id, def); } catch (err) { console.warn('gun detail parts failed', id, err); }
       const pivot = new THREE.Group(); pivot.add(root); this.vmRoot.add(pivot);
       // 瞄具

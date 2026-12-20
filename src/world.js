@@ -1248,7 +1248,7 @@ export async function buildWorld(renderer, scene, opts = {}) {
   const detailBuckets = new Map(); // mat -> { mat, ro, geos }
   let rippleTex = null, puddleMat = null, ssrMaskTex = null, outerSeaMat = null;
   let addPuddleFn = null, buildWaterMaskFn = null;
-  // BUILD 53：水坑独立羽化图集（每坑一格），彻底取代统一圆形径向遮罩——水坑不再是椭圆圆片
+  // BUILD 54：水坑独立羽化图集（每坑一格），彻底取代统一圆形径向遮罩——水坑不再是椭圆圆片
   const PUD_CELL = 64, PUD_COLS = 32, PUD_ROWS = 32, PUD_ATLAS = PUD_CELL * PUD_COLS;
   let puddleAtlasTex = null;
   const puddleShapes = []; // BUILD 51：所有不规则水坑多边形（世界坐标判定 / 雨滴 / 子弹溅射共用）
@@ -1385,7 +1385,7 @@ export async function buildWorld(renderer, scene, opts = {}) {
       post4: { tex: poster('黑域', 'BLACKSITE 协议', '#1a1e1e', '#dfd8c2', '#c9df32'), rough: 0.92, metal: 0.0, env: 0.2 },
       post5: { tex: poster('防疫', '感染区 禁止通行', '#1a1816', '#e8dcc0', '#d8682a'), rough: 0.92, metal: 0.0, env: 0.2 },
       tag4: { tex: graff('BLACKSITE', '#cfe23a'), rough: 0.9, metal: 0.0, env: 0.15 },
-      oil: { tex: texOil, rough: 0.82, metal: 0.08, env: 0.16 }, // BUILD 53：旧油渍改成暗哑油泥斑，不再像一块高反光椭圆水坑
+      oil: { tex: texOil, rough: 0.82, metal: 0.08, env: 0.16 }, // BUILD 54：旧油渍改成暗哑油泥斑，不再像一块高反光椭圆水坑
       crack: { tex: texCrack, rough: 0.95, metal: 0.0, env: 0.2 },
       manhole: { tex: texManhole, rough: 0.52, metal: 0.72, env: 0.75 },
       hazard: { tex: texHazard, rough: 0.85, metal: 0.05, env: 0.25 },
@@ -1405,7 +1405,7 @@ export async function buildWorld(renderer, scene, opts = {}) {
       if (d.color) p.color = new THREE.Color(d.color);
       if (k === 'toxic') { dm[k] = new THREE.MeshStandardMaterial({ map: null, alphaMap: texToxicAlpha, color: 0x354a2e, emissive: 0x060c04, emissiveIntensity: 0.06, roughness: 0.34, metalness: 0.05, envMapIntensity: 0.55, transparent: true, opacity: 0.52, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 }); continue; }
       if (k === 'puddle') {
-        // BUILD 53：真实积水——深蓝黑水体 + 每坑独立羽化遮罩（buildWaterMaskFn 时写入图集）+ 单层浸湿外晕；镜面反射由 SSR + 逐滴涟漪演算
+        // BUILD 54：真实积水——深蓝黑水体 + 每坑独立羽化遮罩（buildWaterMaskFn 时写入图集）+ 单层浸湿外晕；镜面反射由 SSR + 逐滴涟漪演算
         const pm = new THREE.MeshStandardMaterial({ color: 0x0b141a, roughness: 0.46, metalness: 0.0, envMapIntensity: 0.22, transparent: true, opacity: 0.80, alphaMap: null, depthWrite: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 });
         pm.userData.detailOrder = 3; dm[k] = pm;
         // 外圈浸湿沥青晕（跟随真实不规则岸线羽化，把水面渐进融入路面）
@@ -1421,7 +1421,7 @@ export async function buildWorld(renderer, scene, opts = {}) {
       const mat = dm[k]; if (!detailBuckets.has(mat)) detailBuckets.set(mat, { mat, ro: mat.userData.detailOrder || 1, geos: [] });
       detailBuckets.get(mat).geos.push(g.toNonIndexed());
     };
-    // BUILD 53：水坑多边形（真实湖泊状轮廓 + 每坑独立图集 UV；同时驱动网格 / SSR 遮罩 / 雨滴与子弹判定）
+    // BUILD 54：水坑多边形（真实湖泊状轮廓 + 每坑独立图集 UV；同时驱动网格 / SSR 遮罩 / 雨滴与子弹判定）
     const _buildPoly = (x, y, z, c, s, w, d, pts, scale, uvK, atlasIdx) => {
       const n = pts.length / 2, pos = new Float32Array(n * 9), nor = new Float32Array(n * 9), uv = new Float32Array(n * 6);
       const W = (u, v) => [x + (u * c - v * s) * scale, z + (u * s + v * c) * scale];
@@ -1496,7 +1496,7 @@ export async function buildWorld(renderer, scene, opts = {}) {
     const gd = (k, w, d, x, z, y, rot = 0) => {
       if (k === 'puddle') { addPuddle(w * 0.82, d * 1.06, x, z, y, rot); return; }
       detail(k, w, d, x, y, z, -Math.PI / 2, rot);
-      if (k === 'manhole') ssrMarks.push({ k, w, d, x, z, rot }); // BUILD 53：油渍不再进 SSR 遮罩，只有井盖金属保留镜面
+      if (k === 'manhole') ssrMarks.push({ k, w, d, x, z, rot }); // BUILD 54：油渍不再进 SSR 遮罩，只有井盖金属保留镜面
     }; // 地面贴花
     const wd = (k, w, h, x, y, z, ry = 0) => { // 墙面贴花：自动外推 0.03 防止闪面
       const ox = Math.sin(ry) * 0.03, oz = Math.cos(ry) * 0.03; detail(k, w, h, x + ox, y, z + oz, 0, ry);
@@ -1547,7 +1547,7 @@ export async function buildWorld(renderer, scene, opts = {}) {
     for (const [x, z, w, d, r, yb] of extraPuddles) gd('puddle', w, d, x, z, yb + 0.005, r);
     // BUILD 52：SSR 反射遮罩改为在所有程序化水坑生成完毕后统一构建（见 buildWaterMaskFn 调用）
     buildWaterMaskFn = () => {
-      // ---- BUILD 53：逐坑绘制水坑 alpha 图集（灰阶：外圈湿晕 → 不规则水体核心 → 干裂咬边）----
+      // ---- BUILD 54：逐坑绘制水坑 alpha 图集（灰阶：外圈湿晕 → 不规则水体核心 → 干裂咬边）----
       {
         const cv = document.createElement('canvas'); cv.width = cv.height = PUD_ATLAS; const ac = cv.getContext('2d');
         ac.fillStyle = '#000'; ac.fillRect(0, 0, PUD_ATLAS, PUD_ATLAS);
@@ -1579,7 +1579,7 @@ export async function buildWorld(renderer, scene, opts = {}) {
       const size = 2048, halfW = 160, c = document.createElement('canvas'); c.width = c.height = size;
       const g = c.getContext('2d'); g.fillStyle = '#000'; g.fillRect(0, 0, size, size);
       const pxm = size / (halfW * 2);
-      // BUILD 53：水坑遮罩先画在不透明底上再整体做轻羽化，SSR 反射在岸边渐进消失（不再是硬裁切水坑）
+      // BUILD 54：水坑遮罩先画在不透明底上再整体做轻羽化，SSR 反射在岸边渐进消失（不再是硬裁切水坑）
       for (const p of puddleShapes) {
         g.beginPath();
         const n = p.pts.length / 2;
@@ -3312,7 +3312,7 @@ export async function buildWorld(renderer, scene, opts = {}) {
         addPuddleFn(w, d, x, zz, wetYAt(x, zz), rot);
       }
     }
-    // 1b) BUILD 53：路缘排水沟 / 车辙里拉长的连续水膜（参考图三：沿路缘与车道呈长条、断续、分叉的水面，而不是圆水洼）
+    // 1b) BUILD 54：路缘排水沟 / 车辙里拉长的连续水膜（参考图三：沿路缘与车道呈长条、断续、分叉的水面，而不是圆水洼）
     for (const [x, z, w, d, r] of [[-7.35, 93.0, 1.20, 6.4, 0.025], [7.35, 90.2, 1.05, 6.8, -0.02], [-7.30, 69.5, 1.10, 7.6, 0.03], [7.30, 60.2, 1.15, 6.6, -0.025], [-7.30, 47.0, 1.05, 7.2, 0.02], [7.30, 31.0, 1.10, 7.8, -0.03], [-7.30, 9.0, 1.15, 6.4, 0.03], [7.30, -4.5, 1.05, 6.8, -0.02], [-7.35, -28.5, 1.10, 7.4, 0.02], [7.30, -39.5, 1.15, 7.0, -0.025], [-5.35, 64.5, 0.82, 5.8, 0.045], [5.35, 52.0, 0.80, 6.2, -0.04], [-2.15, 36.0, 0.78, 5.4, 0.06], [2.15, 22.5, 0.82, 5.8, -0.05], [-3.7, -14.0, 0.85, 5.2, 0.04], [3.7, -31.0, 0.82, 5.6, -0.04]]) {
       if (spotOk(x, z, Math.min(w, d) * 0.44)) addPuddleFn(w, d, x, z, wetYAt(x, z), r);
     }
@@ -3760,14 +3760,14 @@ export async function buildWorld(renderer, scene, opts = {}) {
     // BUILD 48：灯头辉光从 3.2m 巨型圆盘收成 1.05m 贴灯柔光（原先 8 个 3.2m 加色圆盘在空中像“两个太阳”）
     const glowTex = (() => { const c = document.createElement('canvas'); c.width = c.height = 64; const g = c.getContext('2d'); const gr = g.createRadialGradient(32, 32, 0, 32, 32, 32); gr.addColorStop(0, 'rgba(255,244,220,0.95)'); gr.addColorStop(0.16, 'rgba(255,216,156,0.52)'); gr.addColorStop(0.45, 'rgba(255,176,96,0.14)'); gr.addColorStop(1, 'rgba(255,160,80,0)'); g.fillStyle = gr; g.fillRect(0, 0, 64, 64); return new THREE.CanvasTexture(c); })();
     const poleMat = new THREE.MeshStandardMaterial({ color: 0x1c2022, roughness: 0.6, metalness: 0.7 });
-    // BUILD 53：灯头不再用 toneMapped:false 的过曝白面（会被 Bloom 放大成门架上空的粉橙色圆盘“第二个太阳”），改成克制的暖色灯罩
+    // BUILD 54：灯头不再用 toneMapped:false 的过曝白面（会被 Bloom 放大成门架上空的粉橙色圆盘“第二个太阳”），改成克制的暖色灯罩
     const lampMat = new THREE.MeshBasicMaterial({ color: 0x8f7450, toneMapped: true, fog: true });
     for (const [x, z] of [[-9.5, 53], [9.5, 41], [-9.6, 26], [9.6, 16], [-9.4, -4], [9.4, -12], [-9.5, 78], [9.6, 82]]) {
       lampRefPos.push([x - Math.sign(x) * 1.1, 8.0, z]);
       const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.13, 8.2, 8), poleMat); pole.position.set(x, 4.1, z); pole.castShadow = true; scene.add(pole);
       const arm = new THREE.Mesh(new THREE.BoxGeometry(1.3, 0.12, 0.12), poleMat); arm.position.set(x - Math.sign(x) * 0.6, 8.1, z); scene.add(arm);
       const lamp = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.16, 0.34), lampMat); lamp.position.set(x - Math.sign(x) * 1.1, 8.0, z); scene.add(lamp);
-      // BUILD 53：移除灯头加色辉光 Sprite —— 从出生点看，两盏近路灯的大圆辉光正落在门架上方，就是一直被反馈的“两个发光源”。
+      // BUILD 54：移除灯头加色辉光 Sprite —— 从出生点看，两盏近路灯的大圆辉光正落在门架上方，就是一直被反馈的“两个发光源”。
     }
   }
 
@@ -3899,7 +3899,7 @@ export async function buildWorld(renderer, scene, opts = {}) {
       if (m.normalScale) m.normalScale.set(cine ? 1.90 : 1.72, cine ? 1.90 : 1.72);
     }
     if (puddleMat) {
-      // BUILD 53：水面为半透明深冷水体（透出下面湿沥青），镜面天光/灯光倒影主要由 SSR 合成级通道完成；
+      // BUILD 54：水面为半透明深冷水体（透出下面湿沥青），镜面天光/灯光倒影主要由 SSR 合成级通道完成；
       // 材质本身保持中低镜面强度，避免点光源直接烧出假亮斑。
       puddleMat.envMapIntensity = cine ? 0.26 : 0.22;
       puddleMat.roughness = cine ? 0.42 : 0.48;

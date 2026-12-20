@@ -425,7 +425,7 @@ function setupComposer() {
 }
 
 // ============================================================
-// BUILD 53 · 枪上真实光学狙击镜
+// BUILD 54 · 枪上真实光学狙击镜
 //  · 开镜时主相机切到真实 8× 光学视场（2*atan(tan(baseFov/2)/zoom)），整个场景（含阴影/水坑/反射/涟漪）
 //    都通过正常渲染管线统一放大，不再绕过 SSR/后期
 //  · 枪身+镜筒+手套+袖子用独立 FOV46 viewmodel 相机叠加渲染（layer 2），狙击镜直接长在枪上、下方保留枪身
@@ -458,42 +458,67 @@ function resizeScopeReticle() {
   _scopeWinW = w; _scopeWinH = h; _scopeRetDpr = dpr;
 }
 
+let _scopeLensR = 0;
 function drawScopeReticle(R) {
   const cv = scopeReticleCv, g = scopeReticleCtx; if (!cv || !g) return;
   if (!_scopeWinW || _scopeWinW !== window.innerWidth || _scopeWinH !== window.innerHeight) resizeScopeReticle();
   const w = _scopeWinW, h = _scopeWinH, dpr = _scopeRetDpr;
   g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, w, h);
-  const cx = w * 0.5, cy = h * 0.5, rr = Math.max(70, Math.min(R, Math.min(w, h) * 0.62));
-  // 镜片光学暗角（只压暗四周，不做整屏黑边遮罩）
-  const vig = g.createRadialGradient(cx, cy, rr * 0.80, cx, cy, Math.max(w, h) * 0.70);
-  vig.addColorStop(0, 'rgba(2,4,6,0)'); vig.addColorStop(0.55, 'rgba(2,4,6,0.09)'); vig.addColorStop(1, 'rgba(1,2,4,0.44)');
-  g.fillStyle = vig; g.fillRect(0, 0, w, h);
-  const gap = Math.max(5, rr * 0.020), lw = Math.max(1, Math.min(1.5, h / 640)), postW = Math.max(2.4, rr * 0.010), postStart = rr * 0.62;
+  // BUILD 54：大直径圆形光学镜筒（直径约 1.22×屏高，上下略超出画面），镜外全黑，镜内全屏 8× 世界 + 分划
+  const cx = w * 0.5, cy = h * 0.50, rr = Math.max(90, h * 0.61), soft = Math.max(5, h * 0.010);
+  g.save(); g.fillStyle = '#020304'; g.fillRect(0, 0, w, h);
+  // 在黑色镜筒遮罩上开一个带柔和内沿的圆形通光孔：露出下方 WebGL 的 8× 世界与枪身叠加层
+  g.globalCompositeOperation = 'destination-out';
+  const hole = g.createRadialGradient(cx, cy, Math.max(1, rr - soft), cx, cy, rr);
+  hole.addColorStop(0, 'rgba(0,0,0,1)'); hole.addColorStop(0.72, 'rgba(0,0,0,1)'); hole.addColorStop(1, 'rgba(0,0,0,0)');
+  g.fillStyle = hole; g.beginPath(); g.arc(cx, cy, rr, 0, 6.2832); g.fill();
+  g.globalCompositeOperation = 'source-over';
+  g.restore();
+  // 镜内：全部裁剪在圆形镜片里
+  g.save(); g.beginPath(); g.arc(cx, cy, rr - 1.5, 0, 6.2832); g.clip();
+  // 镜片边缘暗角 + 黑圈压边（真实目镜的边缘失光）
+  const rim = g.createRadialGradient(cx, cy, rr * 0.72, cx, cy, rr);
+  rim.addColorStop(0, 'rgba(0,0,0,0)'); rim.addColorStop(0.72, 'rgba(0,0,0,0.05)'); rim.addColorStop(0.92, 'rgba(0,0,0,0.40)'); rim.addColorStop(1, 'rgba(0,0,0,0.92)');
+  g.fillStyle = rim; g.fillRect(0, 0, w, h);
+  const gap = Math.max(6, rr * 0.016), lw = Math.max(1.1, Math.min(1.7, h / 560)), postW = Math.max(3.0, rr * 0.011), postStart = rr * 0.66;
   const drawH = (x0, x1, y, width, style) => { g.strokeStyle = style; g.lineWidth = width; g.beginPath(); g.moveTo(x0, y); g.lineTo(x1, y); g.stroke(); };
   const drawV = (x, y0, y1, width, style) => { g.strokeStyle = style; g.lineWidth = width; g.beginPath(); g.moveTo(x, y0); g.lineTo(x, y1); g.stroke(); };
-  const halo = 'rgba(220,230,235,0.24)', ink = 'rgba(2,4,4,0.94)';
-  // 细十字（全幅贯穿，中心为红点留缺口）
-  drawH(0, cx - gap, cy, lw + 1.6, halo); drawH(cx + gap, w, cy, lw + 1.6, halo);
-  drawV(cx, 0, cy - gap, lw + 1.6, halo); drawV(cx, cy + gap, h, lw + 1.6, halo);
-  drawH(0, cx - gap, cy, lw, ink); drawH(cx + gap, w, cy, lw, ink);
-  drawV(cx, 0, cy - gap, lw, ink); drawV(cx, cy + gap, h, lw, ink);
-  // 外侧双粗柱
-  drawH(0, cx - postStart, cy, postW + 1.6, halo); drawH(cx + postStart, w, cy, postW + 1.6, halo);
-  drawV(cx, 0, cy - postStart, postW + 1.6, halo); drawV(cx, cy + postStart, h, postW + 1.6, halo);
-  drawH(0, cx - postStart, cy, postW, ink); drawH(cx + postStart, w, cy, postW, ink);
-  drawV(cx, 0, cy - postStart, postW, ink); drawV(cx, cy + postStart, h, postW, ink);
+  const halo = 'rgba(225,232,236,0.22)', ink = 'rgba(3,5,5,0.95)';
+  // 细十字（贯穿整个镜片，中心为红点留缺口）
+  drawH(cx - rr, cx - gap, cy, lw + 1.8, halo); drawH(cx + gap, cx + rr, cy, lw + 1.8, halo);
+  drawV(cx, cy - rr, cy - gap, lw + 1.8, halo); drawV(cx, cy + gap, cy + rr, lw + 1.8, halo);
+  drawH(cx - rr, cx - gap, cy, lw, ink); drawH(cx + gap, cx + rr, cy, lw, ink);
+  drawV(cx, cy - rr, cy - gap, lw, ink); drawV(cx, cy + gap, cy + rr, lw, ink);
+  // 外侧粗柱（四向粗定位线）
+  drawH(cx - rr, cx - postStart, cy, postW + 1.8, halo); drawH(cx + postStart, cx + rr, cy, postW + 1.8, halo);
+  drawV(cx, cy - rr, cy - postStart, postW + 1.8, halo); drawV(cx, cy + postStart, cy + rr, postW + 1.8, halo);
+  drawH(cx - rr, cx - postStart, cy, postW, ink); drawH(cx + postStart, cx + rr, cy, postW, ink);
+  drawV(cx, cy - rr, cy - postStart, postW, ink); drawV(cx, cy + postStart, cy + rr, postW, ink);
   // 密位点（暖红微亮）
-  const dr = Math.max(1.5, h / 440); g.fillStyle = 'rgba(238,74,42,0.92)';
-  for (const k of [-1, 1]) { g.beginPath(); g.arc(cx + k * rr * 0.135, cy, dr, 0, 6.283); g.fill(); g.beginPath(); g.arc(cx, cy + k * rr * 0.135, dr, 0, 6.283); g.fill(); }
+  const dr = Math.max(1.7, h / 430); g.fillStyle = 'rgba(238,74,42,0.94)';
+  for (let i = 1; i <= 3; i++) {
+    for (const k of [-1, 1]) {
+      g.beginPath(); g.arc(cx + k * rr * 0.11 * i, cy, dr, 0, 6.283); g.fill();
+      g.beginPath(); g.arc(cx, cy + k * rr * 0.11 * i, dr, 0, 6.283); g.fill();
+    }
+  }
   // 下方弹道下坠阶梯线
-  g.strokeStyle = 'rgba(2,4,4,0.92)'; g.lineWidth = Math.max(0.9, lw * 0.9); g.fillStyle = 'rgba(238,74,42,0.90)';
-  for (let i = 1; i <= 3; i++) { const yy = cy + rr * 0.14 * i; const hw = rr * (0.10 - 0.018 * i); g.beginPath(); g.moveTo(cx - hw, yy); g.lineTo(cx + hw, yy); g.stroke(); g.beginPath(); g.arc(cx, yy, dr * 0.86, 0, 6.283); g.fill(); }
+  g.strokeStyle = 'rgba(3,5,5,0.92)'; g.lineWidth = Math.max(1.0, lw * 0.9); g.fillStyle = 'rgba(238,74,42,0.92)';
+  for (let i = 1; i <= 4; i++) { const yy = cy + rr * 0.105 * i; const hw = rr * (0.075 - 0.012 * i); g.beginPath(); g.moveTo(cx - hw, yy); g.lineTo(cx + hw, yy); g.stroke(); g.beginPath(); g.arc(cx, yy, dr * 0.88, 0, 6.283); g.fill(); }
+  // 左右风偏刻度
+  g.strokeStyle = 'rgba(3,5,5,0.86)'; g.lineWidth = Math.max(0.9, lw * 0.85);
+  for (let i = 1; i <= 4; i++) { const xx = cx + rr * 0.11 * i, hh = rr * 0.035; g.beginPath(); g.moveTo(xx, cy - hh); g.lineTo(xx, cy + hh); g.stroke(); g.beginPath(); g.moveTo(cx - xx + 2 * cx, cy - hh); g.lineTo(cx - xx + 2 * cx, cy + hh); g.stroke(); }
   // 中心红点：光晕 + 核心高光
-  const gr = Math.max(7, rr * 0.032), glow = g.createRadialGradient(cx, cy, 0, cx, cy, gr);
-  glow.addColorStop(0, 'rgba(255,64,32,0.92)'); glow.addColorStop(0.48, 'rgba(255,48,20,0.34)'); glow.addColorStop(1, 'rgba(255,40,16,0)');
+  const gr = Math.max(8, rr * 0.030), glow = g.createRadialGradient(cx, cy, 0, cx, cy, gr);
+  glow.addColorStop(0, 'rgba(255,64,32,0.94)'); glow.addColorStop(0.46, 'rgba(255,48,20,0.34)'); glow.addColorStop(1, 'rgba(255,40,16,0)');
   g.fillStyle = glow; g.beginPath(); g.arc(cx, cy, gr, 0, 6.283); g.fill();
-  g.fillStyle = 'rgba(255,88,50,0.98)'; g.beginPath(); g.arc(cx, cy, Math.max(1.8, rr * 0.008), 0, 6.283); g.fill();
-  g.fillStyle = 'rgba(255,230,208,0.94)'; g.beginPath(); g.arc(cx, cy, Math.max(0.8, rr * 0.003), 0, 6.283); g.fill();
+  g.fillStyle = 'rgba(255,88,50,0.98)'; g.beginPath(); g.arc(cx, cy, Math.max(2.0, rr * 0.0075), 0, 6.283); g.fill();
+  g.fillStyle = 'rgba(255,232,212,0.95)'; g.beginPath(); g.arc(cx, cy, Math.max(0.9, rr * 0.0028), 0, 6.283); g.fill();
+  g.restore();
+  // 镜筒最外圈压边（细黑环 + 一圈极弱金属反光，强化“真实目镜”边界）
+  g.strokeStyle = 'rgba(0,0,0,0.96)'; g.lineWidth = Math.max(5, h * 0.011); g.beginPath(); g.arc(cx, cy, rr, 0, 6.283); g.stroke();
+  g.strokeStyle = 'rgba(78,84,86,0.20)'; g.lineWidth = Math.max(1.2, h * 0.0022); g.beginPath(); g.arc(cx, cy, rr - Math.max(3, h * 0.006), 0, 6.283); g.stroke();
+  _scopeLensR = rr;
 }
 
 function updateScopeView(now) {
@@ -528,9 +553,9 @@ function updateScopeView(now) {
     ringDbg = { p0: [+v0.x.toFixed(3), +v0.y.toFixed(3)], p1: [+v1.x.toFixed(3), +v1.y.toFixed(3)], ringNdc: +ringNdc.toFixed(3), ringPx: +ringPx.toFixed(1) };
   }
   window.__scopeRing = ringDbg || { fallback: true, ringPx: +ringPx.toFixed(1) };
-  // BUILD 53c：贴眼式瞄准镜视野——分划板按屏幕尺寸铺满（镜筒圆超出视野，不再是画面中央的小圆框）
-  if (scopeReticleCv) { if (scopeReticleCv.style.display !== 'block') scopeReticleCv.style.display = 'block'; drawScopeReticle(Math.min(window.innerWidth, window.innerHeight) * 0.5); }
-  window.__scopeDebug = { active: true, fovMain: +camera.fov.toFixed(3), opticalFov: +optFov.toFixed(3), zoom, baseFov, fovVm: vmCam.fov, ringPx: +ringPx.toFixed(1), gunVisible: true, opticVisible: true, overlays: 'fullscreen8x+gunBodyOverlay+fullscreenReticle', near: camera.near };
+  // BUILD 54c：贴眼式瞄准镜视野——分划板按屏幕尺寸铺满（镜筒圆超出视野，不再是画面中央的小圆框）
+  if (scopeReticleCv) { if (scopeReticleCv.style.display !== 'block') scopeReticleCv.style.display = 'block'; drawScopeReticle(window.innerHeight * 0.61); }
+  window.__scopeDebug = { active: true, fovMain: +camera.fov.toFixed(3), opticalFov: +optFov.toFixed(3), zoom, baseFov, fovVm: vmCam.fov, ringPx: +ringPx.toFixed(1), gunVisible: true, opticVisible: true, overlays: 'circularLensBig+8xWorld+gunOverlay+reticle', lensR: +(_scopeLensR || window.innerHeight * 0.61).toFixed(1), near: camera.near };
   return true;
 }
 
@@ -1815,7 +1840,7 @@ function refreshWeaponBar() {
   });
   refreshAuxBar();
 }
-// BUILD 53：辅助武器栏（无人机改装成栏位武器：可像武器一样部署 / 收回，并受开发者模式直接控制）
+// BUILD 54：辅助武器栏（无人机改装成栏位武器：可像武器一样部署 / 收回，并受开发者模式直接控制）
 function refreshAuxBar() {
   const box = $('auxChips'); if (!box) return;
   const d = combat.drone; const keyTxt = keyShort(settings.keys['aux1']);
@@ -2468,7 +2493,7 @@ function bindSettingsUI() {
   // 个人配置档案按钮
   $('btnCfgExport').addEventListener('click', () => {
     $('cfgIo').classList.remove('hidden'); $('cfgIoTitle').textContent = '导出配置档案';
-    const code = exportSettingsCode(settings, 53), ta = $('cfgIoText'); ta.value = code; ta.select();
+    const code = exportSettingsCode(settings, 54), ta = $('cfgIoText'); ta.value = code; ta.select();
     setCfgMsg('配置码已生成，正在复制…', true);
     copyCfgText(code).then(copied => setCfgMsg(copied ? '配置码已生成并复制，可粘贴到其他设备导入' : '配置码已生成，点「复制配置码」或「下载 JSON」保存', true));
     audio.mech('ui');
@@ -2480,12 +2505,12 @@ function bindSettingsUI() {
   });
   $('btnCfgClose').addEventListener('click', () => { $('cfgIo').classList.add('hidden'); });
   $('btnCfgCopy').addEventListener('click', () => {
-    const ta = $('cfgIoText'); if (!ta.value.trim()) { ta.value = exportSettingsCode(settings, 53); }
+    const ta = $('cfgIoText'); if (!ta.value.trim()) { ta.value = exportSettingsCode(settings, 54); }
     copyCfgText(ta.value).then(ok => setCfgMsg(ok ? '已复制到剪贴板' : '复制失败，请长按 / 手动全选复制', ok));
   });
   $('btnCfgDownload').addEventListener('click', () => {
     try {
-      const blob = new Blob([exportSettingsJson(settings, 53)], { type: 'application/json' });
+      const blob = new Blob([exportSettingsJson(settings, 54)], { type: 'application/json' });
       const d = new Date(), p = (n) => String(n).padStart(2, '0');
       const name = `blacksite-profile-BUILD49-${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}.json`;
       const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name;
@@ -2679,7 +2704,7 @@ window.addEventListener('keydown', (e) => {
   else if (gameState === 'levelup') { if (e.code === 'Digit1') chooseCard(0); else if (e.code === 'Digit2') chooseCard(1); else if (e.code === 'Digit3') chooseCard(2); }
 });
 // ============================================================
-//  BUILD 53：开发者模式（加成 / 升级进度 / 武器技能 / 无人机开关）
+//  BUILD 54：开发者模式（加成 / 升级进度 / 武器技能 / 无人机开关）
 // ============================================================
 const devUI = { built: false };
 function devClampInt(v, a, b) { const n = Math.round(Number(v)); return Number.isFinite(n) ? Math.max(a, Math.min(b, n)) : a; }
@@ -3020,7 +3045,7 @@ function updateCamera(dt) {
   const def = currentDef();
   const adsFov = def.adsFov * (baseFov / 78);
   let fov = lerp(baseFov + (combat.sprinting ? 3.0 : 0) + (player.crouch > 0.5 ? -1.0 : 0) + (combat.overT > 0 ? 2 : 0), adsFov, ads);
-  // BUILD 53：狙击枪进入开镜时主相机平滑切入真实光学倍率（8× → 约 11.5°），全场景统一放大
+  // BUILD 54：狙击枪进入开镜时主相机平滑切入真实光学倍率（8× → 约 11.5°），全场景统一放大
   if (def.sight === 'scope') {
     const zoom = clamp(def.scopeZoom || 8, 4, 12);
     const optFov = 2 * Math.atan(Math.tan(baseFov * Math.PI / 360) / zoom) * 180 / Math.PI;
@@ -3105,7 +3130,7 @@ function render(now) {
   } else {
     renderer.render(scene, camera);
   }
-  // BUILD 53：狙击开镜 —— 8× 光学变焦全场景渲染完成后，叠加渲染枪上镜筒/枪身/手套/袖子（不参与光学变焦的 viewmodel 通道）
+  // BUILD 54：狙击开镜 —— 8× 光学变焦全场景渲染完成后，叠加渲染枪上镜筒/枪身/手套/袖子（不参与光学变焦的 viewmodel 通道）
   if (_scopeOn && vmCam && !window.__noScopeOverlay) {
     const prevAutoClear = renderer.autoClear, prevShadowAuto = renderer.shadowMap.autoUpdate, prevBg = scene.background;
     renderer.autoClear = false; renderer.shadowMap.autoUpdate = false; scene.background = null; // 不重绘天空背景，只把枪身/镜筒/手臂叠到已渲染好的 8× 世界画面上
@@ -3147,7 +3172,7 @@ async function boot() {
     enemies = new EnemySystem(scene, world, { isMobile: IS_TOUCH, skinOk: /[?&]skin=1/.test(location.search) || (!!renderer.capabilities.floatVertexTextures && !IS_TOUCH && !/[?&]skin=0/.test(location.search)) });
     await enemies.load((p) => setLoad(0.84 + p * 0.1, '生成敌对单位…'));
     enemies.preload(scene);
-    scene.traverse(o => { if (o.isLight) o.layers.enable(2); }); // BUILD 53：狙击开镜 viewmodel 叠加通道（layer 2）也要吃到场景灯光
+    scene.traverse(o => { if (o.isLight) o.layers.enable(2); }); // BUILD 54：狙击开镜 viewmodel 叠加通道（layer 2）也要吃到场景灯光
     try { renderer.compile(scene, camera); } catch (err) { }
     setLoad(0.95, '校准渲染管线…');
     enemies.onPlayerHit = (dmg, e) => damagePlayer(dmg, e);

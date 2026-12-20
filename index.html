@@ -469,7 +469,7 @@ body.touch .kf-w svg{width:31px;height:13px}
   #hudBC{bottom:calc(10px + var(--safe-b))}
 }
 body.touch.editmode #hudBR, body.touch.editmode #hudTL, body.touch.editmode #hudTR, body.touch.editmode #minimapWrap, body.touch.editmode #hudTop{opacity:.25}
-/* BUILD 53：辅助武器栏（无人机）+ 开发者模式 */
+/* BUILD 54：辅助武器栏（无人机）+ 开发者模式 */
 #auxBar{display:flex;align-items:center;justify-content:flex-end;gap:6px;margin-top:6px;pointer-events:auto}
 #auxBar .aux-lab{font-size:10px;letter-spacing:1px;color:#9c927f}
 #auxChips{display:flex;gap:4px}
@@ -510,7 +510,7 @@ body.touch .wchip{font-size:9px}
   setTimeout(function(){ try{ var t=document.getElementById('loadText'); if(t && !window.__ready && t.textContent.indexOf('出错')<0){ t.textContent='加载较慢，请检查网络（点此刷新重试）'; t.style.cursor='pointer'; t.onclick=function(){ location.reload(); }; } }catch(e){} }, 20000);
 })();
 </script>
-<script type="importmap">{"imports":{"three":"./vendor/three.module.js","three/addons/":"./vendor/jsm/","app/world":"./src/world.js?v=53","app/weapons":"./src/weapons.js?v=53","app/player":"./src/player.js?v=53","app/enemies":"./src/enemies.js?v=53","app/audio":"./src/audio.js?v=53","app/settings":"./src/settings.js?v=53","addons/postprocessing/MaskPass.js":"./vendor/jsm/postprocessing/MaskPass.js","addons/postprocessing/Pass.js":"./vendor/jsm/postprocessing/Pass.js","addons/postprocessing/ShaderPass.js":"./vendor/jsm/postprocessing/ShaderPass.js","addons/shaders/CopyShader.js":"./vendor/jsm/shaders/CopyShader.js","addons/shaders/LuminosityHighPassShader.js":"./vendor/jsm/shaders/LuminosityHighPassShader.js","addons/shaders/OutputShader.js":"./vendor/jsm/shaders/OutputShader.js","addons/utils/BufferGeometryUtils.js":"./vendor/jsm/utils/BufferGeometryUtils.js","addons/utils/SkeletonUtils.js":"./vendor/jsm/utils/SkeletonUtils.js"}}</script>
+<script type="importmap">{"imports":{"three":"./vendor/three.module.js","three/addons/":"./vendor/jsm/","app/world":"./src/world.js?v=54","app/weapons":"./src/weapons.js?v=54","app/player":"./src/player.js?v=54","app/enemies":"./src/enemies.js?v=54","app/audio":"./src/audio.js?v=54","app/settings":"./src/settings.js?v=54","addons/postprocessing/MaskPass.js":"./vendor/jsm/postprocessing/MaskPass.js","addons/postprocessing/Pass.js":"./vendor/jsm/postprocessing/Pass.js","addons/postprocessing/ShaderPass.js":"./vendor/jsm/postprocessing/ShaderPass.js","addons/shaders/CopyShader.js":"./vendor/jsm/shaders/CopyShader.js","addons/shaders/LuminosityHighPassShader.js":"./vendor/jsm/shaders/LuminosityHighPassShader.js","addons/shaders/OutputShader.js":"./vendor/jsm/shaders/OutputShader.js","addons/utils/BufferGeometryUtils.js":"./vendor/jsm/utils/BufferGeometryUtils.js","addons/utils/SkeletonUtils.js":"./vendor/jsm/utils/SkeletonUtils.js"}}</script>
 </head>
 <body>
 <div id="app">
@@ -604,7 +604,7 @@ body.touch .wchip{font-size:9px}
   <!-- ================= 暂停 / 设置 / 改装 ================= -->
   <div id="pause" class="overlay hidden">
     <div class="ov-box">
-      <div class="ov-title" id="pauseTitle">已暂停 <small id="pauseSub">ASH HARBOR · 灰烬港区 · BUILD 53</small></div>
+      <div class="ov-title" id="pauseTitle">已暂停 <small id="pauseSub">ASH HARBOR · 灰烬港区 · BUILD 54</small></div>
       <div class="pause-grid">
         <div class="pause-nav">
           <button class="btn active" data-pane="main" id="navMain">继续游戏</button>
@@ -747,7 +747,6 @@ body.touch .wchip{font-size:9px}
         <button class="btn" id="btnMenuHelp">操作说明</button>
       </div>
     </div>
-    <div id="menuFoot">写实素材：Poly Haven CC0 · BLACKSITE RANGE 武器模型 · 个人配置自动保存与导出/导入 · 步枪/手枪采样降噪 · 真实枪声采样 + 加长混响/低频尾音 · 碰撞箱与模型精确对齐 · 无畏契约原版 1~4 杀确认音降半八度 + 普通 5 连杀及以后整体高一个半音 + 官方 5th/6th 五杀音仅用于每波最后一杀 + 同调去头钟声尾音 + 大厅深混响 + 超 5 杀外圈公转自转五角星 + 手机端抗锯齿与高分辨率渲染 · 霰弹枪 15/12 弹丸强化 + 收缩散布 · 分类音量独立调节 · 战术手套视图 · 进度自动保存 · 2K PBR 贴图/扫描植被/建筑收口/SSAO+SSR 湿面反射/战损枪械材质 · 局域积水 SSR 反射 · 强光降曝 · 写实做旧金属枪械 · 写实特战兵可控角色与双臂 IK 持枪 · 地面弹孔修复 · 外围近景与远景巨构天际线 · 真第一人称写实特战兵持枪 · 全覆面重装特战装备 · 高细节武装四旋翼浮游炮 · 智械哨兵与风格化感染者 · 不可见分块视锥剔除 · 湿润地面/雨滴飞溅/水坑涟漪 · 外围街道立面精细化 · 电影档位（超采样/电影调色/变形拉丝/体积光/雨雾） · 第一人称双臂握枪校准（右手握把/左手托护木、肩锚随开镜收拢） · 8× 真实狙击镜与清晰分划板 · 干湿连续过渡地面与随机积水 · 体积云无缝天空 · 积水假发光源修复 · 长条电影感积水与旧贴花清理 · 满屏 8× 真实狙击镜与贴眼分划板 · 写实织物袖子 · 战损枪械细节与材质 · 辅助武器栏无人机 · 开发者模式 · BUILD 53</div>
   </div>
 
   <!-- ================= 加载 ================= -->
@@ -755,13 +754,13 @@ body.touch .wchip{font-size:9px}
     <h1>黑域协议 <em>BLACKSITE</em></h1>
     <div id="loadTrack"><div id="loadBar"></div></div>
     <div id="loadText">正在接入灰烬港区…</div>
-    <div id="loadVer">BUILD 53</div>
+    <div id="loadVer">BUILD 54</div>
   </div>
 
   <div id="toast"></div>
   <div id="rotateHint"><div class="ico">▭</div><div>建议横屏游玩 · 获得完整视野与操作空间</div></div>
 </div>
-<script type="module" src="./src/main.js?v=53"></script>
+<script type="module" src="./src/main.js?v=54"></script>
   <!-- ================= 开发者模式 ================= -->
   <div id="devPanel" class="overlay hidden" style="z-index:60">
     <div class="ov-box dev-box">

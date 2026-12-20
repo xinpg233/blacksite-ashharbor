@@ -608,9 +608,10 @@ function applyQuality() {
   renderer.shadowMap.enabled = shadowOn;
   if (bloomPass) {
     bloomPass.enabled = q === 'cinematic' ? true : (settings.bloom && q !== 'low');
-    if (cine) { bloomPass.strength = 0.19; bloomPass.radius = 0.56; bloomPass.threshold = 0.89; }
-    else if (high) { bloomPass.strength = 0.17; bloomPass.radius = 0.52; bloomPass.threshold = 0.92; }
-    else { bloomPass.strength = 0.13; bloomPass.radius = 0.46; bloomPass.threshold = 0.94; }
+    // BUILD 59：收敛 Bloom 溢出——降低强度/半径、提高阈值，避免枪口火光与湿面高光瞬间过曝泛白
+    if (cine) { bloomPass.strength = 0.155; bloomPass.radius = 0.50; bloomPass.threshold = 0.945; }
+    else if (high) { bloomPass.strength = 0.115; bloomPass.radius = 0.45; bloomPass.threshold = 0.960; }
+    else { bloomPass.strength = 0.085; bloomPass.radius = 0.42; bloomPass.threshold = 0.972; }
   }
   if (ssrPass) {
     ssrPass.enabled = q !== 'low';
@@ -655,6 +656,7 @@ const combat = {
   level: 1, xp: 0, xpNeed: 40, upgradePoints: 0, kills: 0,
   wave: 0, waveState: 'idle', waveTimer: 0, waveClearCue: 0, pendingLevelUps: [], roundKills: 0,
   adsHeld: false, sprinting: false, scopeShown: false,
+  boltAction: null,
 };
 // ============================================================
 //  玩家进度存档（v33）：等级 / 经验 / 强化点 / 解锁 / 改装等级 / 技能 / 浮游炮 / 强化卡 / 当前武器
@@ -1006,7 +1008,9 @@ function updatePlayerPhysics(dt) {
   const inMag = Math.hypot(mx, my); if (inMag > 1) { mx /= inMag; my /= inMag; }
 
   const fireDown = actionDown('fire');
-  const adsWant = actionDown('ads') && !combat.reload && player.crouch < 0.6;
+  // BUILD 59：AX-338 开火后强制短暂退镜，让拉栓/抛壳完整呈现在 1× 视图里，拉栓接近完成自动回镜
+  const boltBusy = !!(combat.boltAction && combat.boltAction.t < combat.boltAction.dur * 0.84);
+  const adsWant = actionDown('ads') && !combat.reload && !boltBusy && player.crouch < 0.6;
   const movingFwd = my > 0.35 || inMag > 0.6;
   combat.sprinting = actionDown('sprint') && movingFwd && !adsWant && !fireDown && player.crouch < 0.3 && player.onGround && !combat.reload && combat.equipLock <= 0;
   // 瞄准
@@ -1095,6 +1099,7 @@ function switchWeapon(id) {
   if (!combat.owned[id]) { showToast(`${WEAPONS[id].short} 尚未解锁（Lv.${WEAPONS[id].unlockLv} 解锁）`); audio.mech('deny'); return; }
   if (id === combat.weaponId) return;
   combat.weaponId = id; combat.reload = null; combat.equipLock = 0.42; combat.semiLatch = false; combat.bloom = 0;
+  combat.boltAction = null; if (playerModel && playerModel.cancelBolt) playerModel.cancelBolt();
   weapons.setReloading(0);
   weapons.equip(id);
   audio.mech('equip');
@@ -1112,7 +1117,8 @@ function startReload() {
   if (a.mag >= cap) return; if (a.reserve <= 0) { showToast('备弹耗尽'); audio.mech('deny'); return; }
   const dur = Math.max(0.5, currentStats().reload * (1 - 0.12 * combat.perks.reload));
   combat.reload = { t: 0, dur, id }; combat.reloadSfx = 0;
-  audio.mech('magOut');
+  combat.boltAction = null; if (playerModel && playerModel.cancelBolt) playerModel.cancelBolt();
+  // magOut/magIn/bolt 音效改由 handleCombatInputs 按换弹阶段精确卡点（退匣/推匣/拉栓）
 }
 function finishReload() {
   const r = combat.reload; if (!r) return; combat.reload = null; weapons.setReloading(0);
@@ -1173,6 +1179,8 @@ function spawnSpark(p) {
 
 function tryShoot() {
   if (combat.equipLock > 0 || combat.reload) { combat.semiLatch = combat.semiLatch || actionDown('fire'); return; }
+  // BUILD 59：AX-338 拉栓未完成前不可再次击发
+  if (combat.boltAction && combat.boltAction.t < combat.boltAction.dur * 0.82) { combat.semiLatch = combat.semiLatch || actionDown('fire'); return; }
   const fireDown = actionDown('fire');
   if (!fireDown) { combat.semiLatch = false; combat.dryHandled = false; return; }
   const def = currentDef();
@@ -1206,6 +1214,12 @@ function fireWeaponShot(def) {
   weapons.fire(st.kick);
   if (playerModel) playerModel.fire();
   audio.gun(id, 0.95);
+  // BUILD 59：AX-338 栓动循环 —— 开镜射击后短暂退镜，同步拉栓/抛壳/推回闭锁与镜头轻晃
+  if (def.mode === 'bolt') {
+    combat.boltAction = { t: 0, dur: 0.82, sfxDone: false, pushDone: false };
+    combat.adsHeld = false;
+    if (playerModel && playerModel.startBoltAction) playerModel.startBoltAction();
+  }
   combat.equipLock = 0;
   // 后坐力（视角上抬 + 自动部分回弹 + 武器动画）
   const adsMul = lerp(1, 0.72, weapons.adsBlend);
@@ -1318,14 +1332,23 @@ function handleCombatInputs(dt) {
     // 空仓自动换弹
     const a = currentAmmo(); if (a && a.mag <= 0 && a.reserve > 0 && !combat.reload && !actionDown('fire')) startReload();
   }
-  // 换弹进度
+  // 换弹进度：分阶段音效卡点（0.14 退匣 / 0.68 新匣推入咔哒 / 0.82 拉栓复位）
   if (combat.reload) {
     const r = combat.reload; r.t += dt;
     const p01 = clamp(r.t / r.dur, 0, 1);
     weapons.setReloading(p01);
-    if (r.t > r.dur * 0.55 && combat.reloadSfx === 0) { combat.reloadSfx = 1; audio.mech('magIn'); }
+    if (r.t >= r.dur * 0.14 && combat.reloadSfx === 0) { combat.reloadSfx = 1; audio.mech('magOut'); }
+    if (r.t >= r.dur * 0.68 && combat.reloadSfx === 1) { combat.reloadSfx = 2; audio.mech('magIn'); }
+    if (r.t >= r.dur * 0.82 && combat.reloadSfx === 2) { combat.reloadSfx = 3; audio.mech('bolt'); }
     if (r.t >= r.dur) finishReload();
   } else weapons.setReloading(0);
+  // AX-338 拉栓时序（与 playerModel 的 0.82s 拉栓动画一致）：后拉到底 0.30s 拉栓音 + 镜头轻晃，0.55s 推回闭锁轻震
+  if (combat.boltAction) {
+    const b = combat.boltAction; b.t += dt;
+    if (!b.sfxDone && b.t >= 0.30) { b.sfxDone = true; audio.mech('bolt'); shake = Math.min(0.5, shake + 0.10); fovKick -= 0.5; }
+    if (!b.pushDone && b.t >= 0.58) { b.pushDone = true; shake = Math.min(0.5, shake + 0.055); }
+    if (b.t >= b.dur) combat.boltAction = null;
+  }
   // 散布/后坐力回收
   combat.bloom = Math.max(0, combat.bloom - dt * (0.035 + combat.bloom * 2.2));
   if (combat.recoilDebt > 0 && combat.clock - combat.lastShotAt > 0.07) {
@@ -1529,25 +1552,43 @@ function buildTacticalDrone() {
   add(gunPitch, B(0.035, 0.032, 0.065), M.dark, -0.062, 0.005, -0.20);
   add(gunPitch, S(0.010, 8, 6), M.navRed, -0.062, 0.005, -0.236, 0, 0, 0, 1, 1, 1, false);
   const muzzle = new THREE.Object3D(); muzzle.position.set(0, 0, -0.36); barrels.add(muzzle);
-  // 小灯：机腹探照灯
-  const spot = new THREE.SpotLight(0xffd7a0, 6.0, 16, 0.36, 0.65, 1.6); spot.position.set(0, -0.13, -0.16); spot.castShadow = false;
-  const spotTarget = new THREE.Object3D(); spotTarget.position.set(0, -1.0, -5.0); root.add(spot, spotTarget); spot.target = spotTarget;
-  root.userData = { rotors, gunYaw, gunPitch, barrels, muzzle, eyeMat, spot, rotorsSpin: 0 };
+  // 机腹探照灯：BUILD 59 改为常驻场景的对象池灯光（不随无人机 visible 切换，避免 NUM_SPOT_LIGHTS 变化触发全场景着色器重编译）
+  const spot = new THREE.SpotLight(0xffd7a0, 0.0, 16, 0.36, 0.65, 1.6); spot.position.set(0, -0.13, -0.16); spot.castShadow = false;
+  const spotTarget = new THREE.Object3D(); spotTarget.position.set(0, -1.0, -5.0); spot.target = spotTarget;
+  root.userData = { rotors, gunYaw, gunPitch, barrels, muzzle, eyeMat, spot, spotTarget, rotorsSpin: 0 };
   return root;
 }
 
+// BUILD 59：无人机对象池——加载阶段一次性建好 3 架并常驻 scene，部署/收回只切 visible + 灯强度，禁止现场建几何/材质
 const drones = [];
-function ensureDrones() {
-  const want = (combat.drone.unlocked && combat.drone.deployed !== false) ? droneCount(combat.drone.lvl) : 0;
-  while (drones.length < want) {
-    const m = buildTacticalDrone();
-    const i = drones.length;
-    m.position.set(player.x + (i === 0 ? -4.5 : 4.5), player.y + 4.3, player.z - 7.5);
-    scene.add(m);
-    drones.push({ mesh: m, cd: 0.15 + Math.random() * 0.4, seed: Math.random() * 100, offAng: 0, r: 5.2, h: 3.0,
+const dronePool = [];
+const _droneSpotV = new THREE.Vector3();
+function ensureDronePool() {
+  while (dronePool.length < 3) {
+    const m = buildTacticalDrone(); m.visible = false; scene.add(m);
+    const ud = m.userData; const spot = ud.spot, tgt = ud.spotTarget;
+    if (spot) { spot.intensity = 0.0; spot.visible = true; if (tgt) { tgt.visible = true; scene.add(spot); scene.add(tgt); spot.target = tgt; } }
+    const i = dronePool.length;
+    dronePool.push({ mesh: m, spot, spotTarget: tgt, active: false, cd: 0.15 + Math.random() * 0.4, seed: Math.random() * 100, offAng: 0, r: 5.2, h: 3.0,
       angNoise: (Math.random() * 2 - 1) * 0.6, angVel: 0, rNoise: 0, hNoise: 0, angTarget: 0, yaw: 0, firing: 0, spin: 0 });
   }
-  while (drones.length > want) { const d = drones.pop(); scene.remove(d.mesh); }
+}
+function ensureDrones() {
+  ensureDronePool();
+  const want = (combat.drone.unlocked && combat.drone.deployed !== false) ? droneCount(combat.drone.lvl) : 0;
+  for (let i = 0; i < dronePool.length; i++) {
+    const d = dronePool[i], on = i < want;
+    if (!on) {
+      d.active = false; d.mesh.visible = false; if (d.spot) d.spot.intensity = 0.0;
+      continue;
+    }
+    if (!d.active) {
+      d.active = true; d.mesh.visible = true; d.cd = 0.15 + Math.random() * 0.4; d.firing = 0; d.yaw = player.yaw || 0; d.seed = Math.random() * 100;
+      d.mesh.position.set(player.x + (i === 0 ? -4.5 : i === 1 ? 4.5 : 0), player.y + 4.3, player.z - 7.5);
+    }
+    if (d.spot) d.spot.intensity = 6.0;
+  }
+  drones.length = 0; for (let i = 0; i < want; i++) drones.push(dronePool[i]);
 }
 function updateDrones(dt) {
   if (!drones.length) return;
@@ -1601,6 +1642,14 @@ function updateDrones(dt) {
     d.yaw += dyaw * Math.min(1, dt * 3.2);
     m.rotation.set(tilt + Math.sin(t * 1.3 + d.seed) * 0.025, d.yaw, bank + Math.sin(t * 1.7 + d.seed * 0.7) * 0.02, 'YXZ');
     m.scale.setScalar(s);
+    // 探照灯跟随无人机位置与朝向（常驻灯光只改位置/强度）
+    if (d.spot && d.spotTarget) {
+      d.spot.intensity = 6.0;
+      m.updateMatrixWorld(true);
+      _droneSpotV.set(0, -0.13, -0.16); m.localToWorld(_droneSpotV); d.spot.position.copy(_droneSpotV);
+      d.spotTarget.position.set(m.position.x - Math.sin(d.yaw) * 5.0, m.position.y - 1.0, m.position.z - Math.cos(d.yaw) * 5.0);
+      d.spotTarget.updateMatrixWorld();
+    }
     d.firing = Math.max(0, d.firing - dt);
     d.cd -= dt;
     if (best && d.cd <= 0) {
@@ -2522,7 +2571,7 @@ function bindSettingsUI() {
     try {
       const blob = new Blob([exportSettingsJson(settings, 55)], { type: 'application/json' });
       const d = new Date(), p = (n) => String(n).padStart(2, '0');
-      const name = `rusttide-profile-v58-${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}.json`;
+      const name = `rusttide-profile-v59-${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}.json`;
       const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name;
       document.body.appendChild(a); a.click(); a.remove();
       setTimeout(() => URL.revokeObjectURL(a.href), 4000);
@@ -2925,8 +2974,13 @@ function resetRun() {
   combat.level = saved.level; combat.xp = saved.xp; combat.xpNeed = saved.xpNeed; combat.upgradePoints = saved.upgradePoints; combat.kills = saved.kills;
   combat.wave = 0; combat.waveState = 'prep'; combat.waveTimer = 2.4; combat.pendingLevelUps = [...saved.pendingLevelUps]; combat.roundKills = 0; hideKillEmblem();
   combat.adsHeld = false; combat.sprinting = false; combat.scopeShown = false; combat.dryHandled = false; combat._dryAt = 0; combat._dryAt2 = 0;
+  combat.boltAction = null; if (playerModel && playerModel.cancelBolt) playerModel.cancelBolt();
   lookDelta.x = 0; lookDelta.y = 0; shake = 0; dmgFlash = 0; fovKick = 0; dmgDirT = 0;
   combat.clock = 0;
+  if (dronePool.length && dronePool[0].mesh) {
+    for (const d of dronePool) { d.active = false; d.mesh.visible = false; if (d.spot) d.spot.intensity = 0; }
+  }
+  drones.length = 0;
   enemies.reset(); ensureDrones();
   enemies.tracers.forEach(tr => { tr.t = 0; tr.line.visible = false; });
   pHoles.forEach(h => { h.mesh.visible = false; h.life = 0; });
@@ -2961,7 +3015,9 @@ function gotoMenu() {
   gameState = 'menu'; document.body.classList.remove('playing', 'editing', 'touch');
   if (IS_TOUCH) document.body.classList.add('touch');
   editingLayout = false; $('editBar').classList.add('hidden');
-  enemies.reset(); drones.forEach(d => scene.remove(d.mesh)); drones.length = 0;
+  enemies.reset(); drones.length = 0;
+  for (const d of dronePool) { d.active = false; d.mesh.visible = false; if (d.spot) d.spot.intensity = 0; }
+  combat.boltAction = null; if (playerModel && playerModel.cancelBolt) playerModel.cancelBolt();
   weapons.unEquip();
   $('hud').classList.add('hidden'); $('menu').classList.remove('hidden'); $('pause').classList.add('hidden'); $('levelup').classList.add('hidden');
   if (deathEl) { deathEl.remove(); deathEl = null; }
@@ -2976,7 +3032,8 @@ function gameOver() {
   hideKillEmblem();
   gameState = 'dead'; document.body.classList.remove('playing');
   if (document.pointerLockElement) { try { document.exitPointerLock(); } catch (e) { } }
-  combat.adsHeld = false; input.mouseDown.clear();
+  combat.adsHeld = false; combat.boltAction = null; input.mouseDown.clear();
+  if (playerModel && playerModel.cancelBolt) playerModel.cancelBolt();
   audio.mech('death');
   if (!deathEl) {
     deathEl = document.createElement('div'); deathEl.className = 'overlay'; deathEl.id = 'death'; deathEl.style.zIndex = 36;
@@ -3078,7 +3135,10 @@ function updateCamera(dt) {
   // 侧移轻微镜头倾角（增加电影感）
   const strafe = clamp((player.vx || 0) * Math.cos(player.yaw) - (player.vz || 0) * Math.sin(player.yaw), -5, 5);
   const ads = smoothstep(weapons.adsBlend);
-  const camRoll = -strafe * 0.0055 * lerp(1, 0.35, ads) + (Math.random() - 0.5) * sh * 0.05;
+  // BUILD 59：AX-338 拉栓时镜头极轻微向右倾身联动，不干扰准星
+  let boltCamRoll = 0;
+  if (combat.boltAction) { const bk = clamp(combat.boltAction.t / combat.boltAction.dur, 0, 1); boltCamRoll = Math.sin(bk * Math.PI) * 0.016; }
+  const camRoll = -strafe * 0.0055 * lerp(1, 0.35, ads) + (Math.random() - 0.5) * sh * 0.05 + boltCamRoll;
   // 镜头前移 0.19m 到面罩/护目镜前方：保留完整角色网格与头套（影子/水面反射里有完整头部），不裁掉头盔
   const fwdOff = 0.19;
   camera.position.set(
@@ -3307,6 +3367,154 @@ function startOpening() {
   };
 }
 
+// ============================================================
+// BUILD 59 · 加载页统一预热：所有枪模/手臂/无人机/狙击镜与直出渲染路径
+//  · 避免首次切枪、首次开无人机、首次 8× 开镜现场编译 shader / 首建材质
+// ============================================================
+async function prewarmPipeline(setLoad, audioReady) {
+  // 1) 音效：加载页内完成 fetch + decodeAudioData（AudioContext 可在无手势时先 suspended 解码）
+  setLoad(0.90, '预加载枪声/换弹/拉栓音效并解码…');
+  try { await audioReady; } catch (e) { }
+  try { await audio.unlock(); } catch (e) { }
+  // 2) 无人机对象池 + 常驻探照灯（灯光常驻可保证全局 NUM_SPOT_LIGHTS 固定，隐藏/显示不触发重编译）
+  try { ensureDronePool(); } catch (e) { console.warn('drone pool prewarm fail', e); }
+  scene.traverse(o => { if (o.isLight) o.layers.enable(2); });
+  setLoad(0.935, '预热枪械/无人机/狙击镜着色器…');
+  if (!vmCam) { try { initScopeSystem(); } catch (e) { } }
+  const savePos = { x: player.x, y: player.y, z: player.z, yaw: player.yaw, pitch: player.pitch };
+  const prevState = gameState, prevBg = scene.background;
+  player.x = 0; player.y = 0.05; player.z = 95; player.yaw = 0; player.pitch = 0;
+  camera.position.set(0, 1.70, 95 - 0.19); camera.rotation.set(0, 0, 0, 'YXZ'); camera.fov = settings.fov || 78; camera.updateProjectionMatrix(); camera.updateMatrixWorld(true);
+  camera.matrixWorldInverse.copy(camera.matrixWorld).invert();
+  camera.layers.enable(2);
+  // 3) 3 架无人机与探照灯全部进入镜头前（初始化完整渲染状态/材质/阴影路径）
+  for (const d of dronePool) {
+    d.mesh.visible = true; d.mesh.position.set(player.x + (d === dronePool[0] ? -2.3 : d === dronePool[1] ? 2.3 : 0), player.y + 4.3, player.z - 7.5); d.mesh.rotation.set(0.1, 0, 0); d.mesh.scale.setScalar(0.93); d.mesh.updateMatrixWorld(true);
+    const ud = d.mesh.userData; if (ud && ud.rotors) for (const rr of ud.rotors) { rr.prop.rotation.y = 0.6; rr.blur.material.opacity = 0.15; }
+    if (d.spot) { d.spot.intensity = 6.0; d.spot.position.set(player.x, player.y + 4.1, player.z - 7.8); d.spotTarget.position.set(player.x, player.y, player.z - 12.5); d.spotTarget.updateMatrixWorld(); }
+  }
+  // 4) 粒子池临时显示一次：曳光/弹孔/火花/脉冲波/枪口焰（避免首次开火现场编译粒子材质与上传贴图）
+  const restoreFx = [];
+  try {
+    if (pTracers[0]) { pTracers[0].line.visible = true; pTracers[0].line.material.opacity = 0.9; pTracers[0].line.geometry.attributes.position.setXYZ(0, 0.25, 1.55, 93.8); pTracers[0].line.geometry.attributes.position.setXYZ(1, 0, 1.6, 92.5); pTracers[0].line.geometry.attributes.position.needsUpdate = true; restoreFx.push(() => { pTracers[0].line.visible = false; pTracers[0].line.material.opacity = 0; }); }
+    if (pHoles[0]) { pHoles[0].mesh.visible = true; pHoles[0].mesh.position.set(0.6, 1.2, 92.0); restoreFx.push(() => { pHoles[0].mesh.visible = false; }); }
+    if (sparks[0]) { sparks[0].sp.visible = true; sparks[0].sp.material.opacity = 1; sparks[0].sp.position.set(0.2, 1.5, 93.6); sparks[0].sp.scale.setScalar(0.5); restoreFx.push(() => { sparks[0].sp.visible = false; sparks[0].sp.material.opacity = 0; }); }
+    if (pulseFxMesh) { pulseFxMesh.visible = true; pulseFxMesh.position.set(0, 1.2, 92.5); restoreFx.push(() => { pulseFxMesh.visible = false; }); }
+  } catch (e) { }
+  try { drawScopeReticle(window.innerHeight * 0.62); if (scopeReticleCv) scopeReticleCv.style.display = 'none'; } catch (e) { }
+  let programs0 = 0; try { programs0 = renderer.info.programs ? renderer.info.programs.length : 0; } catch (e) { }
+  const renderPaths = () => {
+    try { renderer.compile(scene, camera); } catch (e) { }
+    try { renderer.compile(scene, vmCam); } catch (e) { }
+    try { render(performance.now()); } catch (e) { console.warn('prewarm render fail', e); }
+    // 直出屏幕路径（低画质/开镜叠加用的 null render target 编码+色调映射变体）
+    try {
+      camera.layers.enable(2);
+      renderer.setRenderTarget(null); renderer.autoClear = true; renderer.clear();
+      renderer.render(scene, camera);
+    } catch (e) { }
+  };
+  // 5) 逐把枪摆到真实第一人称持枪位渲染：保证全部几何 VBO、基础贴图、法线/Bump/刻字 Canvas 贴图都在加载页上传
+  // 预热期间临时关闭枪模/手臂/无人机的视锥与背向裁剪依赖：即使某些细节件(如机匣刻字牌/水膜平面)在标准持枪角度被遮挡或背向，
+  // 也强制发起一次 draw，确保其在加载页完成 GPU 管线/着色器机器码编译（否则首次切到该枪抬起动画中会掉帧卡顿）。
+  const restoreCull = [];
+  try { playerModel.root.traverse(o => { if (o.isMesh) { restoreCull.push([o, o.frustumCulled]); o.frustumCulled = false; } }); } catch (e) { }
+  for (const d of dronePool) { try { d.mesh.traverse(o => { if (o.isMesh) { restoreCull.push([o, o.frustumCulled]); o.frustumCulled = false; } }); } catch (e) { } }
+  // 场景植被 InstancedMesh 的材质（fern_02/weed_plant_02/shrub_03/nettle_plant）按 72m 空间单元分块做视锥剔除：
+  // 站位边缘的单元仅因镜头呼吸微动进出视野，首次进画会触发整条管线编译（软件渲染实测单次 12s+ 卡顿）。
+  // 加载页把所有植被单元无剔除各绘制一次，彻底预热这些重材质。
+  const _foli = [];
+  try {
+    scene.traverse(o => {
+      const mn = (o.material && o.material.name) || '';
+      if (o.isMesh && /fern_02|weed_plant_02|shrub_03|nettle_plant/i.test(mn) && (o.isInstancedMesh || /fern|weed|shrub|nettle/i.test(o.name || '') || o.parent === scene)) {
+        restoreCull.push([o, o.frustumCulled, o.visible]); o.frustumCulled = false; o.visible = true; _foli.push(o);
+      }
+    });
+  } catch (e) { }
+  window.__prewarmFoliage = _foli.length; window.__prewarmFoliageList = _foli;
+  let first = true;
+  try {
+    for (const id of WEAPON_ORDER) {
+      try {
+        weapons.scoped = false; weapons.adsBlend = 0; weapons.reloadAmt = 0; weapons.recoil = 0; weapons.recoilRot = 0; weapons.equipT = 1;
+        weapons.equip(id);
+        // equip() 会把 equipT 归零（枪收到屏幕外）；预热必须强制回到持枪位，否则枪模在视野外不会上传任何几何/贴图
+        weapons.equipT = 1; weapons.reloadAmt = 0; weapons.recoil = 0; weapons.recoilRot = 0;
+        playerModel.root.visible = true;
+        playerModel.setGun(id);
+        playerModel.update(0.016, player, weapons, true, true, { firstPerson: true, lookDX: 0, lookDY: 0 });
+        if (first) {
+          // 枪口焰 sprite（暖琥珀 + 核心）与粒子一起预热
+          try { playerModel.flashT = 0.05; playerModel.flashGroup.visible = true; playerModel.flashLight.intensity = 2.35; } catch (e) { }
+          first = false;
+        }
+        renderPaths();
+      } catch (e) { console.warn('gun prewarm fail', id, e); }
+    }
+  } catch (e) { }
+  for (const [o, v, vv] of restoreCull) { try { o.frustumCulled = v; if (vv !== undefined) o.visible = vv; } catch (e) { } }
+  try { playerModel.flashT = 0; playerModel.flashGroup.visible = false; playerModel.flashLight.intensity = 0; } catch (e) { }
+  for (const fn of restoreFx) { try { fn(); } catch (e) { } }
+  // 5b) 场景周边广角扫视预热：出生点正前方 FOV78° 覆盖不到检查站两侧的科幻继电器/防爆门/零散车辆道具，
+  // 它们位于水平 ±58° 的视野边缘（16:9 水平半角约 ±55°），切换武器时的镜头呼吸微动就会把冷材质拉进画面。
+  // 用 FOV102° 俯视/平视各直出渲染一次，把周边冷材质管线全部提前编译。
+  try {
+    playerModel.root.visible = false;
+    const baseFov = settings.fov || 78;
+    for (const pitch of [0.0, -0.22]) {
+      camera.position.set(0, 0.05 + 1.65, 95 - 0.19);
+      camera.rotation.set(pitch, 0, 0, 'YXZ');
+      camera.fov = 102; camera.updateProjectionMatrix(); camera.updateMatrixWorld(true);
+      camera.matrixWorldInverse.copy(camera.matrixWorld).invert();
+      camera.layers.enable(2);
+      renderer.setRenderTarget(null); renderer.autoClear = true; renderer.clear(); renderer.render(scene, camera);
+    }
+    camera.fov = baseFov; camera.updateProjectionMatrix(); camera.rotation.set(0, 0, 0, 'YXZ');
+    camera.updateMatrixWorld(true); camera.matrixWorldInverse.copy(camera.matrixWorld).invert();
+  } catch (e) { console.warn('world sweep prewarm fail', e); }
+  // 6) 狙击镜完整真实路径预热：AX338 在开镜姿态下走 updateScopeView → composer 主画面 → vmCam(layer2) → scopeCam(scopeRT) → 镜片叠加层
+  try {
+    weapons.scoped = false; weapons.adsBlend = 0;
+    weapons.equip('ax338');
+    weapons.equipT = 1; weapons.reloadAmt = 0; weapons.recoil = 0; weapons.recoilRot = 0;
+    weapons.adsBlend = 1; weapons.scoped = true;
+    playerModel.sprinting = false;
+    playerModel.setGun('ax338');
+    playerModel.root.visible = true;
+    // 先把相机摆到开镜位置（与 updateCamera 相同：eyeH，基础 FOV，轻微前移 0.19）
+    camera.position.set(player.x, player.y + 1.65, player.z - 0.19); camera.rotation.set(0, 0, 0, 'YXZ'); camera.fov = settings.fov || 78; camera.updateProjectionMatrix(); camera.updateMatrixWorld(true);
+    camera.matrixWorldInverse.copy(camera.matrixWorld).invert();
+    playerModel.update(0.016, player, weapons, true, true, { firstPerson: true, lookDX: 0, lookDY: 0 });
+    const _tb = scene.background;
+    gameState = 'playing';
+    // updateScopeView 需要 weapons.update 同帧的 scoped 状态；直接注入并完整 render
+    try { render(performance.now()); } catch (e) { console.warn('scope prewarm render fail', e); }
+    // 再跑一次确保镜片叠加材质/纹理已完成上传编译（第二次应瞬开）
+    try { render(performance.now()); } catch (e) { }
+    scene.background = _tb;
+    gameState = prevState;
+    weapons.scoped = false; weapons.adsBlend = 0;
+    playerModel.update(0.016, player, weapons, true, true, { firstPerson: true, lookDX: 0, lookDY: 0 });
+  } catch (e) { console.warn('scope prewarm fail', e); gameState = prevState; scene.background = prevBg; }
+  try { if (scopeReticleCv) scopeReticleCv.style.display = 'none'; } catch (e) { }
+  try { renderer.compile(scopeOverlayScene, scopeOverlayCam); } catch (e) { }
+  // 7) 还原加载前状态：全部枪隐藏、无人机池隐藏+灯熄灭、回菜单
+  try {
+    playerModel._prewarmAll = false;
+    for (const k in playerModel.guns) playerModel.guns[k].pivot.visible = false;
+    playerModel.root.visible = false;
+  } catch (e) { }
+  for (const d of dronePool) { d.active = false; d.mesh.visible = false; if (d.spot) d.spot.intensity = 0.0; }
+  drones.length = 0;
+  try { weapons.unEquip(); } catch (e) { }
+  camera.layers.enable(2); renderer.setRenderTarget(null); renderer.autoClear = true; scene.background = prevBg; gameState = prevState;
+  player.x = savePos.x; player.y = savePos.y; player.z = savePos.z; player.yaw = savePos.yaw; player.pitch = savePos.pitch;
+  window.__prewarmPrograms = { before: programs0, after: renderer.info.programs ? renderer.info.programs.length : 0 };
+  setLoad(0.985, '预热完成 · 校准渲染管线…');
+  await new Promise(r => setTimeout(r, 20));
+}
+
 async function boot() {
   try {
     const bar = $('loadBar'), txt = $('loadText'), pctBig = $('loadPctBig');
@@ -3318,7 +3526,7 @@ async function boot() {
     window.addEventListener('pointerdown', unlockAudio, { passive: true });
     window.addEventListener('touchstart', unlockAudio, { passive: true });
     window.addEventListener('keydown', unlockAudio);
-    audio.load().catch(() => { });
+    const audioReady = audio.load().catch(() => { });
     // 世界
     world = await buildWorld(renderer, scene, {
       isMobile: IS_TOUCH,
@@ -3332,8 +3540,8 @@ async function boot() {
     setLoad(0.64, '装配武器视图模型…');
     await weapons.load((p) => setLoad(0.64 + p * 0.13, '装配写实武器与瞄具…'));
     weapons.setEnvironment(scene.environment);
-    setLoad(0.78, '部署写实特战兵角色与握持 IK…');
-    await playerModel.load(weapons, (p) => setLoad(0.78 + p * 0.06, '部署写实特战兵角色与握持 IK…'));
+    setLoad(0.78, '部署第一人称手臂与写实枪械装配…');
+    await playerModel.load(weapons, (p) => setLoad(0.78 + p * 0.06, '部署第一人称手臂与写实枪械装配…'));
     scene.add(playerModel.root);
     setLoad(0.84, '部署敌对单位…');
     enemies = new EnemySystem(scene, world, { isMobile: IS_TOUCH, skinOk: /[?&]skin=1/.test(location.search) || (!!renderer.capabilities.floatVertexTextures && !IS_TOUCH && !/[?&]skin=0/.test(location.search)) });
@@ -3350,6 +3558,8 @@ async function boot() {
     bindSettingsUI(); syncSettingsUI();
     applyQuality();
     resize();
+    // BUILD 59：加载页内完成音效预解码 + 无人机池/全枪/狙击镜着色器预热，消除首次切枪/开无人机/开镜卡顿
+    await prewarmPipeline(setLoad, audioReady);
     // 初始 UI 状态
     $('hud').classList.add('hidden');
     await new Promise(r => setTimeout(r, 60));

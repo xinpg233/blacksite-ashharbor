@@ -349,3 +349,74 @@ export function stripOriginalForearms(model) {
   if (typeof window !== 'undefined') window.__stripDebug = { slots, idxBefore: src ? src.length : pos.count, keep: keep.length, fwSum: Array.from(fw).reduce((a, b) => a + b, 0) };
   return true;
 }
+
+// ============================================================
+// BUILD 59 · 第一人称真实手臂 fp_arms.glb 材质精修
+//  · 直接替换原先两段拼接收口的程序化圆柱袖；保留原生战术手套/腕表/袖口结构
+//  · 迷彩袖压低亮度与饱和度，叠加程序化平纹织布 Bump（与原褶皱 Normal 叠加），
+//    roughness 0.86-0.90 去塑料高光；碳纤护腕/黑色腕带保持低反射
+// ============================================================
+let _fpWeaveBump = null;
+function makeWeaveBumpTex() {
+  if (_fpWeaveBump) return _fpWeaveBump;
+  const S = 128, c = document.createElement('canvas'); c.width = c.height = S;
+  const g = c.getContext('2d'), img = g.createImageData(S, S), d = img.data;
+  for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+    const warp = Math.sin(x * Math.PI * 0.5) * 0.5 + 0.5, weft = Math.sin(y * Math.PI * 0.5) * 0.5 + 0.5;
+    const checker = ((x >> 1) + (y >> 1)) & 1;
+    const weave = checker ? warp * 0.72 + weft * 0.28 : weft * 0.72 + warp * 0.28;
+    const grain = (Math.sin(x * 12.9898 + y * 78.233) * 43758.5453) % 1;
+    const v = 100 + (weave - 0.5) * 95 + (Math.abs(grain) - 0.5) * 24;
+    const i = (y * S + x) * 4; d[i] = d[i + 1] = d[i + 2] = Math.max(0, Math.min(255, v)); d[i + 3] = 255;
+  }
+  g.putImageData(img, 0, 0);
+  _fpWeaveBump = new THREE.CanvasTexture(c);
+  _fpWeaveBump.wrapS = _fpWeaveBump.wrapT = THREE.RepeatWrapping;
+  _fpWeaveBump.repeat.set(5, 7); _fpWeaveBump.colorSpace = THREE.NoColorSpace;
+  _fpWeaveBump.minFilter = THREE.LinearMipmapLinearFilter; _fpWeaveBump.anisotropy = 4;
+  return _fpWeaveBump;
+}
+
+export function decorateFPArms(root) {
+  if (!root) return root;
+  const weave = makeWeaveBumpTex();
+  const tune = (m) => {
+    if (!m) return;
+    const n = (m.name || '');
+    if (/Sleeve/i.test(n)) {
+      // 压低迷彩明度 + 去饱和（乘冷灰偏置，保留原布纹/褶皱贴图）
+      m.color.setRGB(0.46, 0.49, 0.45);
+      m.roughness = 0.89; m.metalness = 0.015; m.envMapIntensity = 0.46;
+      m.bumpMap = weave; m.bumpScale = 0.018;
+      if (m.normalScale) m.normalScale.set(1.45, 1.45);
+    } else if (/Glove_Fabric/i.test(n)) {
+      m.color.setRGB(0.54, 0.56, 0.53); m.roughness = 0.87; m.metalness = 0.01; m.envMapIntensity = 0.44;
+      m.bumpMap = weave; m.bumpScale = 0.012;
+      if (m.normalScale) m.normalScale.set(1.25, 1.25);
+    } else if (/Glove_Leather/i.test(n)) {
+      m.color.setRGB(0.46, 0.47, 0.44); m.roughness = 0.73; m.metalness = 0.04; m.envMapIntensity = 0.62;
+    } else if (/Grip_Rubber/i.test(n)) {
+      m.color.setRGB(0.48, 0.49, 0.48); m.roughness = 0.86; m.metalness = 0.01; m.envMapIntensity = 0.36;
+      m.bumpMap = weave; m.bumpScale = 0.008;
+    } else if (/Carbon/i.test(n)) {
+      // 黑色碳纤护腕 + 袖口黑腕带压暗，仅留很克制的织纹反光
+      m.color.setRGB(0.42, 0.45, 0.47); m.roughness = 0.56; m.metalness = 0.30; m.envMapIntensity = 0.78;
+    } else if (/Gunmetal/i.test(n)) {
+      m.color.setRGB(0.78, 0.80, 0.82); m.roughness = 0.44; m.metalness = 0.86; m.envMapIntensity = 1.05;
+    } else if (/Watch_Dial/i.test(n)) {
+      m.color.setRGB(0.76, 0.66, 0.48);
+      m.emissive = new THREE.Color(0xd98c34); m.emissiveIntensity = 0.55;
+      m.roughness = 0.30; m.metalness = 0.35; m.envMapIntensity = 1.2;
+    } else {
+      m.roughness = Math.max(0.6, m.roughness ?? 0.8); m.envMapIntensity = 0.55;
+    }
+    m.needsUpdate = true;
+  };
+  root.traverse(o => {
+    if (!o.isMesh) return;
+    o.castShadow = true; o.receiveShadow = false; o.frustumCulled = false;
+    const mats = Array.isArray(o.material) ? o.material : [o.material];
+    for (const m of mats) tune(m);
+  });
+  return root;
+}

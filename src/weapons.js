@@ -176,6 +176,54 @@ function makeSmokeTexture() {
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
 }
 
+// ---- BUILD 59：枪械 PBR 分层程序化贴图（颗粒/微划痕 Bump、滚花 Bump、糙度斑驳）----
+let _gunDetailTex = null;
+function gunDetailTextures() {
+  if (_gunDetailTex) return _gunDetailTex;
+  const S = 128;
+  const mk = (fn, repeat) => {
+    const c = document.createElement('canvas'); c.width = c.height = S; const g = c.getContext('2d'); const img = g.createImageData(S, S); const d = img.data;
+    for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+      const v = fn(x, y); const i = (y * S + x) * 4; d[i] = d[i + 1] = d[i + 2] = Math.max(0, Math.min(255, v)); d[i + 3] = 255;
+    }
+    g.putImageData(img, 0, 0); const t = new THREE.CanvasTexture(c);
+    t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(repeat[0], repeat[1]); t.colorSpace = THREE.NoColorSpace;
+    t.minFilter = THREE.LinearMipmapLinearFilter; t.anisotropy = 4; return t;
+  };
+  const hash = (x, y) => { let h = Math.sin(x * 127.1 + y * 311.7) * 43758.5453; return h - Math.floor(h); };
+  const grain = mk((x, y) => {
+    const n = hash(x, y) * 0.55 + hash(x * 0.25, y * 0.25) * 0.45;
+    // 稀疏细长划痕（斜向拉丝 + 水平磨痕）
+    const sc = Math.abs(Math.sin((x * 0.9 + y * 0.6) * 0.34 + hash(x >> 5, y >> 5) * 9.0));
+    const scratch = sc > 0.992 ? 42 : 0;
+    return 106 + (n - 0.5) * 64 - scratch;
+  }, [4, 4]);
+  const knurl = mk((x, y) => {
+    // 防滑滚花：双向斜纹交叉的菱形凸点
+    const a = Math.sin((x + y) * Math.PI * 0.5), b = Math.sin((x - y) * Math.PI * 0.5);
+    const d = Math.pow(Math.abs(a * b), 0.55);
+    return 62 + d * 148 + (hash(x, y) - 0.5) * 18;
+  }, [3, 3]);
+  const roug = mk((x, y) => {
+    const n = hash(x * 0.6, y * 0.6) * 0.5 + hash(x * 0.17 + 3, y * 0.17 + 7) * 0.5;
+    const streak = Math.sin(x * 0.32 + y * 0.08) * 0.5 + 0.5;
+    return 168 + (n - 0.5) * 86 + streak * 32;
+  }, [3, 3]);
+  _gunDetailTex = { grain, knurl, roug }; return _gunDetailTex;
+}
+
+function makeEngravingTexture(text, sub) {
+  const c = document.createElement('canvas'); c.width = 512; c.height = 128; const g = c.getContext('2d');
+  g.clearRect(0, 0, 512, 128);
+  g.fillStyle = 'rgba(206,196,174,0.92)'; g.textBaseline = 'middle';
+  g.font = '700 58px "Arial Narrow", "Roboto Condensed", Arial, sans-serif';
+  g.fillText(text, 14, 52);
+  g.font = '500 26px "Arial Narrow", Arial, sans-serif'; g.fillStyle = 'rgba(178,170,152,0.72)';
+  g.fillText(sub, 16, 102);
+  g.fillRect(14, 78, 470, 2); g.fillRect(14, 8, 96, 3);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; return t;
+}
+
 // ---- BUILD 55：枪械程序化细节补件（不改动原插槽/握持坐标） ----
 const _detailMatCache = {};
 function gunDetailMat(kind) {
@@ -226,7 +274,72 @@ function addGunDetailParts(root, id, def) {
     const knob = root.getObjectByName('Sniper_BoltKnob'); if (knob) knob.visible = true;
     const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.0118, 0.0128, 0.14, 12, 1, false), brakeMat);
     barrel.rotation.x = Math.PI / 2; barrel.position.set(0, 0.026, -0.70); root.add(barrel);
-    for (let i = 0; i < 4; i++) { const r = new THREE.Mesh(new THREE.TorusGeometry(0.0130, 0.0015, 5, 12), pinMat); r.position.set(0, 0.026, -0.655 - i * 0.028); root.add(r); }
+    for (let i = 0; i < 4; i++) {
+      const r = new THREE.Mesh(new THREE.TorusGeometry(0.0130, 0.0015, 5, 12), pinMat); r.position.set(0, 0.026, -0.655 - i * 0.028); root.add(r);
+      // 护木/枪管散热槽：每道环之间嵌深色长槽，侧面可见真实开槽层次
+      const slot = new THREE.Mesh(new THREE.BoxGeometry(0.026, 0.0042, 0.010), pinMat); slot.position.set(0, 0.038, -0.655 - i * 0.028); root.add(slot);
+    }
+  }
+  // 4) BUILD 59 硬表面细节：机匣刻字牌、螺丝/销钉、顶面雨夜水膜、护木散热槽
+  root.updateMatrixWorld(true);
+  const box = new THREE.Box3().setFromObject(root);
+  const sz = new THREE.Vector3(); box.getSize(sz); const ctr = new THREE.Vector3(); box.getCenter(ctr);
+  // 4a) 机匣侧面刻字（真实枪械铭文：型号 + 口径）
+  const texts = { k50: ['K-50', '9×19MM · ASHHARBOR ARMORY'], mp9: ['MP-9', '9×19MM · RUSTTIDE DEFENSE'], m890: ['M890', '12 GA · PUMP ACTION'], vx47: ['VX-47', '5.56×45 · ASHHARBOR ARMORY'], ax338: ['AX-338', '.338 LM · BOLT ACTION'], aa12: ['AA-12', '12 GA · AUTO SHOTGUN'] };
+  const tx = texts[id] || ['RUSTTIDE', 'ASHHARBOR ARMORY'];
+  const lblMat = new THREE.MeshStandardMaterial({ map: makeEngravingTexture(tx[0], tx[1]), transparent: true, opacity: 0.9, roughness: 0.46, metalness: 0.55, envMapIntensity: 0.8, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 });
+  const lbl = new THREE.Mesh(new THREE.PlaneGeometry(sz.x > 0.16 ? 0.072 : 0.050, sz.x > 0.16 ? 0.018 : 0.013), lblMat);
+  lbl.name = 'GS_EngravingPlate';
+  const ejp = ej ? ej.position.clone() : new THREE.Vector3(0.02, 0.02, 0);
+  lbl.position.set(Math.max(box.max.x - 0.010, ejp.x + 0.006), ejp.y + (isPistol ? 0.024 : 0.032), ejp.z + (isPistol ? 0.045 : 0.025));
+  lbl.rotation.y = Math.PI / 2; lbl.renderOrder = 3; root.add(lbl);
+  // 4b) 额外螺丝/销钉：护木/扳机护圈附近 2 颗内六角螺栓
+  const hexGeo = new THREE.CylinderGeometry(isShotgun ? 0.0042 : 0.0034, isShotgun ? 0.0042 : 0.0034, 0.005, 6); hexGeo.rotateZ(Math.PI / 2);
+  for (const dz of [-0.055, 0.085]) {
+    const pin = new THREE.Mesh(hexGeo, pinMat); pin.name = 'GS_HexScrew';
+    pin.position.set(box.max.x - 0.006, ctr.y + (dz < 0 ? 0.022 : -0.018), ctr.z + dz); root.add(pin);
+  }
+  // 4c) 散热槽：步枪/狙击/冲锋枪护木两侧 5 道斜向长槽（深色凹槽 + 边缘倒角高光）
+  if (!isPistol && !isShotgun) {
+    const slotMat = gunDetailMat('brake');
+    const slotGeo = new THREE.BoxGeometry(0.0016, 0.0065, 0.026);
+    for (let i = 0; i < 5; i++) for (const sx of [-1, 1]) {
+      const sl = new THREE.Mesh(slotGeo, slotMat); sl.name = 'GS_VentSlot';
+      sl.position.set(ctr.x + sx * (sz.x * 0.30), ctr.y + 0.004, ctr.z - 0.10 - i * 0.030);
+      sl.rotation.x = 0.42; root.add(sl);
+    }
+  }
+  // 4d) 顶面导轨/镜筒上方雨夜水膜：高光滑度低粗糙度薄层，与哑光枪身形成湿冷反差
+  const wetMat = new THREE.MeshStandardMaterial({ color: 0x8ea3b2, roughness: 0.07, metalness: 0.05, envMapIntensity: 1.55, transparent: true, opacity: 0.17, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1 });
+  const wet = new THREE.Mesh(new THREE.PlaneGeometry(Math.min(0.038, sz.x * 0.26), Math.min(0.19, sz.z * 0.26)), wetMat);
+  wet.name = 'GS_WetFilm'; wet.rotation.x = -Math.PI / 2;
+  wet.position.set(ctr.x + 0.004, box.max.y + 0.0008, ctr.z + 0.015); wet.renderOrder = 4; root.add(wet);
+}
+// 瞄具细节：顶部/侧面调节旋钮滚花、目镜圈雨膜与刻字
+function addOpticDetailParts(opticScene, root, id) {
+  if (!opticScene) return;
+  opticScene.updateMatrixWorld(true);
+  const box = new THREE.Box3().setFromObject(opticScene); const sz = new THREE.Vector3(); box.getSize(sz); const ctr = new THREE.Vector3(); box.getCenter(ctr);
+  const knurl = gunDetailTextures().knurl;
+  const knobMat = new THREE.MeshStandardMaterial({ color: 0x24282c, metalness: 0.82, roughness: 0.46, envMapIntensity: 0.9, bumpMap: knurl, bumpScale: 0.018 });
+  attachGunWear(knobMat, 1.1);
+  const knobGeo = new THREE.CylinderGeometry(isFinite(sz.x) ? Math.min(0.013, sz.y * 0.20) : 0.011, isFinite(sz.x) ? Math.min(0.013, sz.y * 0.20) : 0.011, 0.014, 18);
+  // 顶部高低/风偏旋钮（沿局部 +Y，稍微偏后）
+  const topK = new THREE.Mesh(knobGeo, knobMat); topK.name = 'GS_ScopeTurretTop';
+  topK.position.set(0, box.max.y - 0.002, ctr.z + 0.006); opticScene.add(topK);
+  const topCap = new THREE.Mesh(new THREE.CylinderGeometry(0.006, 0.006, 0.003, 14), gunDetailMat('pin')); topCap.position.set(0, box.max.y + 0.006, ctr.z + 0.006); opticScene.add(topCap);
+  // 右侧风偏旋钮（沿 +X）
+  const sideK = new THREE.Mesh(knobGeo, knobMat); sideK.name = 'GS_ScopeTurretSide';
+  sideK.rotation.z = Math.PI / 2; sideK.position.set(box.max.x + 0.004, ctr.y + 0.004, ctr.z + 0.008); opticScene.add(sideK);
+  // 镜筒顶部水膜
+  const wetMat = new THREE.MeshStandardMaterial({ color: 0x8ea3b2, roughness: 0.06, metalness: 0.04, envMapIntensity: 1.6, transparent: true, opacity: 0.20, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1 });
+  const wet = new THREE.Mesh(new THREE.PlaneGeometry(Math.min(0.022, sz.x * 0.20), Math.min(0.085, sz.z * 0.26)), wetMat);
+  wet.name = 'GS_ScopeWetFilm'; wet.rotation.x = -Math.PI / 2; wet.position.set(0, box.max.y + 0.008, ctr.z + 0.004); wet.renderOrder = 4; opticScene.add(wet);
+  // 镜筒环刻字环带（细分划：距离/倍率刻度，增加硬表面密度）
+  const ringMat = gunDetailMat('pin');
+  for (let i = 0; i < 3; i++) {
+    const rr = Math.max(0.006, Math.min(sz.x, sz.y) * 0.24);
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(rr, 0.0009, 5, 20), ringMat); ring.position.set(0, ctr.y, ctr.z - 0.014 + i * 0.014); opticScene.add(ring);
   }
 }
 
@@ -263,61 +376,122 @@ export class WeaponView {
   async load(onProgress) {
     const gl = new GLTFLoader();
     // BUILD 49：枪模单独加载；人物手臂由 `player.js` 中的写实特战兵模型提供并直接握住枪械插槽。
+    // BUILD 59：枪械分层 PBR —— 不再全枪共用一层均匀黑材质
+    //   枪身/护木 深铁灰 #222528 哑光磨砂 + 微划痕颗粒 Bump/Roughness，棱角磨损露钢；
+    //   握把/托腮/护垫 非金属高粗糙 + 防滑滚花 Bump；镜筒哑光 + 调节旋钮滚花；
+    //   镜片只留克制的冷蓝/琥珀微反光，去掉夸张绿红亮光。
+    const dt = gunDetailTextures();
     const tuneGunMat = (m, wid = '') => {
-      if (!m || !m.isMeshStandardMaterial) return;
+      if (!m) return;
       const nm = m.name || '';
+      if (!m.isMeshStandardMaterial) {
+        if (/Reticle|Glow|Dot/i.test(nm)) {
+          m.transparent = true; m.opacity = 0.46; m.blending = THREE.NormalBlending;
+          if (m.color) m.color.setHex(0xd98c34); m.toneMapped = true; m.fog = true; m.needsUpdate = true;
+        }
+        return;
+      }
       const oc = m.color.clone();
       const emissiveAmt = m.emissive ? (m.emissive.r + m.emissive.g + m.emissive.b) : 0;
-      if (/glow|tritium|cyan|emissive|reticle|lens|dot|glass|dial/i.test(nm) || emissiveAmt > 0.25) {
-        m.emissiveIntensity = Math.max(m.emissiveIntensity || 1, 1.55); m.needsUpdate = true; return;
+      // 1) 镜片/光学玻璃：冷蓝灰低反射，低透明，克制环境高光；去掉原版绿红亮光
+      if (/AR_Lens|RFLens|ObjGlass|Lens|Glass/i.test(nm)) {
+        m.color.setHex(0x9ab4c2);
+        m.metalness = 0.06; m.roughness = 0.065; m.envMapIntensity = 1.25;
+        m.transparent = true; m.opacity = 0.24; m.depthWrite = false;
+        m.emissive = new THREE.Color(0x6c8796); m.emissiveIntensity = 0.10;
+        m.toneMapped = true; m.needsUpdate = true; return;
       }
-      if (m.normalMap) { const s0 = m.normalScale?.x || 1; m.normalScale?.set(s0 * 1.65, s0 * 1.65); }
-      // BUILD 49：枪身全面金属化 + 做旧。保留原贴图明暗分色，但把沙色/橄榄涂层改成发黑磷化钢与旧军绿合金，
-      // 高金属度 + 中低粗糙度 + 环境反射，叠加划痕/磨边/油泥，握把保留少量哑光聚合物手感。
-      const neutral = new THREE.Color(0.98, 0.94, 0.87); // 压掉原贴图的亮蓝偏色，回到真实枪钢的微暖冷灰
-      if (/Rubber|Grip/i.test(nm)) {
-        m.metalness = 0.10; m.roughness = 0.86; m.color.copy(oc).multiplyScalar(0.21).multiply(neutral);
-        m.envMapIntensity = 0.46; attachGunWear(m, 1.05); m.needsUpdate = true; return;
+      // 2) 内红点/全息分划：克制的哑光琥珀微亮（不刺眼、不泛绿红）
+      if (/Reticle/i.test(nm)) {
+        m.color.setHex(0xd98c34); m.metalness = 0.0; m.roughness = 0.55;
+        m.emissive = new THREE.Color(0xd98c34); m.emissiveIntensity = 0.78;
+        m.transparent = true; m.opacity = 0.62; m.toneMapped = true; m.needsUpdate = true; return;
       }
+      // 3) 夜光准星/发光标识：统一压成低亮暖琥珀，去掉夸张绿/红/青亮光
+      if (/Tritium|Cyan_Glow|Glow/i.test(nm)) {
+        if (/Cyan/i.test(nm)) { m.color.setHex(0x22343c); m.emissive = new THREE.Color(0x395a68); m.emissiveIntensity = 0.22; }
+        else { m.color.setHex(0x6e5a3c); m.emissive = new THREE.Color(0xd98c34); m.emissiveIntensity = 0.58; }
+        m.metalness = 0.0; m.roughness = 0.5; m.envMapIntensity = 0.5; m.toneMapped = true; m.needsUpdate = true; return;
+      }
+      if (/Red_Accent/i.test(nm)) {
+        m.color.setHex(0x5a1c17); m.emissive = new THREE.Color(0x000000); m.emissiveIntensity = 0;
+        m.metalness = 0.55; m.roughness = 0.52; m.envMapIntensity = 0.7; attachGunWear(m, 0.9); m.needsUpdate = true; return;
+      }
+      // 4) 握把/托腮/防滑护垫：非金属、高粗糙度 0.86-0.90 + 菱形滚花 Bump
+      if (/Grip_Rubber|Rubber|Grip/i.test(nm)) {
+        m.color.copy(oc).multiply(new THREE.Color(0.82, 0.86, 0.92));
+        m.metalness = 0.0; m.roughness = 0.89; m.envMapIntensity = 0.34;
+        m.bumpMap = dt.knurl; m.bumpScale = 0.018;
+        if (m.normalMap) m.normalScale?.set(1.25, 1.25);
+        attachGunWear(m, 0.72); m.needsUpdate = true; return;
+      }
+      // 5) 涂层/聚合物：哑光磨砂，保留贴图纹理并压掉沙色偏亮
       if (/Cerakote_FDE/i.test(nm)) {
-        // 沙色 Cerakote 涂层：旧化暗卡其/橄榄褐哑光金属涂层，不再反亮光
-        m.color.setRGB(0.16, 0.148, 0.120).multiply(oc); m.metalness = 0.42; m.roughness = 0.60;
-        m.envMapIntensity = 0.74; attachGunWear(m, 1.55); m.needsUpdate = true; return;
+        // 沙色 Cerakote → 深铁灰哑光金属涂层，磨损处露出亮钢
+        m.color.copy(oc).multiply(new THREE.Color(0.24, 0.34, 0.62));
+        m.metalness = 0.38; m.roughness = 0.62; m.envMapIntensity = 0.78;
+        m.bumpMap = dt.grain; m.bumpScale = 0.0045;
+        if (m.normalMap) m.normalScale?.set(1.6, 1.6);
+        attachGunWear(m, 1.5); m.needsUpdate = true; return;
       }
-      if (/Polymer_Tan/i.test(nm)) {
-        // 枪托/护木的聚合物件：深灰褐哑光尼龙，低金属度防天空反白
-        m.color.setRGB(0.060, 0.056, 0.046).multiply(oc); m.metalness = 0.06; m.roughness = 0.84;
-        m.envMapIntensity = 0.38; attachGunWear(m, 1.30); m.needsUpdate = true; return;
-      }
-      if (/Tactical_Olive/i.test(nm)) {
-        m.color.setRGB(0.11, 0.13, 0.085).multiply(oc); m.metalness = 0.68; m.roughness = 0.54;
-        m.envMapIntensity = 0.95; attachGunWear(m, 1.50); m.needsUpdate = true; return;
+      if (/Polymer_Tan|Tactical_Olive/i.test(nm)) {
+        // 枪托/护木/托腮垫：炭灰哑光聚合物（无金属感，粗糙度 0.86）
+        m.color.copy(oc).multiply(new THREE.Color(0.22, 0.34, 0.55));
+        m.metalness = 0.05; m.roughness = 0.86; m.envMapIntensity = 0.36;
+        m.bumpMap = dt.knurl; m.bumpScale = 0.008;
+        if (m.normalMap) m.normalScale?.set(1.35, 1.35);
+        attachGunWear(m, 1.05); m.needsUpdate = true; return;
       }
       if (/Polymer/i.test(nm)) {
-        // 聚合物枪身/护木：哑光磨砂玻璃纤维增强尼龙，而不是亮蓝塑料
-        m.metalness = 0.08; m.roughness = 0.76; m.color.copy(oc).multiplyScalar(0.25).multiply(neutral);
-        m.envMapIntensity = 0.70; attachGunWear(m, 1.25); m.needsUpdate = true; return;
+        m.color.copy(oc).multiply(new THREE.Color(0.78, 0.83, 0.90));
+        m.metalness = 0.06; m.roughness = 0.83; m.envMapIntensity = 0.42;
+        m.bumpMap = dt.knurl; m.bumpScale = 0.011;
+        if (m.normalMap) m.normalScale?.set(1.4, 1.4);
+        attachGunWear(m, 1.15); m.needsUpdate = true; return;
       }
+      if (/Shell_Crimson/i.test(nm)) {
+        m.color.copy(oc).multiply(new THREE.Color(2.1, 0.85, 0.68));
+        m.metalness = 0.05; m.roughness = 0.58; m.envMapIntensity = 0.55; attachGunWear(m, 0.8); m.needsUpdate = true; return;
+      }
+      if (/Mag_Window/i.test(nm)) {
+        m.color.copy(oc).multiply(new THREE.Color(0.85, 0.92, 1.0));
+        m.metalness = 0.12; m.roughness = 0.34; m.envMapIntensity = 0.9; m.needsUpdate = true; return;
+      }
+      // 6) 高光钢/枪口件：抛壳窗、枪管、栓体等，适度亮钢层次
       if (/Satin_Steel/i.test(nm)) {
-        m.metalness = 0.86; m.roughness = 0.46; m.color.copy(oc).multiplyScalar(0.28).multiply(neutral);
-        m.envMapIntensity = 0.52; attachGunWear(m, 1.42); m.needsUpdate = true; return;
+        m.color.copy(oc).multiply(new THREE.Color(0.44, 0.46, 0.50));
+        m.metalness = 0.90; m.roughness = 0.72; m.roughnessMap = dt.roug; m.envMapIntensity = 0.95;
+        m.bumpMap = dt.grain; m.bumpScale = 0.003;
+        if (m.normalMap) m.normalScale?.set(1.45, 1.45);
+        attachGunWear(m, 1.55); m.needsUpdate = true; return;
       }
       if (/Heat_Bronze/i.test(nm)) {
-        m.metalness = 0.86; m.roughness = 0.48; m.color.setRGB(0.24, 0.15, 0.085).multiply(oc);
-        m.envMapIntensity = 0.88; attachGunWear(m, 1.35); m.needsUpdate = true; return;
+        m.color.copy(oc).multiply(new THREE.Color(1.05, 0.86, 0.68));
+        m.metalness = 0.86; m.roughness = 0.64; m.roughnessMap = dt.roug; m.envMapIntensity = 0.90; attachGunWear(m, 1.25); m.needsUpdate = true; return;
       }
-      if (m.metalness !== undefined && m.metalness > 0.55) {
-        // 钢/铝/枪管：发黑磷化 + 旧化枪钢，粗糙度 0.40~0.60 让高光更有层次而不整片反蓝
-        m.metalness = clamp01(Math.max(0.80, Math.min(0.90, m.metalness * 0.98)), 0.78, 0.92);
-        m.roughness = clamp01((m.roughness ?? 0.5) * 0.78 + 0.27, 0.46, 0.68);
-        m.color.copy(oc).multiplyScalar(0.25).multiply(neutral); m.envMapIntensity = 0.72; attachGunWear(m, 1.68);
-      } else {
-        // 其余附件：深灰旧钢 + 哑光油泥
-        m.metalness = 0.62; m.roughness = 0.58;
-        m.color.copy(oc).multiplyScalar(0.31).multiply(neutral);
-        m.envMapIntensity = 0.80; attachGunWear(m, 1.30);
+      if (/Brass|Copper/i.test(nm)) {
+        m.color.copy(oc).multiply(new THREE.Color(0.92, 0.82, 0.66));
+        m.metalness = 0.88; m.roughness = 0.42; m.envMapIntensity = 0.95; attachGunWear(m, 0.9); m.needsUpdate = true; return;
       }
-      m.needsUpdate = true;
+      if (/VX47_Plate/i.test(nm)) {
+        m.color.copy(oc).multiply(new THREE.Color(1.05, 1.08, 1.12));
+        m.metalness = 0.86; m.roughness = 0.40; m.envMapIntensity = 1.0; attachGunWear(m, 1.2); m.needsUpdate = true; return;
+      }
+      if (/Nitrided_Steel/i.test(nm)) {
+        m.color.copy(oc).multiply(new THREE.Color(0.86, 0.90, 0.96));
+        m.metalness = 0.87; m.roughness = 0.68; m.roughnessMap = dt.roug; m.envMapIntensity = 0.88;
+        m.bumpMap = dt.grain; m.bumpScale = 0.004;
+        if (m.normalMap) m.normalScale?.set(1.6, 1.6);
+        attachGunWear(m, 1.5); m.needsUpdate = true; return;
+      }
+      // 7) 枪身/护木主金属（Gunmetal_Dark / Gunmetal / 其余钢件）：深铁灰 #222528 哑光磨砂，微划痕颗粒
+      m.color.copy(oc).multiply(new THREE.Color(0.86, 0.90, 0.96));
+      m.metalness = 0.84; m.roughness = 0.72; m.roughnessMap = dt.roug; // 有效粗糙度约 0.48~0.65
+      m.envMapIntensity = 0.86;
+      m.bumpMap = dt.grain; m.bumpScale = 0.0045;
+      if (m.normalMap) m.normalScale?.set(1.65, 1.65);
+      if (emissiveAmt > 0.25) { m.emissive = new THREE.Color(0x2a2418); m.emissiveIntensity = 0.25; }
+      attachGunWear(m, 1.55); m.needsUpdate = true;
     };
     const flashTex = makeFlashTexture();
     let done = 0; const total = WEAPON_ORDER.length + WEAPON_ORDER.filter(k => WEAPONS[k].optic).length;
@@ -339,7 +513,13 @@ export class WeaponView {
       let opticScene = null;
       if (og) {
         opticScene = og.scene;
-        opticScene.traverse(o => { if (o.isMesh) { o.frustumCulled = false; o.castShadow = false; } });
+        opticScene.traverse(o => {
+          if (o.isMesh) {
+            o.frustumCulled = false; o.castShadow = false; o.receiveShadow = false;
+            if (o.material) { const m = o.material.clone(); tuneGunMat(m, id); o.material = m; }
+          }
+        });
+        try { addOpticDetailParts(opticScene, root, id); } catch (err) { console.warn('optic detail parts failed', id, err); }
         const socket = root.getObjectByName('Optic_Socket');
         if (socket) socket.add(opticScene);
         const buisR = root.getObjectByName('BUIS_Rear'); if (buisR) buisR.visible = false;
@@ -347,10 +527,11 @@ export class WeaponView {
       }
       // 枪口焰：小型星芒 Sprite + 炽白核心（永远正对镜头，尺寸按枪种缩小，不再挡住准星与敌人）
       const flashGroup = new THREE.Group();
-      const starMat = new THREE.SpriteMaterial({ map: flashTex, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, depthTest: false, color: 0xffc27a, toneMapped: false, fog: false });
-      const coreMat = new THREE.SpriteMaterial({ map: flashTex, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, depthTest: false, color: 0xfff0d0, toneMapped: false, fog: false });
-      const starSpr = new THREE.Sprite(starMat); starSpr.scale.setScalar(1.0);
-      const coreSpr = new THREE.Sprite(coreMat); coreSpr.scale.setScalar(0.52);
+      // BUILD 59：火光收敛——暖琥珀色、toneMapped 开启避免瞬间泛白，尺寸缩小 14%，烟雾更淡
+      const starMat = new THREE.SpriteMaterial({ map: flashTex, transparent: true, opacity: 0.86, blending: THREE.AdditiveBlending, depthWrite: false, depthTest: false, color: 0xffa64c, toneMapped: true, fog: true });
+      const coreMat = new THREE.SpriteMaterial({ map: flashTex, transparent: true, opacity: 0.76, blending: THREE.AdditiveBlending, depthWrite: false, depthTest: false, color: 0xffd29a, toneMapped: true, fog: true });
+      const starSpr = new THREE.Sprite(starMat); starSpr.scale.setScalar(0.92);
+      const coreSpr = new THREE.Sprite(coreMat); coreSpr.scale.setScalar(0.38);
       flashGroup.add(starSpr, coreSpr); flashGroup.visible = false;
       flashGroup.scale.setScalar(def.flashSize || 0.1);
       const muzzleSocket = root.getObjectByName('Muzzle_Socket');
@@ -393,12 +574,12 @@ export class WeaponView {
     if (!this.active) return;
     this.recoil = Math.min(1.6, this.recoil + 0.55 * kick);
     this.recoilRot = Math.min(1.5, this.recoilRot + 0.6 * kick);
-    this.flashT = 0.05; this.flashLight = 1;
+    this.flashT = 0.048; this.flashLight = 1;
     const fg = this.active.flashGroup;
     fg.visible = true;
     if (this.active.flashStar) this.active.flashStar.material.rotation = Math.random() * Math.PI * 2;
     const base = this.active.flashSize || 0.1;
-    fg.scale.setScalar(base * (0.9 + Math.random() * 0.22));
+    fg.scale.setScalar(base * 0.86 * (0.86 + Math.random() * 0.20));
     // 枪口硝烟：每次开火吐出 1 团，逐帧上飘扩散淡出
     const sm = this.smokes[this._smokeIdx++ % this.smokes.length];
     if (sm) {
@@ -410,7 +591,7 @@ export class WeaponView {
       sm.vel.set((Math.random() - 0.5) * 0.18, 0.18 + Math.random() * 0.12, -0.55 - Math.random() * 0.25);
       sm.sp.material.rotation = Math.random() * 6.283;
       sm.sp.visible = true;
-      sm.sp.material.opacity = 0.34;
+      sm.sp.material.opacity = 0.28;
     }
   }
 
@@ -425,7 +606,7 @@ export class WeaponView {
       sm.sp.position.addScaledVector(sm.vel, dt);
       sm.vel.multiplyScalar(Math.max(0.2, 1 - 2.2 * dt)); sm.vel.y += dt * 0.18;
       sm.sp.scale.setScalar(0.075 + (1 - k) * 0.34);
-      sm.sp.material.opacity = Math.sin(Math.min(1, k * 1.15) * Math.PI) * 0.30 + k * 0.04;
+      sm.sp.material.opacity = Math.sin(Math.min(1, k * 1.15) * Math.PI) * 0.24 + k * 0.03;
       sm.sp.material.rotation += dt * 0.35;
     }
   }
@@ -498,7 +679,7 @@ export class WeaponView {
 
     // 枪口点光源（只影响武器场景）
     if (this.flashLight > 0.02) {
-      this.dl.intensity = 2.35 + this.flashLight * 1.8; this.dl.position.set(0.1, 0.3, -0.6);
+      this.dl.intensity = 2.35 + this.flashLight * 0.65; this.dl.position.set(0.1, 0.3, -0.6);
     } else { this.dl.intensity = 2.35; this.dl.position.set(0.55, 1.1, 0.9); }
   }
 

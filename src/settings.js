@@ -193,13 +193,13 @@ export function importSettingsText(text) {
   if (clean.startsWith('{')) { json = clean; }
   else {
     const m = clean.match(/BS\d+-([A-Za-z0-9_\-+/=]+)/);
-    if (!m && !/^[A-Za-z0-9_\-+/=]+$/.test(clean)) throw new Error('不是有效的黑域协议配置码');
+    if (!m && !/^[A-Za-z0-9_\-+/=]+$/.test(clean)) throw new Error('不是有效的锈潮配置码');
     const b64 = m ? m[1] : clean;
     try { json = utf8Decode(bytesFromB64(b64)); } catch (e) { throw new Error('配置码无法解码'); }
   }
   let data; try { data = JSON.parse(json); } catch (e) { throw new Error('配置内容不是有效的 JSON'); }
   if (!data || typeof data !== 'object' || Array.isArray(data)) throw new Error('配置内容格式错误');
-  if (data.app && data.app !== 'blacksite') throw new Error('这不是 BLACKSITE 的配置档案');
+  if (data.app && data.app !== 'blacksite') throw new Error('这不是锈潮 RUSTTIDE 的配置档案');
   const src = (data.settings && typeof data.settings === 'object') ? data.settings : data;
   if (!src || typeof src !== 'object' || Array.isArray(src)) throw new Error('配置档案中没有设置数据');
   return normalizeSettings(src);

@@ -1344,7 +1344,7 @@ export async function buildWorld(renderer, scene, opts = {}) {
       g.strokeStyle = '#e06a2a'; g.lineWidth = 10; for (let i = 0; i < 3; i++) { const a = i * 2.094 - 1.5708; g.beginPath(); g.arc(96 + Math.cos(a) * 27, 140 + Math.sin(a) * 27, 27, a - 1.1, a + 1.1); g.stroke(); }
       g.fillStyle = '#e06a2a'; g.beginPath(); g.arc(96, 140, 11, 0, 6.29); g.fill();
       g.fillStyle = '#ddd5bd'; g.font = '700 15px "Microsoft YaHei", sans-serif'; g.fillText('感染者活动区 · 禁止通行', 96, 196);
-      g.fillStyle = '#d6b228'; g.fillRect(20, 214, 152, 7); g.fillStyle = '#ddd5bd'; g.font = '700 13px sans-serif'; g.fillText('BLACKSITE PROTOCOL / ASH-04', 96, 238);
+      g.fillStyle = '#d6b228'; g.fillRect(20, 214, 152, 7); g.fillStyle = '#ddd5bd'; g.font = '700 13px sans-serif'; g.fillText('RUSTTIDE // ASH-04', 96, 238);
       g.globalCompositeOperation = 'destination-out'; for (let i = 0; i < 26; i++) { g.fillStyle = `rgba(0,0,0,${0.2 + R() * 0.6})`; g.beginPath(); g.arc(R() * 192, R() * 256, 4 + R() * 14, 0, 6.29); g.fill(); } g.globalCompositeOperation = 'source-over';
     });
     const toxicSeeds = []; { let sd = 9137; for (let i = 0; i < 48; i++) { sd = (sd * 1664525 + 1013904223) >>> 0; toxicSeeds.push(sd / 4294967296); } }
@@ -1382,9 +1382,9 @@ export async function buildWorld(renderer, scene, opts = {}) {
       bio: { tex: texBio, rough: 0.9, metal: 0.0, env: 0.2 },
       quar: { tex: texQuar, rough: 0.9, metal: 0.0, env: 0.2 },
       toxic: { tex: texToxic, rough: 0.32, metal: 0.25, env: 0.95, color: 0xa8ff6a },
-      post4: { tex: poster('黑域', 'BLACKSITE 协议', '#1a1e1e', '#dfd8c2', '#c9df32'), rough: 0.92, metal: 0.0, env: 0.2 },
+      post4: { tex: poster('锈潮', 'RUSTTIDE', '#1a1e1e', '#dfd8c2', '#c9df32'), rough: 0.92, metal: 0.0, env: 0.2 },
       post5: { tex: poster('防疫', '感染区 禁止通行', '#1a1816', '#e8dcc0', '#d8682a'), rough: 0.92, metal: 0.0, env: 0.2 },
-      tag4: { tex: graff('BLACKSITE', '#cfe23a'), rough: 0.9, metal: 0.0, env: 0.15 },
+      tag4: { tex: graff('RUSTTIDE', '#cfe23a'), rough: 0.9, metal: 0.0, env: 0.15 },
       oil: { tex: texOil, rough: 0.82, metal: 0.08, env: 0.16 }, // BUILD 55：旧油渍改成暗哑油泥斑，不再像一块高反光椭圆水坑
       crack: { tex: texCrack, rough: 0.95, metal: 0.0, env: 0.2 },
       manhole: { tex: texManhole, rough: 0.52, metal: 0.72, env: 0.75 },
@@ -1392,7 +1392,7 @@ export async function buildWorld(renderer, scene, opts = {}) {
       arrow: { tex: texArrow, rough: 0.88, metal: 0.0, env: 0.22 },
       puddle: { tex: texPuddle, rough: 0.24, metal: 0.28, env: 0.42, color: 0x59666a },
       drip: { tex: texDrip, rough: 0.95, metal: 0.0, env: 0.15 },
-      post1: { tex: poster('黑域', 'TIDE 港务招聘', '#d6ccb0', '#2b2620', '#9c3626'), rough: 0.92, metal: 0.0, env: 0.2 },
+      post1: { tex: poster('锈潮', 'TIDE 港务招聘', '#d6ccb0', '#2b2620', '#9c3626'), rough: 0.92, metal: 0.0, env: 0.2 },
       post2: { tex: poster('通缉', 'WANTED · 悬赏', '#c9b88f', '#241d18', '#7a2318'), rough: 0.92, metal: 0.0, env: 0.2 },
       post3: { tex: poster('修理', 'REPAIR 24H', '#d9c25a', '#1d1a16', '#26221c'), rough: 0.92, metal: 0.0, env: 0.2 },
       tag1: { tex: graff('ASH', '#c8402e'), rough: 0.9, metal: 0.0, env: 0.15 },
@@ -1637,7 +1637,7 @@ export async function buildWorld(renderer, scene, opts = {}) {
     box('concrete', 1.1, 7.2, 1.1, 6.5, 0, 82, 0, { solid: true });
     box('corrugated', 15.5, 1.1, 0.35, 0, 7.2, 82, 0, { solid: false, tile: 3 });
     box('dark', 13.5, 0.25, 0.1, 0, 7.05, 82.25, 0, { solid: false });
-    decalPlane('黑域协议 · 南部检查站', 7.6, 0.9, 0, 6.9, 82.34, 0, { color: '#d8cfb8', size: 54 });
+    decalPlane('锈潮 · 南部检查站', 7.6, 0.9, 0, 6.9, 82.34, 0, { color: '#d8cfb8', size: 54 });
     // 门架两侧破墙
     box('white', 10, 2.6, 0.5, -12.5, 0, 82.5, 0, { solid: true, map: 'wall' });
     box('white', 8, 1.8, 0.5, 12.5, 0, 82.5, 0, { solid: true, map: 'wall' });
@@ -2059,7 +2059,7 @@ export async function buildWorld(renderer, scene, opts = {}) {
   //  集装箱码头（东北）
   // ============================================================
   const CONT_MATS = ['cgreen', 'cred', 'cblue', 'cochre', 'cgrey'];
-  const CONT_LABELS = ['TIDE', '黑域物流', 'HX-704', 'DANGER', 'TIDE 港务', 'NO.31'];
+  const CONT_LABELS = ['TIDE', '锈潮物流', 'HX-704', 'DANGER', 'TIDE 港务', 'NO.31'];
   function container(x, z, ry, ci, y = 0, label = -1) {
     const cw = 6.058, ch = 2.591, cd = 2.438;
     const key = CONT_MATS[((ci % CONT_MATS.length) + CONT_MATS.length) % CONT_MATS.length];

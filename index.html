@@ -7,7 +7,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="theme-color" content="#0c0d0c">
-<title>黑域协议 BLACKSITE · 第三章 灰烬港区</title>
+<title>锈潮 RUSTTIDE · 封锁区 双重灾变</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%230c0d0c'/%3E%3Cpath d='M16 4l10 6v12l-10 6-10-6V10z' fill='none' stroke='%23ffb347' stroke-width='2.5'/%3E%3Ccircle cx='16' cy='16' r='3' fill='%23ffb347'/%3E%3C/svg%3E">
 <style>
 :root{
@@ -469,7 +469,7 @@ body.touch .kf-w svg{width:31px;height:13px}
   #hudBC{bottom:calc(10px + var(--safe-b))}
 }
 body.touch.editmode #hudBR, body.touch.editmode #hudTL, body.touch.editmode #hudTR, body.touch.editmode #minimapWrap, body.touch.editmode #hudTop{opacity:.25}
-/* BUILD 55：辅助武器栏（无人机）+ 开发者模式 */
+/* BUILD 56：辅助武器栏（无人机）+ 开发者模式 */
 #auxBar{display:flex;align-items:center;justify-content:flex-end;gap:6px;margin-top:6px;pointer-events:auto}
 #auxBar .aux-lab{font-size:10px;letter-spacing:1px;color:#9c927f}
 #auxChips{display:flex;gap:4px}
@@ -500,6 +500,334 @@ body.touch .achip{height:22px;font-size:10px;padding:0 5px}
 .dev-sbtn.mini{padding:0 5px;font-size:11px}
 body.touch .wchip{font-size:9px}
 @media (max-width:640px){.dev-grid{grid-template-columns:1fr}.dev-box{padding:12px}}
+/* ================= BUILD 56 · 锈潮 RUSTTIDE UI ================= */
+:root{--rd-or:#ff9a36;--rd-or2:#ff7a1f;--rd-ink:#eef2f4;--rd-dim:#93a5b4;--rd-line:#263a4b;--amber:#ff9a36;--amber2:#ff7a1f;--cyan:#7fd9ee}
+#app{background:#060b10}
+
+/* ---- 品牌 Logo ---- */
+.brand-row{display:flex;align-items:center;gap:clamp(7px,.9vw,13px);line-height:.86}
+.brand-cn{font-family:"Impact","Arial Black","Microsoft YaHei","PingFang SC",sans-serif;font-size:clamp(66px,8.6vw,120px);font-weight:900;color:#f2f5f5;letter-spacing:2px;text-shadow:0 4px 22px rgba(0,0,0,.72);transform:scaleY(1.04);white-space:nowrap}
+.brand-slash{width:clamp(12px,1.05vw,16px);height:clamp(62px,7.6vw,106px);background:linear-gradient(180deg,#ffb54c,#ff7718);clip-path:polygon(58% 0,100% 0,42% 100%,0 100%);flex:0 0 auto;margin:0 2px;box-shadow:0 0 18px rgba(255,140,40,.2)}
+.brand-en{font-family:"Bahnschrift SemiCondensed","DIN Condensed","Arial Narrow",Impact,sans-serif;font-weight:800;font-size:clamp(30px,3.95vw,56px);letter-spacing:1.5px;color:#ff9a36;text-shadow:0 2px 14px rgba(0,0,0,.55);line-height:1;white-space:nowrap}
+.brand-sub{margin-top:7px;font-size:clamp(12px,1.15vw,16px);letter-spacing:2.5px;color:#e7ecef;text-shadow:0 2px 5px #000}
+
+/* ---- 加载界面 ---- */
+#loading{position:absolute;inset:0;z-index:60;background:#081018;display:block;overflow:hidden}
+.load-art{position:absolute;inset:0;background:url(./assets/ui/load_bg.jpg) center center/cover no-repeat;filter:saturate(.94) contrast(1.03)}
+#loading:after{content:"";position:absolute;inset:0;pointer-events:none;background:linear-gradient(180deg,rgba(4,10,16,.34) 0%,rgba(4,10,16,0) 20%,rgba(4,10,16,.08) 58%,rgba(4,8,12,.94) 100%)}
+.load-top{position:absolute;left:clamp(22px,3vw,48px);top:clamp(18px,2.5vw,38px);z-index:2;display:flex;align-items:center;gap:10px}
+.ash-code{font-family:"Bahnschrift SemiCondensed","Arial Narrow",sans-serif;font-weight:800;font-size:clamp(28px,3vw,40px);letter-spacing:1px;color:#f1f5f5;text-shadow:0 2px 9px rgba(0,0,0,.55)}
+.load-top .bio{color:#ff9a36;font-size:clamp(25px,2.6vw,35px);line-height:1;text-shadow:0 0 14px rgba(255,150,50,.35)}
+.load-side,.menu-side{position:absolute;left:14px;top:46%;transform:translateY(-50%) rotate(180deg);writing-mode:vertical-rl;z-index:2;font-size:10px;letter-spacing:4px;color:rgba(222,232,239,.62)}
+.load-brand{position:absolute;left:clamp(22px,3vw,48px);bottom:120px;z-index:2}
+.load-brand .brand-cn{font-size:clamp(54px,6.2vw,88px)}
+.load-brand .brand-slash{height:clamp(48px,5.6vw,76px);width:clamp(7px,.65vw,10px)}
+.load-brand .brand-en{font-size:clamp(27px,3.1vw,44px)}
+.load-bottom{position:absolute;left:0;right:0;bottom:0;height:104px;z-index:2;background:linear-gradient(180deg,rgba(5,10,15,.84),rgba(4,8,12,.985));display:flex;align-items:center;gap:26px;padding:0 clamp(22px,3vw,48px);border-top:1px solid rgba(255,255,255,.09)}
+.load-bottom:before{content:"";position:absolute;left:0;right:0;top:0;height:1px;background:repeating-linear-gradient(90deg,rgba(255,255,255,.26) 0 1px,transparent 1px 13px);opacity:.55}
+.load-progress-line{flex:1;min-width:0}
+.load-info{display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;font-size:16px;letter-spacing:1.5px;color:#eef2f4;text-shadow:0 2px 4px #000}
+.load-info #loadPct{display:none}
+#loadTrack{width:100%;height:9px;background:rgba(170,185,198,.2);overflow:hidden;position:relative}
+#loadBar{height:100%;width:0;background:linear-gradient(90deg,#ffae46,#ff8e27);box-shadow:0 0 12px rgba(255,150,50,.42);transition:width .22s}
+.load-ver{flex:0 0 auto;display:flex;flex-direction:column;align-items:flex-end;gap:3px;min-width:100px}
+#loadPctBig{font-family:"Bahnschrift","Arial Narrow",sans-serif;font-size:31px;font-weight:800;color:#f2f5f6;line-height:1}
+#loadVer{font-size:10px;letter-spacing:1.5px;color:#9fb0bd;margin:0;opacity:1}
+
+/* ---- 主菜单 ---- */
+#menu{display:flex;align-items:stretch;justify-content:flex-start;padding:0;background:#060b10;z-index:30;overflow:hidden}
+#menu.hidden{display:none!important}
+.menu-art{position:absolute;inset:0;background:url(./assets/ui/menu_bg.jpg) center center/cover no-repeat;transform:scale(1.02);animation:menuSlowZoom 22s ease-out both}
+@keyframes menuSlowZoom{from{transform:scale(1.07)}to{transform:scale(1.0)}}
+.menu-vignette{position:absolute;inset:0;background:linear-gradient(90deg,rgba(4,9,14,.80) 0%,rgba(4,9,14,.42) 28%,rgba(4,9,14,.02) 52%,rgba(4,9,14,.10) 100%),linear-gradient(0deg,rgba(4,8,12,.95) 0%,rgba(4,8,12,.55) 16%,rgba(4,8,12,0) 40%),linear-gradient(180deg,rgba(3,7,11,.55) 0%,rgba(3,7,11,0) 22%)}
+.menu-side{pointer-events:none}
+#menuBox{position:absolute;left:clamp(26px,4.2vw,72px);bottom:106px;z-index:3;max-width:min(92vw,820px);padding:0;margin:0}
+#menuBox .brand-cn{font-size:clamp(74px,9.2vw,134px)}
+#menuBox .brand-slash{height:clamp(70px,8.3vw,118px);width:clamp(9px,.9vw,14px)}
+#menuBox .brand-en{font-size:clamp(34px,4.3vw,62px)}
+.menu-tagline{margin-top:14px;font-size:clamp(12px,1.15vw,16px);letter-spacing:1.6px;color:rgba(232,238,241,.88);text-shadow:0 2px 7px #000}
+.menu-bar{position:absolute;left:0;right:0;bottom:0;height:82px;z-index:4;background:linear-gradient(180deg,rgba(9,16,23,.95),rgba(5,10,15,.985));border-top:1px solid rgba(255,255,255,.07);display:flex;align-items:center;justify-content:space-between;padding:0 clamp(26px,4.2vw,72px);box-shadow:0 -12px 36px rgba(0,0,0,.38)}
+.menu-bar:before{content:"";position:absolute;left:0;right:0;top:0;height:1px;background:linear-gradient(90deg,rgba(255,154,54,.85) 0%,rgba(255,154,54,.5) 22%,rgba(255,154,54,.16) 48%,transparent 72%)}
+.menu-actions{display:flex;align-items:center;gap:clamp(16px,2.7vw,42px)}
+.menu-deploy{height:46px;padding:0 26px;display:inline-flex;align-items:center;gap:32px;background:linear-gradient(180deg,#ffae48,#ee871f);color:#14100b;font-size:18px;font-weight:800;letter-spacing:2px;border:1px solid #ffc16a;border-radius:2px;box-shadow:0 2px 16px rgba(255,140,40,.3),inset 0 1px 0 rgba(255,255,255,.28);transition:filter .12s,transform .12s}
+.menu-deploy:hover{filter:brightness(1.09);transform:translateY(-1px)}
+.menu-deploy i{font-style:normal;font-size:15px;opacity:.8}
+.menu-link{font-size:17px;letter-spacing:1.5px;color:#e7edef;padding:8px 2px;position:relative;font-weight:500;white-space:nowrap}
+.menu-link:hover{color:#ffb45a}
+.menu-link:after{content:"";position:absolute;left:50%;right:50%;bottom:2px;height:2px;background:var(--rd-or);transition:.18s}
+.menu-link:hover:after{left:0;right:0}
+.menu-meta{display:flex;align-items:center;gap:12px;font-size:14px;letter-spacing:1px;color:#c9d4dc;font-family:"Bahnschrift","Consolas",monospace;white-space:nowrap}
+.menu-meta b{color:#ff9a36;font-weight:700;font-size:16px}
+.menu-meta .pipe{width:1px;height:17px;background:rgba(255,255,255,.22)}
+
+/* ---- HUD ---- */
+#hud{font-size:14px}
+#minimapWrap{position:absolute;left:calc(16px + var(--safe-l));top:calc(12px + var(--safe-t));bottom:auto;width:136px;height:136px}
+#minimap{width:136px;height:136px;border-radius:50%;border:2px solid rgba(196,208,216,.58);background:rgba(8,12,15,.58);box-shadow:0 3px 16px rgba(0,0,0,.55),inset 0 0 22px rgba(0,0,0,.45)}
+#mmHeading{position:absolute;left:94px;top:94px;width:35px;height:35px;background:linear-gradient(135deg,#ffb24a,#ef8721);color:#161008;font-family:"Bahnschrift",monospace;font-weight:800;font-size:11px;display:flex;align-items:center;justify-content:center;clip-path:polygon(50% 0,100% 50%,50% 100%,0 50%);box-shadow:0 2px 8px rgba(0,0,0,.45);z-index:2;padding-bottom:1px}
+#miniCoords{display:none}
+#hudTL{position:absolute;left:calc(162px + var(--safe-l));top:calc(18px + var(--safe-t));width:272px;display:flex;flex-direction:column;gap:6px;margin:0}
+.tl-main{display:flex;align-items:center;gap:12px}
+.tl-hpnum{display:flex;flex-direction:column;line-height:1;min-width:52px}
+#hpNum{position:static;right:auto;top:auto;font-family:"Bahnschrift SemiCondensed","Arial Narrow",sans-serif;font-size:36px;font-weight:800;color:#f4f6f7;text-shadow:0 2px 5px #000;letter-spacing:0;line-height:.92}
+.tl-lv{font-size:9px;letter-spacing:1px;color:#b9c6cf;margin-top:3px}
+.tl-lv #lvNum{color:#ffad4d;font-weight:700;font-size:10px}
+.tl-bars{flex:1;min-width:0}
+.hp-top{display:flex;align-items:center;gap:8px}
+.bar.hp-bar{height:13px;background:rgba(4,9,12,.62);border:1px solid rgba(255,255,255,.18);flex:1;transform:skewX(-8deg);overflow:hidden;position:relative}
+.hp-bar>i{position:absolute;left:0;top:0;bottom:0;display:block;width:100%;background:linear-gradient(90deg,#c83a20,#ff7a36);box-shadow:0 0 8px rgba(255,110,50,.5)}
+.hp-bar>i.low{background:linear-gradient(90deg,#8f1608,#e22e13)}
+.hp-max{font-size:11px;font-weight:600;color:#f0f2f2;letter-spacing:.4px;white-space:nowrap;text-shadow:0 1px 3px #000}
+.tl-sub{display:flex;align-items:center;gap:8px;margin-top:6px}
+.xp-mini{position:relative;flex:1;height:4px;background:rgba(0,0,0,.5);display:block;overflow:hidden}
+.xp-mini>i{display:block;height:100%;background:linear-gradient(90deg,#48a9ca,#8ce6ff)}
+#xpText{font-size:10px;color:#b8c5ce;letter-spacing:.4px;min-width:auto;text-align:right}
+#upBadge{pointer-events:auto;align-self:flex-start;margin:0;color:#f0eee7;font-size:14px;font-weight:600;letter-spacing:1px;padding:2px 0;text-shadow:0 1px 4px #000;display:flex;align-items:center;gap:8px;background:none;border:none;cursor:pointer;white-space:nowrap}
+#upBadge:before{content:"";width:10px;height:10px;border:1px solid #ffad4d;transform:rotate(45deg);display:inline-block;box-shadow:inset 0 0 0 2px rgba(255,154,54,.2);flex:0 0 auto}
+#upBadge:hover{color:#ffb866}
+#hudTop{position:absolute;left:50%;top:calc(8px + var(--safe-t));transform:translateX(-50%);text-align:center}
+#compass{width:min(48vw,470px);height:46px;display:block;margin:0 auto;opacity:.96}
+#regionName{margin-top:-2px;font-size:15px;letter-spacing:2px;color:#f3f5f4;text-shadow:0 2px 5px #000;font-weight:600}
+#regionName small{display:none}
+#hudTR{position:absolute;right:calc(20px + var(--safe-r));top:calc(16px + var(--safe-t));text-align:right;max-width:292px}
+.tr-frame{position:relative;padding:12px 22px 14px 26px;text-align:right;min-width:170px}
+.tr-frame:before{content:"";position:absolute;inset:0;pointer-events:none;background:linear-gradient(var(--rd-ink),var(--rd-ink)) top left/17px 1.5px no-repeat,linear-gradient(var(--rd-ink),var(--rd-ink)) top left/1.5px 17px no-repeat,linear-gradient(var(--rd-ink),var(--rd-ink)) top right/17px 1.5px no-repeat,linear-gradient(var(--rd-ink),var(--rd-ink)) top right/1.5px 17px no-repeat,linear-gradient(var(--rd-ink),var(--rd-ink)) bottom left/17px 1.5px no-repeat,linear-gradient(var(--rd-ink),var(--rd-ink)) bottom left/1.5px 17px no-repeat,linear-gradient(var(--rd-ink),var(--rd-ink)) bottom right/17px 1.5px no-repeat,linear-gradient(var(--rd-ink),var(--rd-ink)) bottom right/1.5px 17px no-repeat;opacity:.82}
+#waveInfo{font-size:0;margin:0;letter-spacing:0}
+.wv-line1{font-size:15px;letter-spacing:2px;color:#f2f4f3;line-height:1.1;font-weight:600;display:flex;align-items:baseline;justify-content:flex-end;gap:5px}
+.wv-line1 b{font-family:"Bahnschrift SemiCondensed","Arial Narrow",sans-serif;font-size:34px;font-weight:800;color:#f7f8f6;letter-spacing:0;line-height:1}
+.wv-line2{font-size:15px;letter-spacing:2px;color:#ffad52;margin-top:5px;font-weight:600;display:flex;align-items:baseline;justify-content:flex-end;gap:5px}
+.wv-line2 b{font-family:"Bahnschrift",sans-serif;font-size:20px;color:#ffad52;letter-spacing:0;line-height:1}
+#bossBar{margin:6px 0 0}
+#bossName{font-size:10px}
+#bossBar .bar{width:100%;margin-left:0;height:6px}
+#killfeed{margin-top:8px;max-width:292px}
+#hudBC{left:calc(22px + var(--safe-l));bottom:calc(18px + var(--safe-b));transform:none;display:flex;align-items:flex-end;gap:8px}
+#skillBar{display:flex;gap:6px}
+.skill{position:relative;width:70px;height:80px;background:rgba(7,13,18,.72);border:1px solid rgba(220,230,236,.22);clip-path:none;border-radius:1px;flex-direction:column;align-items:center;justify-content:center;padding-top:8px;overflow:hidden}
+.skill:before{content:"";position:absolute;inset:3px;border:1px solid rgba(255,255,255,.05);pointer-events:none}
+.skill .key{left:6px;top:5px;font-size:11px;color:#ffad4d;font-weight:800}
+.skill .lv{right:5px;top:5px;font-size:8px;color:#95cfe0;letter-spacing:.4px;font-weight:600}
+.skill .ic{font-size:23px;color:#f3f5f4;line-height:1}
+.skill .nm{font-size:10px;margin-top:6px;color:#e2e8eb;letter-spacing:.5px}
+.skill.ready{border-color:rgba(255,173,77,.68);box-shadow:inset 0 0 16px rgba(255,150,40,.12)}
+.skill.active{border-color:#83d7ee;box-shadow:inset 0 0 14px rgba(100,220,255,.3)}
+.skill.locked{opacity:.5;border-style:dashed}
+.skill .cdmask{background:rgba(2,6,9,.76)}
+.hud-mini-btns{display:flex;flex-direction:column;gap:4px;margin-left:2px}
+#armoryBtn,#devOpenBtn{pointer-events:auto;height:32px;min-width:32px;padding:0 8px;background:rgba(7,13,18,.72);border:1px solid rgba(220,230,236,.22);color:#cfd9df;font-size:11px;letter-spacing:.5px;display:flex;align-items:center;justify-content:center;gap:4px;align-self:auto;border-radius:1px}
+#armoryBtn b{color:#ffad4d}
+#devOpenBtn{font-size:13px;padding:0 7px}
+#hudBR{right:calc(24px + var(--safe-r));bottom:calc(18px + var(--safe-b));min-width:290px}
+#wAmmoRow{display:flex;align-items:baseline;justify-content:flex-end;gap:7px;margin:0}
+#ammoMag{font-family:"Bahnschrift SemiCondensed","Arial Narrow",sans-serif;font-size:56px;font-weight:800;line-height:.88;color:#f8f9f8;text-shadow:0 2px 8px rgba(0,0,0,.8);letter-spacing:0}
+#ammoRes{font-size:22px;color:#d7dde0;font-weight:600;margin:0 0 3px}
+#ammoMag.low{color:#ff5b3d}
+.wMeta{display:flex;justify-content:flex-end;align-items:center;gap:6px;margin-top:4px}
+#wName{font-size:14px;letter-spacing:1.5px;color:#f0f2f1;font-weight:600}
+#wLv{font-size:12px;color:#ffad4d;letter-spacing:.5px;margin:0}
+#wLv:before{content:"·";margin-right:6px;color:#aeb9c0}
+#wCls{display:none}
+#wBar{display:flex;gap:3px;justify-content:flex-end;margin-top:8px}
+.wchip{min-width:34px;height:24px;padding:0 6px;background:rgba(7,13,18,.72);border:1px solid rgba(220,230,236,.16);font-size:10px;letter-spacing:.2px;color:#cfd8dc;display:flex;align-items:center;justify-content:center;gap:3px;border-radius:1px}
+.wchip i{font-size:9px;color:#aeb9c0;opacity:1;font-style:normal}
+.wchip.now{background:linear-gradient(180deg,#ffab45,#f08a22);border-color:#ffc16a;color:#181109;font-weight:800}
+.wchip.now i{color:#4b2b08}
+.wchip.lock{color:#7f8e99;border-style:dashed}
+#auxBar{display:flex;align-items:center;justify-content:flex-end;gap:6px;margin-top:6px;pointer-events:auto}
+#auxBar .aux-lab{display:none}
+.achip{min-width:0;height:auto;padding:2px 0;background:none!important;border:none!important;box-shadow:none!important;font-size:12px;letter-spacing:1px;color:#c6d0d7;display:inline-flex;align-items:center;justify-content:center;gap:5px;cursor:pointer}
+.achip i{font-style:normal;font-size:11px;color:#e7ecef;opacity:.85}
+.achip.on{color:#bfe6d2}.achip.off{color:#ffc37a}.achip.lock{color:#7f8e99;border:none}
+
+/* ---- 设置 / 暂停全屏系统 ---- */
+#pause{z-index:32;display:block;padding:0;background:#070d14;backdrop-filter:none;overflow:hidden}
+#pause.hidden{display:none!important}
+.settings-shell{position:absolute;inset:0;display:grid;grid-template-columns:236px minmax(0,1fr);background:radial-gradient(ellipse at 55% 22%,rgba(30,48,64,.44),rgba(7,12,18,0) 56%),linear-gradient(135deg,#0a121b 0%,#070d14 60%,#060b11 100%);color:#e8edf0}
+.settings-side{position:relative;display:flex;flex-direction:column;padding:30px 18px 20px 20px;background:linear-gradient(180deg,rgba(13,23,33,.97),rgba(7,13,20,.99));border-right:1px solid rgba(126,157,180,.2);box-shadow:8px 0 32px rgba(0,0,0,.25);overflow-y:auto;min-height:0}
+.settings-side:before{content:"";position:absolute;right:-1px;top:0;width:1px;height:190px;background:linear-gradient(180deg,rgba(255,154,54,.55),transparent)}
+.side-head{margin-bottom:15px;padding-bottom:15px;border-bottom:1px solid rgba(255,154,54,.28);flex:0 0 auto}
+#pauseTitle{display:block;margin:0;font-size:34px;letter-spacing:4px;line-height:1.05;font-weight:800;color:#f3f5f4;gap:0}
+#pauseTitle:before{display:none}
+#pauseTitle small{display:block;margin-top:8px;font-size:10px;letter-spacing:3px;color:#8294a3;font-weight:400;margin-left:0;line-height:1.3}
+#pause .pause-nav{display:flex;flex-direction:column;gap:0;flex:0 0 auto}
+#pause .pause-nav .btn{border:none;background:none;padding:12px 14px;text-align:left;justify-content:flex-start;font-size:15px;letter-spacing:2px;color:#d4dde3;border-left:3px solid transparent;border-radius:0;min-height:46px;transition:background .12s,color .12s}
+#pause .pause-nav .btn:hover{background:rgba(255,255,255,.04);color:#fff;border-color:transparent}
+#pause .pause-nav .btn.active{background:linear-gradient(90deg,rgba(255,146,44,.28),rgba(255,146,44,.03));border-left-color:#ff9a36;color:#ffb35a;font-weight:700}
+#pause .pause-nav #navMain{border-bottom:0}
+#pause.settings-view #navMain{min-height:36px;padding:6px 8px 11px;font-size:13px;letter-spacing:1.5px;color:#c9d5dd;border-bottom:1px solid rgba(160,185,204,.14);margin-bottom:6px}
+#pause.settings-view #navMain:hover{color:#ffb45a}
+.side-tabs{display:none;flex-direction:column;gap:0;margin-top:2px}
+#pause.settings-view .side-tabs{display:flex}
+#pause.settings-view #navSettings,#pause.settings-view #navHelp,#pause.settings-view #btnRestart,#pause.settings-view #btnBackMenu{display:none!important}
+#pause.settings-view #navArmory{margin-top:16px;border-top:1px solid rgba(160,185,204,.2);padding-top:16px}
+.side-tabs button{border:none;background:none;text-align:left;color:#c9d4db;font-size:15px;letter-spacing:2px;padding:12px 14px;border-left:3px solid transparent;border-radius:0;cursor:pointer}
+.side-tabs button:hover{color:#fff;background:rgba(255,255,255,.04)}
+.side-tabs button.on{background:linear-gradient(90deg,rgba(255,146,44,.28),rgba(255,146,44,.03));border-left-color:#ff9a36;color:#ffb35a;font-weight:700}
+#pause #navDev{color:#a8cbe8!important}
+#pause #navDev:hover{color:#d8edff!important}
+.side-foot{margin-top:auto;padding-top:26px;font-size:9px;letter-spacing:1.4px;color:#64788a;white-space:nowrap;flex:0 0 auto}
+.settings-main{position:relative;display:flex;flex-direction:column;min-width:0;min-height:0;overflow:hidden;padding:25px clamp(22px,3vw,46px) 22px}
+.sys-topbar{display:flex;align-items:center;justify-content:space-between;gap:16px;padding-bottom:13px;border-bottom:1px solid rgba(160,185,204,.18);flex:0 0 auto}
+#pause:not(.settings-view) .sys-topbar{display:none}
+.cfg-state{font-size:14px;color:#ccd6dc;letter-spacing:.5px}
+.cfg-dot{width:8px;height:8px;border-radius:50%;background:#78d68a;box-shadow:0 0 8px rgba(120,214,138,.7);animation:cfgBreath 2.6s ease-in-out infinite}
+.cfg-btns{gap:8px}
+.cfg-btns .btn.small{padding:7px 16px;min-width:70px;border:1px solid rgba(200,214,224,.4);background:rgba(255,255,255,.02);font-size:13px;letter-spacing:1px;color:#e3e9ec}
+.cfg-btns .btn.small:hover{border-color:#ffad4d;color:#ffb45a;background:rgba(255,154,54,.08)}
+.sys-content{flex:1;min-height:0;overflow:auto;padding:22px 4px 10px 0;scrollbar-width:thin;scrollbar-color:#31465a transparent}
+.sys-content::-webkit-scrollbar{width:6px}.sys-content::-webkit-scrollbar-thumb{background:#31465a}
+#pause .cfg-io{margin:12px 0 0;padding:10px 12px;border:1px solid rgba(140,166,186,.28);background:rgba(5,10,16,.72)}
+#pause .cfg-io-head{font-size:11px;letter-spacing:1px;color:#ffad52;margin-bottom:6px;display:flex;justify-content:space-between}
+#pause .cfg-io-close{color:#93a5b4;cursor:pointer}
+#cfgIoText{width:100%;height:70px;resize:vertical;background:#0a121a;border:1px solid #304658;color:#dbe4e9;font-family:ui-monospace,Consolas,monospace;font-size:11px;line-height:1.45;padding:6px 8px;box-sizing:border-box}
+#pause .cfg-io-row{display:flex;align-items:center;flex-wrap:wrap;gap:6px;margin-top:7px}
+#pause .cfg-msg{font-size:11px;color:#93a5b4}
+.set-cols{display:grid;grid-template-columns:minmax(0,1fr) 292px;gap:clamp(20px,3vw,44px);align-items:start}
+.set-cols:not(.show-sch){grid-template-columns:minmax(0,1fr)}
+.set-cols:not(.show-sch) .sch-card{display:none}
+.set-forms{min-width:0;max-width:650px}
+.set-tab{display:block}
+.set-tab.hidden{display:none!important}
+#setTabs{margin:0}
+.sch-card{background:rgba(11,20,29,.72);border:1px solid rgba(140,166,186,.28);padding:18px 18px 14px;box-shadow:0 12px 30px rgba(0,0,0,.25);margin-top:2px}
+.sch-head{display:flex;flex-direction:column;gap:3px;padding-bottom:12px;margin-bottom:10px;border-bottom:1px solid rgba(160,185,204,.18)}
+.sch-head b{font-size:15px;letter-spacing:1px;color:#e9eef1;padding-left:9px;border-left:3px solid #ff9a36;line-height:1.2}
+.sch-head span{font-size:9px;letter-spacing:1.4px;color:#93a6b7;padding-left:12px}
+.sch-svg{width:100%;height:auto;display:block;margin:2px auto 8px}
+.sch-note{font-size:12px;line-height:1.8;color:#c6d1d8;letter-spacing:.3px}
+.sch-note b{color:#ffb45a;font-weight:600}
+.sch-foot{margin-top:12px;padding-top:9px;border-top:1px solid rgba(160,185,204,.16);font-size:9px;letter-spacing:1.2px;color:#7d91a2}
+/* settings form rows */
+#pane-settings .sect{font-size:10px;letter-spacing:2px;color:#ffad52;margin:18px 0 12px;padding-bottom:5px;border-bottom:1px solid rgba(160,185,204,.16)}
+#pane-settings .sect:first-child{margin-top:0}
+#stab-controls .sect{display:none}
+#pane-settings .row{display:grid;grid-template-columns:1fr auto;align-items:center;gap:8px 14px;margin:0 0 18px;font-size:15px}
+#pane-settings .row label{grid-column:1;grid-row:1;flex:none;font-size:15px;letter-spacing:1.2px;color:#e7ecef;font-weight:500}
+#pane-settings .row .val{grid-column:2;grid-row:1;text-align:right;font-size:19px;font-weight:600;color:#f2f5f5;letter-spacing:.5px;font-family:"Bahnschrift","Segoe UI",sans-serif;min-width:56px}
+#pane-settings .row input[type=range]{grid-column:1/3;grid-row:2;width:100%;height:34px;-webkit-appearance:none;appearance:none;background-color:transparent;background-image:repeating-linear-gradient(90deg,rgba(190,205,217,.42) 0 1px,transparent 1px 11px);background-repeat:no-repeat;background-position:bottom 2px left;background-size:100% 8px;margin:0;accent-color:#ff9a36;border:none;padding:0}
+#pane-settings .row input[type=range]::-webkit-slider-runnable-track{height:7px;background:rgba(202,213,223,.52);border-radius:0}
+#pane-settings .row input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:15px;height:26px;margin-top:-9.5px;background:linear-gradient(180deg,#ffb24c,#f18a22);border:1px solid #ffd18a;border-radius:1px;box-shadow:0 1px 6px rgba(0,0,0,.45)}
+#pane-settings .row input[type=range]::-moz-range-track{height:7px;background:rgba(202,213,223,.52)}
+#pane-settings .row input[type=range]::-moz-range-thumb{width:15px;height:26px;background:#ff9a36;border:1px solid #ffd18a;border-radius:1px}
+#pane-settings .row input[type=checkbox]{grid-column:2;grid-row:1;justify-self:center;appearance:none;-webkit-appearance:none;width:20px;height:20px;border:1px solid rgba(208,219,226,.7);background:rgba(255,255,255,.03);position:relative;margin:0;cursor:pointer;flex:none}
+#pane-settings .row input[type=checkbox]:checked{background:#ff9a36;border-color:#ffbe73}
+#pane-settings .row input[type=checkbox]:checked:after{content:"";position:absolute;left:6px;top:2px;width:6px;height:11px;border:solid #171008;border-width:0 2px 2px 0;transform:rotate(42deg)}
+#pane-settings .row select{background:#101b25;border:1px solid #304658;color:#e8eef1;padding:7px 10px;min-width:140px;grid-column:2;grid-row:1;font-family:var(--font);font-size:13px}
+#pane-settings .row .btn.small{padding:6px 14px;border:1px solid rgba(200,214,224,.4);background:rgba(255,255,255,.03);color:#e3e9ec;font-size:12px;letter-spacing:1px}
+#pane-settings .row .btn.small:hover{border-color:#ffad4d;color:#ffb45a}
+#pane-settings .gyro-row{grid-template-columns:auto auto 1fr!important}
+#pane-settings .gyro-row input[type=checkbox]{grid-column:2!important;justify-self:start!important;margin-left:12px!important}
+#pane-settings .gyro-row .btn{grid-column:3;justify-self:end;white-space:nowrap}
+#pane-settings .row:has(> input[type=checkbox]):not(.gyro-row){grid-template-columns:1fr 300px}
+#pane-settings .ch-color-row{display:flex!important;align-items:center!important;gap:10px!important}
+#pane-settings .ch-color-row label{flex:0 0 132px!important}
+#pane-settings .ch-color-row input[type=color]{width:32px;height:26px;padding:0;border:1px solid rgba(200,214,224,.4);background:none}
+#pane-settings .ch-color-row .ch-swatches{margin-left:2px}
+#pane-settings .row:has(> .seg){grid-template-columns:1fr auto}
+#pane-settings .row .seg{grid-column:2;display:flex;gap:2px;justify-content:flex-end}
+#pane-settings .seg button{padding:6px 13px;border:1px solid rgba(150,175,194,.28);color:#c9d4db;background:rgba(255,255,255,.02);font-size:12px;letter-spacing:.5px}
+#pane-settings .seg button.on{border-color:#ff9a36;color:#ffb45a;background:rgba(255,154,54,.16)}
+#pane-settings .hint{font-size:11px;line-height:1.7;color:#899cab;letter-spacing:.3px;margin:4px 0 12px}
+#stab-reticle .ch-layout{display:flex;gap:16px;align-items:flex-start;margin-top:6px}
+#stab-reticle .ch-controls{flex:1;min-width:0}
+#stab-reticle .row{margin-bottom:10px}
+#stab-reticle .row label{font-size:13px;letter-spacing:.6px}
+#stab-reticle .row .val{font-size:13px;min-width:42px}
+#stab-reticle .row input[type=range]{height:22px}
+#stab-reticle .row input[type=range]::-webkit-slider-thumb{height:18px;width:12px;margin-top:-5.5px}
+#stab-reticle .ch-color-row label{flex:0 0 86px!important}
+#chPreview{width:132px;height:84px}
+#keyList{display:grid;grid-template-columns:1fr 1fr;gap:6px 14px}
+.keyrow{background:rgba(255,255,255,.025);border-color:rgba(160,185,204,.16);padding:7px 9px}
+.keyrow .kcode{border-color:#415a6f;color:#ffb45a;background:rgba(2,7,12,.35)}
+.trow{background:rgba(255,255,255,.025);border-color:rgba(160,185,204,.16)}
+/* 非设置页在系统壳内的基础排版 */
+#pause:not(.settings-view) .sys-content{max-width:900px}
+#pause .pane .arm-head{color:#dbe4e9}
+#pause .pane .arm-item{background:rgba(255,255,255,.03);border-color:rgba(160,185,204,.16)}
+#pause .pane .sect{font-size:11px;letter-spacing:2px;color:#ffad52;margin:14px 0 8px;padding-bottom:5px;border-bottom:1px solid rgba(160,185,204,.16)}
+#pause .pane .sect:first-child{margin-top:0}
+#pause .pane .hint{font-size:12px;line-height:1.8;color:#a8b8c5;letter-spacing:.4px}
+#pause .pane .btn.primary{background:linear-gradient(180deg,#ffae48,#ee871f);border-color:#ffc16a;color:#14100b;font-weight:800}
+#pause .pane .btn:not(.primary){border-color:rgba(200,214,224,.35);color:#e3e9ec}
+#pause .pane .btn:not(.primary):hover{border-color:#ffad4d;color:#ffb45a}
+#pause .pane .help-cols{grid-template-columns:1fr 1fr;gap:22px;font-size:12px;line-height:1.9;color:#c6d1d8}
+#pause .pane .help-cols b,#pause .pane .help-cols h4{color:#ffb45a}
+
+/* ---- 响应式 ---- */
+@media (max-width:900px){
+  .settings-shell{grid-template-columns:210px minmax(0,1fr)}
+  .set-cols{grid-template-columns:minmax(0,1fr)!important}
+  .sch-card{display:none!important}
+  .menu-meta{font-size:12px;gap:8px}
+  .menu-link{font-size:15px}
+}
+@media (max-width:760px){
+  .brand-cn{font-size:62px}.brand-en{font-size:26px}.brand-slash{height:54px;width:7px}
+  #menuBox{left:20px;bottom:148px}.menu-bar{height:auto;min-height:118px;padding:12px 18px;flex-wrap:wrap;gap:10px}
+  .menu-actions{gap:14px;flex-wrap:wrap}.menu-deploy{height:42px;padding:0 20px;gap:20px;font-size:16px}.menu-link{font-size:14px}
+  .menu-meta{width:100%;justify-content:flex-start;font-size:11px}
+  .load-brand{bottom:126px;left:20px}.load-bottom{height:112px;padding:0 18px;gap:14px}.load-info{font-size:13px}
+  #loadPctBig{font-size:24px}.load-ver{min-width:74px}
+  #hudTL{left:132px;width:230px;top:10px}.tl-main{gap:7px}#hpNum{font-size:28px}.hp-max{font-size:9px}#upBadge{font-size:11px}
+  #minimapWrap{width:104px;height:104px;left:10px;top:8px}#minimap{width:104px;height:104px}#mmHeading{left:70px;top:71px;width:27px;height:27px;font-size:9px}
+  #hudTR{right:12px;top:10px;max-width:190px}.tr-frame{padding:8px 12px 10px 16px;min-width:130px}.wv-line1{font-size:12px}.wv-line1 b{font-size:26px}.wv-line2{font-size:12px}.wv-line2 b{font-size:16px}
+  #hudTop{top:6px}#compass{width:36vw;height:40px}#regionName{font-size:11px}
+  #hudBC{display:none}
+  #hudBR{right:12px;bottom:10px;min-width:200px}#ammoMag{font-size:40px}#ammoRes{font-size:16px}#wName{font-size:11px}#wLv{font-size:10px}
+  .settings-shell{grid-template-columns:1fr;grid-template-rows:auto minmax(0,1fr)}
+  .settings-side{padding:14px 14px 8px;border-right:none;border-bottom:1px solid rgba(126,157,180,.2);max-height:38vh}
+  .side-head{margin-bottom:10px}#pauseTitle{font-size:24px}.side-sub{display:none}
+  #pause .pause-nav{flex-direction:row;flex-wrap:wrap;gap:4px}
+  #pause .pause-nav .btn{min-height:36px;padding:7px 10px;font-size:12px;letter-spacing:.5px;justify-content:center}
+  .settings-view .pause-nav{flex-direction:row!important}
+  #pause.settings-view .side-tabs{flex-direction:row;flex-wrap:wrap;gap:4px;width:100%}
+  #pause.settings-view .side-tabs button{padding:7px 10px;font-size:12px;border-left:none;border-bottom:2px solid transparent}
+  #pause.settings-view .side-tabs button.on{border-left:none;border-bottom-color:#ff9a36}
+  #pause.settings-view #navArmory{margin-top:0;padding-top:7px;border-top:none}
+  .side-foot{display:none}
+  .settings-main{padding:14px 14px 12px}
+  .sys-topbar{flex-wrap:wrap;gap:8px}.cfg-state{font-size:12px}.cfg-btns .btn.small{padding:5px 9px;min-width:0;font-size:11px}
+  .sys-content{padding-top:12px}
+  #pane-settings .row label{font-size:13px}#pane-settings .row .val{font-size:15px}
+  #keyList{grid-template-columns:1fr}
+  #pause .pane .help-cols{grid-template-columns:1fr}
+  .body.touch #hudTL{left:124px}
+}
+/* ---- 触屏端 BUILD 56 HUD 修正：避免与旧触控规则和触控按键重叠 ---- */
+body.touch #hudBC{display:none!important}
+body.touch #minimapWrap{left:calc(10px + var(--safe-l));top:calc(8px + var(--safe-t));bottom:auto;width:104px;height:104px}
+body.touch #minimap{width:104px;height:104px}
+body.touch #mmHeading{left:70px;top:71px;width:27px;height:27px;font-size:9px}
+body.touch #hudTL{left:calc(120px + var(--safe-l));top:calc(8px + var(--safe-t));width:184px;gap:4px}
+body.touch .tl-main{gap:7px}
+body.touch #hpNum{font-size:26px;line-height:.9}
+body.touch #hpMaxTxt{font-size:9px}
+body.touch .hp-top{gap:5px}
+body.touch .tl-sub{margin-top:4px}
+body.touch #upBadge{font-size:11px;gap:6px}
+body.touch #upBadge:before{width:8px;height:8px}
+body.touch #hudTop{top:calc(4px + var(--safe-t))}
+body.touch #compass{width:min(26vw,210px);height:34px}
+body.touch #regionName{font-size:10px;margin-top:-3px;letter-spacing:1.5px}
+body.touch #hudTR{right:calc(102px + var(--safe-r));top:calc(8px + var(--safe-t));max-width:122px;left:auto}
+body.touch #hudTR .tr-frame{padding:6px 9px 7px 11px;min-width:0}
+body.touch .wv-line1{font-size:11px;letter-spacing:1px;gap:3px}
+body.touch .wv-line1 b{font-size:23px}
+body.touch .wv-line2{font-size:11px;letter-spacing:1px;gap:3px;margin-top:2px}
+body.touch .wv-line2 b{font-size:14px}
+body.touch #killfeed{margin-top:4px}
+body.touch #hudBR{right:calc(10px + var(--safe-r));bottom:calc(8px + var(--safe-b));min-width:168px}
+body.touch #ammoMag{font-size:34px}
+body.touch #ammoRes{font-size:14px}
+body.touch #wAmmoRow{gap:5px}
+body.touch #wName{font-size:11px}
+body.touch #wLv{font-size:10px}
+body.touch .wMeta{margin-top:2px}
+body.touch #wBar{margin-top:5px;gap:2px}
+body.touch .wchip{min-width:26px;height:20px;padding:0 4px;font-size:9px}
+body.touch #auxBar{margin-top:3px;font-size:10px}
+body.touch #banner{top:calc(48px + var(--safe-t))}
 </style>
 <script>
 // 启动保护：模块加载失败时不再无声卡在加载页，给出可见提示并可点击刷新
@@ -510,7 +838,7 @@ body.touch .wchip{font-size:9px}
   setTimeout(function(){ try{ var t=document.getElementById('loadText'); if(t && !window.__ready && t.textContent.indexOf('出错')<0){ t.textContent='加载较慢，请检查网络（点此刷新重试）'; t.style.cursor='pointer'; t.onclick=function(){ location.reload(); }; } }catch(e){} }, 20000);
 })();
 </script>
-<script type="importmap">{"imports":{"three":"./vendor/three.module.js","three/addons/":"./vendor/jsm/","app/world":"./src/world.js?v=55","app/weapons":"./src/weapons.js?v=55","app/player":"./src/player.js?v=55","app/enemies":"./src/enemies.js?v=55","app/audio":"./src/audio.js?v=55","app/settings":"./src/settings.js?v=55","addons/postprocessing/MaskPass.js":"./vendor/jsm/postprocessing/MaskPass.js","addons/postprocessing/Pass.js":"./vendor/jsm/postprocessing/Pass.js","addons/postprocessing/ShaderPass.js":"./vendor/jsm/postprocessing/ShaderPass.js","addons/shaders/CopyShader.js":"./vendor/jsm/shaders/CopyShader.js","addons/shaders/LuminosityHighPassShader.js":"./vendor/jsm/shaders/LuminosityHighPassShader.js","addons/shaders/OutputShader.js":"./vendor/jsm/shaders/OutputShader.js","addons/utils/BufferGeometryUtils.js":"./vendor/jsm/utils/BufferGeometryUtils.js","addons/utils/SkeletonUtils.js":"./vendor/jsm/utils/SkeletonUtils.js"}}</script>
+<script type="importmap">{"imports":{"three":"./vendor/three.module.js","three/addons/":"./vendor/jsm/","app/world":"./src/world.js?v=56","app/weapons":"./src/weapons.js?v=56","app/player":"./src/player.js?v=56","app/enemies":"./src/enemies.js?v=56","app/audio":"./src/audio.js?v=56","app/settings":"./src/settings.js?v=56","addons/postprocessing/MaskPass.js":"./vendor/jsm/postprocessing/MaskPass.js","addons/postprocessing/Pass.js":"./vendor/jsm/postprocessing/Pass.js","addons/postprocessing/ShaderPass.js":"./vendor/jsm/postprocessing/ShaderPass.js","addons/shaders/CopyShader.js":"./vendor/jsm/shaders/CopyShader.js","addons/shaders/LuminosityHighPassShader.js":"./vendor/jsm/shaders/LuminosityHighPassShader.js","addons/shaders/OutputShader.js":"./vendor/jsm/shaders/OutputShader.js","addons/utils/BufferGeometryUtils.js":"./vendor/jsm/utils/BufferGeometryUtils.js","addons/utils/SkeletonUtils.js":"./vendor/jsm/utils/SkeletonUtils.js"}}</script>
 </head>
 <body>
 <div id="app">
@@ -531,30 +859,30 @@ body.touch .wchip{font-size:9px}
   <!-- ================= HUD ================= -->
   <div id="hud" class="hidden">
     <div id="hudTL">
-      <div class="tl-row">
-        <div class="badge" id="lvNum">1</div>
-        <div style="flex:1">
-          <div class="bar"><i id="hpFill"></i><span id="hpNum">100</span></div>
-          <div class="tl-row" style="margin:5px 0 0;gap:6px">
-            <div class="bar thin"><i id="xpFill" style="width:0%"></i></div><span id="xpText">0 / 40</span>
-          </div>
+      <div class="tl-main">
+        <div class="tl-hpnum"><span id="hpNum">100</span><span class="tl-lv">LV.<span id="lvNum">1</span></span></div>
+        <div class="tl-bars">
+          <div class="hp-top"><div class="bar hp-bar"><i id="hpFill"></i></div><span id="hpMaxTxt" class="hp-max">100 / 100</span></div>
+          <div class="tl-sub"><span class="xp-mini"><i id="xpFill" style="width:0%"></i></span><span id="xpText">0 / 40</span></div>
         </div>
       </div>
-      <div class="tl-row" style="margin-top:4px"><span id="upBadge">强化点 0 · 按 B 改装</span></div>
+      <button id="upBadge" type="button">强化点 0 · 按 B 改装</button>
     </div>
 
     <div id="hudTop">
       <canvas id="compass" width="640" height="52"></canvas>
-      <div id="regionName">南部检查站 <small>CHECKPOINT</small></div>
+      <div id="regionName">南部检查站</div>
     </div>
+
+    <div id="minimapWrap"><canvas id="minimap" width="352" height="352"></canvas><span id="mmHeading">000</span><div id="miniCoords">ASH-04 · 锈潮</div></div>
 
     <div id="hudTR">
-      <div id="waveInfo">波次 <b id="waveNum">1</b><span class="sep">/</span>剩余 <b id="enemyLeft">0</b></div>
-      <div id="bossBar"><div id="bossName">镇压者 · JUGGERNAUT</div><div class="bar"><i id="bossFill" style="width:100%"></i></div></div>
+      <div class="tr-frame">
+        <div id="waveInfo"><div class="wv-line1">波次 <b id="waveNum">1</b></div><div class="wv-line2">剩余 <b id="enemyLeft">0</b></div></div>
+        <div id="bossBar"><div id="bossName">镇压者 · JUGGERNAUT</div><div class="bar"><i id="bossFill" style="width:100%"></i></div></div>
+      </div>
       <div id="killfeed"></div>
     </div>
-
-    <div id="minimapWrap"><canvas id="minimap" width="352" height="352"></canvas><div id="miniCoords">ASH HARBOR · 灰烬港区</div></div>
 
     <div id="crosshair" class="xhair st-crossdot outline"><i class="c-t"></i><i class="c-b"></i><i class="c-l"></i><i class="c-r"></i><i class="c-ring"></i><i class="c-d"></i></div>
     <div id="hitmarker"></div>
@@ -569,17 +897,18 @@ body.touch .wchip{font-size:9px}
         <div class="skill locked" data-skill="focus"><span class="key">F</span><span class="lv"></span><div class="ic">◈</div><div class="nm">凝神时缓</div><div class="cdmask"></div><div class="cdnum"></div></div>
         <div class="skill locked" data-skill="overload"><span class="key">V</span><span class="lv"></span><div class="ic">⚡</div><div class="nm">过载</div><div class="cdmask"></div><div class="cdnum"></div></div>
       </div>
-      <button id="armoryBtn">⚙ 改装 <b id="upPts">0</b></button>
-      <button id="devOpenBtn" title="开发者模式（F9）">🛠 开发者</button>
+      <div class="hud-mini-btns">
+        <button id="armoryBtn" title="改装 / 强化（B）">⚙ <b id="upPts">0</b></button>
+        <button id="devOpenBtn" title="开发者模式（F9）">🛠</button>
+      </div>
     </div>
 
     <div id="hudBR">
-      <div id="wName">K-50 制式手枪</div>
-      <div id="wCls">手枪 · 半自动</div>
-      <div id="wAmmoRow"><span id="ammoRes">/ 45</span><span id="ammoMag">9</span></div>
-      <div id="wLv">Lv.1</div>
+      <div id="wAmmoRow"><span id="ammoMag">9</span><span id="ammoRes">/ 45</span></div>
+      <div class="wMeta"><span id="wName">K-50</span><span id="wLv">暴击 120%</span></div>
+      <div id="wCls" class="hidden">手枪 · 半自动</div>
       <div id="wBar"></div>
-      <div id="auxBar"><span class="aux-lab">辅助武器</span><div id="auxChips"></div></div>
+      <div id="auxBar"><div id="auxChips"></div></div>
     </div>
     <div id="floatLayer"></div>
   </div>
@@ -603,25 +932,53 @@ body.touch .wchip{font-size:9px}
 
   <!-- ================= 暂停 / 设置 / 改装 ================= -->
   <div id="pause" class="overlay hidden">
-    <div class="ov-box">
-      <div class="ov-title" id="pauseTitle">已暂停 <small id="pauseSub">ASH HARBOR · 灰烬港区 · BUILD 55</small></div>
-      <div class="pause-grid">
+    <div class="settings-shell">
+      <aside class="settings-side">
+        <div class="side-head">
+          <div class="ov-title" id="pauseTitle">设置 <small>SETTINGS // ASH-04</small></div>
+        </div>
         <div class="pause-nav">
-          <button class="btn active" data-pane="main" id="navMain">继续游戏</button>
+          <button class="btn side-back active" data-pane="main" id="navMain">← 返回主菜单</button>
+          <div class="seg side-tabs" id="setTabs">
+            <button data-stab="controls" class="on">操控</button><button data-stab="reticle">准星</button><button data-stab="keys">键位</button><button data-stab="touch">触控布局</button><button data-stab="video">画面</button><button data-stab="audio">声音</button>
+          </div>
           <button class="btn" data-pane="armory" id="navArmory">改装 / 强化</button>
           <button class="btn" data-pane="settings" id="navSettings">设置</button>
           <button class="btn" data-pane="help" id="navHelp">操作说明</button>
-          <button class="btn" id="navDev" style="color:#b9d7ff;border-color:rgba(127,182,255,.35)">开发者模式</button>
+          <button class="btn" id="navDev">开发者模式</button>
           <button class="btn danger" id="btnRestart">重新开始</button>
           <button class="btn" id="btnBackMenu">返回主菜单</button>
         </div>
-        <div>
+        <div class="side-foot">SYS_REV_ASH.04.12 // PROTOCOL</div>
+      </aside>
+      <main class="settings-main">
+        <div class="sys-topbar">
+          <div class="cfg-state"><span class="cfg-dot" id="cfgDot"></span><span id="cfgStatus">本机档案 · 修改后自动保存</span></div>
+          <div class="cfg-btns">
+            <button class="btn small" id="btnCfgExport">导出</button>
+            <button class="btn small" id="btnCfgImport">导入</button>
+            <button class="btn small" id="btnCfgReset">恢复默认</button>
+          </div>
+        </div>
+        <div class="cfg-io hidden" id="cfgIo">
+          <div class="cfg-io-head"><span id="cfgIoTitle">个人配置档案</span><span class="cfg-io-close" id="btnCfgClose">收起 ×</span></div>
+          <textarea id="cfgIoText" spellcheck="false" placeholder="点击「导出」生成配置码；或把配置码 / 存档粘贴到这里后点「应用配置」"></textarea>
+          <div class="cfg-io-row">
+            <button class="btn small primary" id="btnCfgApply">应用配置</button>
+            <button class="btn small" id="btnCfgCopy">复制配置码</button>
+            <button class="btn small" id="btnCfgDownload">下载 JSON</button>
+            <label class="btn small" for="cfgFileInput">读取文件</label><input type="file" id="cfgFileInput" accept=".json,application/json,text/plain" hidden>
+            <span id="cfgIoMsg" class="cfg-msg"></span>
+          </div>
+          <div class="hint" style="margin-top:6px">键位、灵敏度、准星、触控布局、画面与音频设置都会自动保存在本机；换浏览器 / 换设备时用配置码或 JSON 文件迁移。</div>
+        </div>
+        <div class="sys-content">
           <!-- 主 -->
           <div class="pane on" id="pane-main">
             <div class="sect">当前战况</div>
             <div id="pauseStats" class="hint"></div>
             <div class="sect">提示</div>
-            <div class="hint">· 主角可以自由跑动：WASD + 鼠标 / 左侧摇杆 + 右侧滑动。灰烬港区四通八达，老城白墙拱门、集装箱堆场、西港仓库、断桥高架都可以上去或穿行。<br>· 每次升级获得 1 点强化点，可在「改装 / 强化」里为每把武器、每个技能、浮游炮单独升级。<br>· 手机可在「设置 → 触控布局」里增减按钮、调节每个按钮大小，并开启陀螺仪；在「设置 → 准星」里可调准星样式、颜色、长度、粗细、间隙、中心点、不透明度与描边。</div>
+            <div class="hint">· 主角可以自由跑动：WASD + 鼠标 / 左侧摇杆 + 右侧滑动。锈潮封锁区四通八达，老城白墙拱门、集装箱堆场、西港仓库、断桥高架都可以上去或穿行。<br>· 每次升级获得 1 点强化点，可在「改装 / 强化」里为每把武器、每个技能、浮游炮单独升级。<br>· 手机可在「设置 → 触控布局」里增减按钮、调节每个按钮大小，并开启陀螺仪；在「设置 → 准星」里可调准星样式、颜色、长度、粗细、间隙、中心点、不透明度与描边。</div>
             <div style="margin-top:16px"><button class="btn primary" id="btnResume">继续游戏</button></div>
           </div>
           <!-- 改装 -->
@@ -631,96 +988,101 @@ body.touch .wchip{font-size:9px}
           </div>
           <!-- 设置 -->
           <div class="pane" id="pane-settings">
-            <div class="cfg-bar" id="cfgBar">
-              <div class="cfg-state"><span class="cfg-dot" id="cfgDot"></span><span id="cfgStatus">本机档案 · 修改后自动保存</span></div>
-              <div class="cfg-btns">
-                <button class="btn small" id="btnCfgExport">导出配置</button>
-                <button class="btn small" id="btnCfgImport">导入配置</button>
-                <button class="btn small" id="btnCfgReset">恢复默认</button>
-              </div>
-            </div>
-            <div class="cfg-io hidden" id="cfgIo">
-              <div class="cfg-io-head"><span id="cfgIoTitle">个人配置档案</span><span class="cfg-io-close" id="btnCfgClose">收起 ×</span></div>
-              <textarea id="cfgIoText" spellcheck="false" placeholder="点击「导出配置」生成配置码；或把配置码 / 存档粘贴到这里后点「应用配置」"></textarea>
-              <div class="cfg-io-row">
-                <button class="btn small primary" id="btnCfgApply">应用配置</button>
-                <button class="btn small" id="btnCfgCopy">复制配置码</button>
-                <button class="btn small" id="btnCfgDownload">下载 JSON</button>
-                <label class="btn small" for="cfgFileInput">读取文件</label><input type="file" id="cfgFileInput" accept=".json,application/json,text/plain" hidden>
-                <span id="cfgIoMsg" class="cfg-msg"></span>
-              </div>
-              <div class="hint" style="margin-top:6px">键位、灵敏度、准星、触控布局、画面与音频设置都会自动保存在本机；换浏览器 / 换设备时用配置码或 JSON 文件迁移。</div>
-            </div>
-            <div class="seg" id="setTabs" style="margin-bottom:12px">
-              <button data-stab="controls" class="on">操控</button><button data-stab="reticle">准星</button><button data-stab="keys">键位</button><button data-stab="touch">触控布局</button><button data-stab="video">画面</button><button data-stab="audio">声音</button>
-            </div>
-            <div class="set-tab" id="stab-controls">
-              <div class="sect">视角与灵敏度</div>
-              <div class="row"><label>鼠标灵敏度</label><input type="range" id="setSensMouse" min="0.2" max="3" step="0.05"><span class="val" id="valSensMouse"></span></div>
-              <div class="row"><label>开镜灵敏度倍率</label><input type="range" id="setSensAds" min="0.2" max="1.5" step="0.05"><span class="val" id="valSensAds"></span></div>
-              <div class="row"><label>触屏灵敏度</label><input type="range" id="setSensTouch" min="0.2" max="3" step="0.05"><span class="val" id="valSensTouch"></span></div>
-              <div class="row"><label>反转 Y 轴</label><input type="checkbox" id="setInvertY"></div>
-              <div class="sect">陀螺仪</div>
-              <div class="row"><label>启用陀螺仪</label><input type="checkbox" id="setGyro"><button class="btn small" id="btnGyroPerm">申请陀螺仪授权</button></div>
-              <div class="row"><label>陀螺仪灵敏度</label><input type="range" id="setGyroSens" min="0.2" max="3" step="0.05"><span class="val" id="valGyroSens"></span></div>
-              <div class="hint">陀螺仪会根据横屏 / 竖屏自动映射：横屏时左右转动对应 beta（左右倾斜），前后摆动对应 gamma；竖屏时相反。开启后微调手机即可转动视角。</div>
-            </div>
-            <div class="set-tab hidden" id="stab-reticle">
-              <div class="sect">准星样式</div>
-              <div class="row"><label>样式</label><div class="seg" id="segChStyle"><button data-cs="cross">十字</button><button data-cs="crossdot">十字点</button><button data-cs="dot">圆点</button><button data-cs="circle">圆环</button></div></div>
-              <div class="ch-layout">
-                <div id="chPreview"><div id="chPreviewInner" class="xhair st-crossdot outline"><i class="c-t"></i><i class="c-b"></i><i class="c-l"></i><i class="c-r"></i><i class="c-ring"></i><i class="c-d"></i></div></div>
-                <div class="ch-controls">
-                  <div class="row ch-color-row"><label>颜色</label><input type="color" id="setChColor" value="#f5f0e1"><div class="ch-swatches"><button class="ch-swatch" data-c="#f5f0e1" style="background:#f5f0e1" title="米白"></button><button class="ch-swatch" data-c="#4dff7a" style="background:#4dff7a" title="荧光绿"></button><button class="ch-swatch" data-c="#63f2ff" style="background:#63f2ff" title="青色"></button><button class="ch-swatch" data-c="#ff4a3d" style="background:#ff4a3d" title="红"></button><button class="ch-swatch" data-c="#ffe14a" style="background:#ffe14a" title="黄"></button><button class="ch-swatch" data-c="#ff5ce0" style="background:#ff5ce0" title="品红"></button></div></div>
-                  <div class="row"><label>线条长度</label><input type="range" id="setChLen" min="2" max="24" step="1"><span class="val" id="valChLen"></span></div>
-                  <div class="row"><label>线条粗细</label><input type="range" id="setChTh" min="1" max="6" step="1"><span class="val" id="valChTh"></span></div>
-                  <div class="row"><label>中心间隙</label><input type="range" id="setChGap" min="1" max="30" step="1"><span class="val" id="valChGap"></span></div>
-                  <div class="row"><label>中心点大小</label><input type="range" id="setChDot" min="0" max="8" step="1"><span class="val" id="valChDot"></span></div>
-                  <div class="row"><label>不透明度</label><input type="range" id="setChOpacity" min="20" max="100" step="1"><span class="val" id="valChOpacity"></span></div>
-                  <div class="row"><label>黑色描边</label><input type="checkbox" id="setChOutline"></div>
-                  <div class="row"><label>动态扩散</label><input type="checkbox" id="setChDynamic"></div>
+            <div class="set-cols show-sch" id="setCols">
+              <div class="set-forms">
+                <div class="set-tab" id="stab-controls">
+                  <div class="row"><label>鼠标灵敏度</label><input type="range" id="setSensMouse" min="0.2" max="3" step="0.05"><span class="val" id="valSensMouse"></span></div>
+                  <div class="row"><label>开镜灵敏度</label><input type="range" id="setSensAds" min="0.2" max="1.5" step="0.05"><span class="val" id="valSensAds"></span></div>
+                  <div class="row"><label>触屏灵敏度</label><input type="range" id="setSensTouch" min="0.2" max="3" step="0.05"><span class="val" id="valSensTouch"></span></div>
+                  <div class="row"><label>反转 Y 轴</label><input type="checkbox" id="setInvertY"></div>
+                  <div class="row gyro-row"><label>启用陀螺仪</label><input type="checkbox" id="setGyro"><button class="btn small" id="btnGyroPerm">授权</button></div>
+                  <div class="row"><label>陀螺仪灵敏度</label><input type="range" id="setGyroSens" min="0.2" max="3" step="0.05"><span class="val" id="valGyroSens"></span></div>
+                </div>
+                <div class="set-tab hidden" id="stab-reticle">
+                  <div class="sect">准星样式</div>
+                  <div class="row"><label>样式</label><div class="seg" id="segChStyle"><button data-cs="cross">十字</button><button data-cs="crossdot">十字点</button><button data-cs="dot">圆点</button><button data-cs="circle">圆环</button></div></div>
+                  <div class="ch-layout">
+                    <div id="chPreview"><div id="chPreviewInner" class="xhair st-crossdot outline"><i class="c-t"></i><i class="c-b"></i><i class="c-l"></i><i class="c-r"></i><i class="c-ring"></i><i class="c-d"></i></div></div>
+                    <div class="ch-controls">
+                      <div class="row ch-color-row"><label>颜色</label><input type="color" id="setChColor" value="#f5f0e1"><div class="ch-swatches"><button class="ch-swatch" data-c="#f5f0e1" style="background:#f5f0e1" title="米白"></button><button class="ch-swatch" data-c="#4dff7a" style="background:#4dff7a" title="荧光绿"></button><button class="ch-swatch" data-c="#63f2ff" style="background:#63f2ff" title="青色"></button><button class="ch-swatch" data-c="#ff4a3d" style="background:#ff4a3d" title="红"></button><button class="ch-swatch" data-c="#ffe14a" style="background:#ffe14a" title="黄"></button><button class="ch-swatch" data-c="#ff5ce0" style="background:#ff5ce0" title="品红"></button></div></div>
+                      <div class="row"><label>线条长度</label><input type="range" id="setChLen" min="2" max="24" step="1"><span class="val" id="valChLen"></span></div>
+                      <div class="row"><label>线条粗细</label><input type="range" id="setChTh" min="1" max="6" step="1"><span class="val" id="valChTh"></span></div>
+                      <div class="row"><label>中心间隙</label><input type="range" id="setChGap" min="1" max="30" step="1"><span class="val" id="valChGap"></span></div>
+                      <div class="row"><label>中心点大小</label><input type="range" id="setChDot" min="0" max="8" step="1"><span class="val" id="valChDot"></span></div>
+                      <div class="row"><label>不透明度</label><input type="range" id="setChOpacity" min="20" max="100" step="1"><span class="val" id="valChOpacity"></span></div>
+                      <div class="row"><label>黑色描边</label><input type="checkbox" id="setChOutline"></div>
+                      <div class="row"><label>动态扩散</label><input type="checkbox" id="setChDynamic"></div>
+                    </div>
+                  </div>
+                  <div class="hint" style="margin-top:8px">圆环大小 = 中心间隙 + 线条长度的一半；中心点为 0 时隐藏圆点；动态扩散会让准星在移动 / 连射时随散布张开。设置实时预览并自动保存。</div>
+                  <div style="margin-top:10px"><button class="btn small" id="btnResetReticle">恢复默认准星</button></div>
+                </div>
+                <div class="set-tab hidden" id="stab-keys">
+                  <div class="hint" style="margin-bottom:8px">点击右侧按键框后按下新键盘按键或鼠标键即可重绑；<kbd>Esc</kbd> 取消。滚轮切换武器固定保留。</div>
+                  <div id="keyList"></div>
+                  <div style="margin-top:10px"><button class="btn small" id="btnResetKeys">恢复默认键位</button></div>
+                </div>
+                <div class="set-tab hidden" id="stab-touch">
+                  <div class="row"><label>全局按钮缩放</label><input type="range" id="setBtnScale" min="0.6" max="1.6" step="0.05"><span class="val" id="valBtnScale"></span></div>
+                  <div class="row"><label>摇杆大小</label><input type="range" id="setStickSize" min="0.7" max="1.6" step="0.05"><span class="val" id="valStickSize"></span></div>
+                  <div class="hint" style="margin:6px 0 8px">每个按钮可单独调节大小、隐藏 / 恢复，或删除；下方可添加新的动作按钮。点「编辑布局」可直接拖拽按钮摆放。</div>
+                  <div style="display:flex;gap:8px;margin-bottom:10px"><button class="btn small primary" id="btnEditLayout">✥ 编辑布局（拖拽）</button><button class="btn small" id="btnResetTouch">恢复默认触控布局</button></div>
+                  <div id="touchList"></div>
+                  <div class="sect">添加按钮</div>
+                  <div id="addBtnRow"></div>
+                </div>
+                <div class="set-tab hidden" id="stab-video">
+                  <div class="sect">画面</div>
+                  <div class="row"><label>画质档位</label><div class="seg" id="segQuality"><button data-q="low">流畅</button><button data-q="medium">均衡</button><button data-q="high">高清</button><button data-q="cinematic">电影</button></div></div>
+                  <div class="row"><label>视野 FOV</label><input type="range" id="setFov" min="60" max="100" step="1"><span class="val" id="valFov"></span></div>
+                  <div class="row"><label>泛光 Bloom</label><input type="checkbox" id="setBloom"></div>
+                  <div class="row"><label>胶片颗粒 / 调色</label><input type="checkbox" id="setGrain"></div>
+                  <div class="row"><label>动态阴影</label><input type="checkbox" id="setShadow"></div>
+                  <div class="hint">画质档位会自动调整渲染分辨率、阴影尺寸与后处理；「电影」档开启超采样分辨率、4K 阴影、32 步 SSR、雨滴涟漪、体积光与电影调色，适合高端显卡。</div>
+                </div>
+                <div class="set-tab hidden" id="stab-audio">
+                  <div class="sect">总音量</div>
+                  <div class="row"><label>主音量</label><input type="range" id="setVolume" min="0" max="1" step="0.02"><span class="val" id="valVolume"></span></div>
+                  <div class="sect">武器与战斗</div>
+                  <div class="row"><label>枪声音量</label><input type="range" id="setGunVol" min="0" max="1.5" step="0.02"><span class="val" id="valGunVol"></span></div>
+                  <div class="row"><label>击杀确认音量</label><input type="range" id="setKillVol" min="0" max="1.5" step="0.02"><span class="val" id="valKillVol"></span></div>
+                  <div class="row"><label>敌人枪声 / 攻击</label><input type="range" id="setEnemyVol" min="0" max="1.5" step="0.02"><span class="val" id="valEnemyVol"></span></div>
+                  <div class="row"><label>战斗与交互音效</label><input type="range" id="setSfxVol" min="0" max="1.5" step="0.02"><span class="val" id="valSfxVol"></span></div>
+                  <div class="hint" style="margin:-2px 0 4px">战斗与交互包含：换弹、命中、技能、拾取、受击等音效。</div>
+                  <div class="sect">环境与界面</div>
+                  <div class="row"><label>脚步音量</label><input type="range" id="setStepVol" min="0" max="1.5" step="0.02"><span class="val" id="valStepVol"></span></div>
+                  <div class="row"><label>环境氛围音量</label><input type="range" id="setAmbVol" min="0" max="1.5" step="0.02"><span class="val" id="valAmbVol"></span></div>
+                  <div class="row"><label>界面点击音效</label><input type="range" id="setUiVol" min="0" max="1.5" step="0.02"><span class="val" id="valUiVol"></span></div>
+                  <div class="hint">所有音量独立生效并自动保存；100% 为默认基准，分类音量最高可调到 150%。</div>
                 </div>
               </div>
-              <div class="hint" style="margin-top:8px">圆环大小 = 中心间隙 + 线条长度的一半；中心点为 0 时隐藏圆点；动态扩散会让准星在移动 / 连射时随散布张开。设置实时预览并自动保存。</div>
-              <div style="margin-top:10px"><button class="btn small" id="btnResetReticle">恢复默认准星</button></div>
-            </div>
-            <div class="set-tab hidden" id="stab-keys">
-              <div class="hint" style="margin-bottom:8px">点击右侧按键框后按下新键盘按键或鼠标键即可重绑；<kbd>Esc</kbd> 取消。滚轮切换武器固定保留。</div>
-              <div id="keyList"></div>
-              <div style="margin-top:10px"><button class="btn small" id="btnResetKeys">恢复默认键位</button></div>
-            </div>
-            <div class="set-tab hidden" id="stab-touch">
-              <div class="row"><label>全局按钮缩放</label><input type="range" id="setBtnScale" min="0.6" max="1.6" step="0.05"><span class="val" id="valBtnScale"></span></div>
-              <div class="row"><label>摇杆大小</label><input type="range" id="setStickSize" min="0.7" max="1.6" step="0.05"><span class="val" id="valStickSize"></span></div>
-              <div class="hint" style="margin:6px 0 8px">每个按钮可单独调节大小、隐藏 / 恢复，或删除；下方可添加新的动作按钮。点「编辑布局」可直接拖拽按钮摆放。</div>
-              <div style="display:flex;gap:8px;margin-bottom:10px"><button class="btn small primary" id="btnEditLayout">✥ 编辑布局（拖拽）</button><button class="btn small" id="btnResetTouch">恢复默认触控布局</button></div>
-              <div id="touchList"></div>
-              <div class="sect">添加按钮</div>
-              <div id="addBtnRow"></div>
-            </div>
-            <div class="set-tab hidden" id="stab-video">
-              <div class="sect">画面</div>
-              <div class="row"><label>画质档位</label><div class="seg" id="segQuality"><button data-q="low">流畅</button><button data-q="medium">均衡</button><button data-q="high">高清</button><button data-q="cinematic">电影</button></div></div>
-              <div class="row"><label>视野 FOV</label><input type="range" id="setFov" min="60" max="100" step="1"><span class="val" id="valFov"></span></div>
-              <div class="row"><label>泛光 Bloom</label><input type="checkbox" id="setBloom"></div>
-              <div class="row"><label>胶片颗粒 / 调色</label><input type="checkbox" id="setGrain"></div>
-              <div class="row"><label>动态阴影</label><input type="checkbox" id="setShadow"></div>
-              <div class="hint">画质档位会自动调整渲染分辨率、阴影尺寸与后处理；「电影」档不计性能开销：超采样分辨率、4K 阴影、32 步 SSR、雨滴涟漪、体积光与电影调色，适合高端显卡；手机端可用但发热较大，建议「均衡」或「流畅」。</div>
-            </div>
-            <div class="set-tab hidden" id="stab-audio">
-              <div class="sect">总音量</div>
-              <div class="row"><label>主音量</label><input type="range" id="setVolume" min="0" max="1" step="0.02"><span class="val" id="valVolume"></span></div>
-              <div class="sect">武器与战斗</div>
-              <div class="row"><label>枪声音量</label><input type="range" id="setGunVol" min="0" max="1.5" step="0.02"><span class="val" id="valGunVol"></span></div>
-              <div class="row"><label>击杀确认音量</label><input type="range" id="setKillVol" min="0" max="1.5" step="0.02"><span class="val" id="valKillVol"></span></div>
-              <div class="row"><label>敌人枪声 / 攻击</label><input type="range" id="setEnemyVol" min="0" max="1.5" step="0.02"><span class="val" id="valEnemyVol"></span></div>
-              <div class="row"><label>战斗与交互音效</label><input type="range" id="setSfxVol" min="0" max="1.5" step="0.02"><span class="val" id="valSfxVol"></span></div>
-              <div class="hint" style="margin:-2px 0 4px">战斗与交互包含：换弹、命中、技能、拾取、受击等音效。</div>
-              <div class="sect">环境与界面</div>
-              <div class="row"><label>脚步音量</label><input type="range" id="setStepVol" min="0" max="1.5" step="0.02"><span class="val" id="valStepVol"></span></div>
-              <div class="row"><label>环境氛围音量</label><input type="range" id="setAmbVol" min="0" max="1.5" step="0.02"><span class="val" id="valAmbVol"></span></div>
-              <div class="row"><label>界面点击音效</label><input type="range" id="setUiVol" min="0" max="1.5" step="0.02"><span class="val" id="valUiVol"></span></div>
-              <div class="hint">所有音量独立生效并自动保存；100% 为默认基准，分类音量最高可调到 150%。</div>
+              <aside class="sch-card">
+                <div class="sch-head"><b>操控说明</b><span>CONTROL SCHEMATIC</span></div>
+                <svg class="sch-svg" viewBox="0 0 260 158" fill="none" stroke="#cfdae2" stroke-width="1.15" stroke-linecap="round" stroke-linejoin="round">
+                  <rect x="42" y="27" width="54" height="88" rx="27"/>
+                  <path d="M69 28v31M43 59h52"/>
+                  <rect x="64" y="36" width="10" height="18" rx="4" fill="#ff9a36" stroke="none"/>
+                  <path d="M29 34C11 21 7 66 28 58" stroke="#ff9a36" stroke-dasharray="3 3"/>
+                  <path d="M16 40l-5 5 6 4" stroke="#ff9a36"/>
+                  <path d="M109 54c10-9 22-9 31 0" opacity=".65"/>
+                  <path d="M136 48l5 6-7 3" opacity=".65"/>
+                  <text x="69" y="138" fill="#9fb2c2" stroke="none" font-size="9" text-anchor="middle" letter-spacing="1">MOUSE / 鼠标</text>
+                  <g transform="translate(190 78) rotate(18)">
+                    <rect x="-20" y="-46" width="44" height="90" rx="8"/>
+                    <rect x="-13" y="-34" width="30" height="59" rx="2" opacity=".45"/>
+                    <circle cx="2" cy="34" r="3" fill="#9fb2c2" stroke="none"/>
+                    <path d="M-27-44c-2-8 5-16 13-18M-19-70l6 8-9 1" stroke="#ff9a36"/>
+                    <path d="M-26 8c-9 2-10 14-1 18M-33 24l6 3-1-7" stroke="#ff9a36"/>
+                    <path d="M27-5c14-2 21 7 18 20M41 17l4-6 5 6" stroke="#ff9a36"/>
+                  </g>
+                  <text x="234" y="32" fill="#b7c7d4" stroke="none" font-size="9">pitch</text>
+                  <text x="110" y="84" fill="#b7c7d4" stroke="none" font-size="9">yaw</text>
+                  <text x="234" y="100" fill="#b7c7d4" stroke="none" font-size="9">beta</text>
+                  <text x="222" y="124" fill="#b7c7d4" stroke="none" font-size="9">gamma</text>
+                </svg>
+                <div class="sch-note">陀螺仪会根据横屏 / 竖屏自动映射：<br>横屏时左右转动对应 <b>beta</b>（左右倾斜），前后摆动对应 <b>gamma</b>；竖屏时相反。<br>开启后微调手机即可转动视角。</div>
+                <div class="sch-foot">FIELD NOTE // REF-ASH-04</div>
+              </aside>
             </div>
           </div>
           <!-- 说明 -->
@@ -731,36 +1093,52 @@ body.touch .wchip{font-size:9px}
             </div>
           </div>
         </div>
-      </div>
+      </main>
     </div>
   </div>
 
   <!-- ================= 主菜单 ================= -->
   <div id="menu" class="overlay hidden">
+    <div class="menu-art"></div>
+    <div class="menu-vignette"></div>
+    <div class="menu-side">ASH // REC 04</div>
     <div id="menuBox">
-      <div class="kicker">ASH HARBOR // SECTOR 07</div>
-      <h1>黑域协议<em>BLACKSITE</em></h1>
-      <div class="sub">第三章 · 灰烬港区。塌陷的老城、集装箱码头与断桥高架——自由跑动，逐级解锁武器与技能，在机械潮汐中活下去。</div>
-      <div id="menuBtns">
-        <button class="btn primary" id="btnStart">开始部署 ▸</button>
-        <button class="btn" id="btnMenuSettings">设置</button>
-        <button class="btn" id="btnMenuHelp">操作说明</button>
+      <div class="brand-row"><div class="brand-cn">锈潮</div><div class="brand-slash"></div><div class="brand-en">RUSTTIDE</div></div>
+      <div class="menu-tagline">但只要灯塔还亮着，我们就还没沦为灰烬。</div>
+    </div>
+    <div class="menu-bar">
+      <div class="menu-actions">
+        <button class="menu-deploy" id="btnStart"><span>开始部署</span><i>▸</i></button>
+        <button class="menu-link" id="btnMenuArmory">改装档案</button>
+        <button class="menu-link" id="btnMenuSettings">设置</button>
+        <button class="menu-link" id="btnMenuHelp">操作说明</button>
       </div>
+      <div class="menu-meta"><span>灯塔功率 <b>42%</b></span><span class="pipe"></span><span>ASH-04</span><span class="pipe"></span><span>BUILD 56</span></div>
     </div>
   </div>
 
   <!-- ================= 加载 ================= -->
   <div id="loading">
-    <h1>黑域协议 <em>BLACKSITE</em></h1>
-    <div id="loadTrack"><div id="loadBar"></div></div>
-    <div id="loadText">正在接入灰烬港区…</div>
-    <div id="loadVer">BUILD 55</div>
+    <div class="load-art"></div>
+    <div class="load-top"><span class="ash-code">ASH-04</span><span class="bio">☣</span></div>
+    <div class="load-side">ASH // REC 04</div>
+    <div class="load-brand">
+      <div class="brand-row"><div class="brand-cn">锈潮</div><div class="brand-slash"></div><div class="brand-en">RUSTTIDE</div></div>
+      <div class="brand-sub">封锁区 · 双重灾变</div>
+    </div>
+    <div class="load-bottom">
+      <div class="load-progress-line">
+        <div class="load-info"><span id="loadText">正在同步武装模块…</span><span id="loadPct"></span></div>
+        <div id="loadTrack"><div id="loadBar"></div></div>
+      </div>
+      <div class="load-ver"><span id="loadPctBig">0%</span><span id="loadVer">BUILD 56</span></div>
+    </div>
   </div>
 
   <div id="toast"></div>
   <div id="rotateHint"><div class="ico">▭</div><div>建议横屏游玩 · 获得完整视野与操作空间</div></div>
 </div>
-<script type="module" src="./src/main.js?v=55"></script>
+<script type="module" src="./src/main.js?v=56"></script>
   <!-- ================= 开发者模式 ================= -->
   <div id="devPanel" class="overlay hidden" style="z-index:60">
     <div class="ov-box dev-box">

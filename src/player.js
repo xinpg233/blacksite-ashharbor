@@ -8,6 +8,7 @@
 // ============================================================
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { buildFPGloves, buildFPSleeve, collapseOriginalHands, stripOriginalForearms } from './fp_hands.js?v=52';
 
 const V3 = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -75,6 +76,9 @@ export class PlayerModel {
     this.firstPerson = true;
     this._eyeBobT = 0; this._lookSwayX = 0; this._lookSwayY = 0; this._strafeRoll = 0; this._stepBob = 0;
     this._tmpQ = new THREE.Quaternion();
+    this._hipTune = { x: -0.032, y: 0.048, z: -0.082, yaw: -0.045 };
+    this._handTune = { rOff: [0.012, -0.012, 0.010], lOff: [0, 0, 0], rF: [-0.10, -0.48, -1.0], rX: [-1.0, 0.24, 0.05], lF: [0.90, 0.28, -0.55], lX: [0.25, -0.95, 0.05] };
+    this._adsHandScale = 0.68;
     this._buildFlash();
   }
 
@@ -109,6 +113,42 @@ export class PlayerModel {
     };
     this._arm.R = setup(1, 'RightArm', 'RightForeArm', 'RightHand', 'RightShoulder');
     this._arm.L = setup(-1, 'LeftArm', 'LeftForeArm', 'LeftHand', 'LeftShoulder');
+  }
+
+  // BUILD 52：收起原 glb 张开的固定手掌，挂上带完整握持手势的写实战术手套
+  _setupFPGloves() {
+    if (!this.model || !this._bones.RightHand || !this._bones.LeftHand) return;
+    collapseOriginalHands(this.model);
+    stripOriginalForearms(this.model);
+    const { R, L } = buildFPGloves();
+    for (const [hn, g] of [['RightHand', R], ['LeftHand', L]]) {
+      const b = this._bones[hn]; if (!b) continue;
+      b.add(g);
+      const sc = b.getWorldScale(V3());
+      const inv = 1 / (sc.x || 1);
+      g.userData.baseScale = inv;
+      g.scale.set(inv, 1 / (sc.y || 1), 1 / (sc.z || 1));
+      g.position.set(0, 0, 0); g.quaternion.identity();
+      g.updateMatrixWorld(true);
+    }
+    this._fpGloveR = R; this._fpGloveL = L;
+    // 上臂+前臂战术袖：贴合 UpperArm / ForeArm 骨，完全替代已剔除的原迷彩手臂；+Y 对准各骨→下一关节方向
+    for (const [arm, side] of [[this._arm.R, 'R'], [this._arm.L, 'L']]) {
+      if (!arm) continue;
+      const mount = (bone, targetBone, lenM, upper, key) => {
+        if (!bone || !targetBone) return;
+        const sl = buildFPSleeve(side, lenM, upper);
+        bone.add(sl);
+        const sc = bone.getWorldScale(V3());
+        const dir = targetBone.position.clone().normalize();
+        sl.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir);
+        sl.scale.setScalar(1 / Math.max(0.0001, (Math.abs(sc.x) + Math.abs(sc.y) + Math.abs(sc.z)) / 3));
+        sl.position.set(0, 0, 0); sl.updateMatrixWorld(true);
+        this[key] = sl;
+      };
+      mount(arm.fore, arm.hand, arm.L2, false, side === 'R' ? '_fpSleeveR' : '_fpSleeveL');
+      mount(arm.upper, arm.fore, arm.L1, true, side === 'R' ? '_fpUpperSleeveR' : '_fpUpperSleeveL');
+    }
   }
 
   // ---- BUILD 50：全套特战装备（全覆面，面部零裸露） ----
@@ -227,20 +267,19 @@ export class PlayerModel {
       addMesh(sg, new THREE.SphereGeometry(0.088, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.62), matArmor, [0, 0.0, 0], [0, 0, s[1] * -0.25], [1.08, 0.78, 1.02]);
       addMesh(sg, new THREE.BoxGeometry(0.045, 0.065, 0.085), matPouch, [s[1] * 0.058, -0.03, 0.0], [0, 0, s[1] * -0.2]);
     }
-    // 前臂护具 + 左腕 GPS（FP 第一人称可见，增加装备量感）
-    for (const [nm, side] of [['RightForeArm', 1], ['LeftForeArm', -1]]) {
-      const bn = B[nm], hn = B[side > 0 ? 'RightHand' : 'LeftHand']; if (!bn || !hn) continue;
-      const wa = bn.getWorldPosition(V3()).clone(), wb = hn.getWorldPosition(V3()).clone();
-      const pos = wa.clone().lerp(wb, 0.62);
-      const fg = attachAt(nm, pos, gear);
-      const dir = wb.clone().sub(wa).normalize();
-      const q = new THREE.Quaternion().setFromUnitVectors(Y_AXIS, dir);
-      fg.quaternion.copy(q).invert(); // cancel bone world rotation so child Y points along forearm
-      addMesh(fg, new THREE.CylinderGeometry(0.052, 0.047, 0.11, 12, 1, true), matArmor, [0, 0, 0]);
-      addMesh(fg, new THREE.BoxGeometry(0.060, 0.028, 0.030), matPouch, [0, -0.015, -0.050]);
-      if (side < 0) {
-        addMesh(fg, new THREE.BoxGeometry(0.046, 0.052, 0.024), matMetal, [0, 0.015, -0.056]);
-        addMesh(fg, new THREE.BoxGeometry(0.034, 0.034, 0.008), matLens, [0, 0.021, -0.070]);
+    // BUILD 52：取消前臂粗大护臂（第一人称袖子臃肿、像救生圈），仅保留贴身的左腕微型终端（腕带由手套束口承担）
+    {
+      const bn = B.LeftForeArm, hn = B.LeftHand;
+      if (bn && hn) {
+        const wa = bn.getWorldPosition(V3()).clone(), wb = hn.getWorldPosition(V3()).clone();
+        const pos = wa.clone().lerp(wb, 0.86);
+        const fg = attachAt('LeftForeArm', pos, gear);
+        const dir = wb.clone().sub(wa).normalize();
+        const q = new THREE.Quaternion().setFromUnitVectors(Y_AXIS, dir);
+        fg.quaternion.copy(q).invert();
+        addMesh(fg, new THREE.BoxGeometry(0.038, 0.044, 0.018), matMetal, [0, 0.008, -0.044]);
+        addMesh(fg, new THREE.BoxGeometry(0.028, 0.028, 0.006), matLens, [0, 0.010, -0.054]);
+        addMesh(fg, new THREE.BoxGeometry(0.042, 0.010, 0.022), matStrap, [0, 0.030, -0.040]);
       }
     }
     // 右腿腿挂枪套 + 绑带
@@ -282,6 +321,7 @@ export class PlayerModel {
     this.model = model; this.inner.add(model);
     model.updateMatrixWorld(true);
     this._captureRest();
+    this._setupFPGloves();
     this._buildSpecOpsGear();
     // 2) 走/跑骨骼动画（步态；FP 下身不可见但仍用于影子/反射与冲刺身体起伏）
     this._mixer = new THREE.AnimationMixer(model);
@@ -309,7 +349,7 @@ export class PlayerModel {
       clone.position.set(0, 0, 0); clone.rotation.set(0, 0, 0);
       const rs = clone.getObjectByName('RightHand_Socket'), ls = clone.getObjectByName('LeftHand_Socket');
       const muzzle = clone.getObjectByName('Muzzle_Socket');
-      let scopeHide = null;
+      let scopeHide = null, scopeMeshes = null;
       if (rig.def.sight === 'scope') {
         // 真实 3D 狙击镜：腰射保留完整镜筒外观；贴镜瞄准时隐藏会挡视线的内筒/旧机械瞄具，只留 3D 目镜圈 + 镜内分划板
         scopeHide = [];
@@ -321,7 +361,7 @@ export class PlayerModel {
         });
         const retMat = new THREE.MeshBasicMaterial({ map: makeScopeReticleTex(), transparent: true, opacity: 0.98, depthWrite: false, depthTest: true, toneMapped: false, fog: false, side: THREE.FrontSide });
         const reticle = new THREE.Mesh(new THREE.PlaneGeometry(0.078, 0.078), retMat);
-        reticle.name = 'RealScopeReticle'; reticle.position.set(0, 0.104, -0.035); reticle.renderOrder = 6; reticle.frustumCulled = false;
+        reticle.name = 'RealScopeReticle'; reticle.position.set(0, 0.104, -0.035); reticle.renderOrder = 6; reticle.frustumCulled = false; reticle.visible = false; // BUILD 52：分划板由镜内 RT 叠加层绘制
         clone.add(reticle);
         // 目镜真实金属镜圈（ADS 时隐藏会遮挡视野的长镜筒，由这道 3D 镜圈 + 镜内分划板形成真实光学瞄具视野）
         const tubeMesh = clone.getObjectByName('SN_LathedTube');
@@ -331,8 +371,11 @@ export class PlayerModel {
         const rim = new THREE.Mesh(new THREE.TorusGeometry(0.025, 0.0034, 10, 44), rimMat);
         rim.name = 'RealScopeRim'; rim.position.set(0, 0.104, 0.092); rim.castShadow = false; rim.receiveShadow = false; rim.frustumCulled = false;
         clone.add(rim);
+        // 记录除目镜圈外的全部枪模网格：贴镜瞄准时全部隐藏，只留目镜圈 + 8× 镜片画面（避免镜筒/护木/枪身挡住镜外视野）
+        scopeMeshes = [];
+        clone.traverse(o => { if (o.isMesh && o !== rim && o !== reticle) { o.userData._scopeBaseVis = o.visible; scopeMeshes.push(o); } });
       }
-      this.guns[id] = { pivot, root: clone, rs, ls, muzzle, def: rig.def, adsLocal: rig.adsLocal.clone(), scopeHide };
+      this.guns[id] = { pivot, root: clone, rs, ls, muzzle, def: rig.def, adsLocal: rig.adsLocal.clone(), scopeHide, scopeMeshes };
       done++; onProgress && onProgress(0.5 + 0.5 * done / total);
     }
     this.loaded = true;
@@ -473,10 +516,22 @@ export class PlayerModel {
 
     // BUILD 51：开镜不再隐藏整把枪/角色装备——狙击枪通过真实 3D 镜筒与分划板瞄准
     const scoped = !!ws.scoped;
-    if (g.scopeHide) for (const m of g.scopeHide) m.visible = !scoped; // 贴镜瞄准时隐藏会遮住视野的旧镜筒/机械瞄具，保留目镜圈与分划板
+    if (g.scopeMeshes) {
+      // BUILD 52：贴镜瞄准时枪身/镜筒/护木全部隐藏，只保留 3D 目镜圈（镜片画面由独立 8× 镜内 RT 叠加层提供）
+      for (const m of g.scopeMeshes) {
+        if (scoped) m.visible = false;
+        else if (g.scopeHide && g.scopeHide.includes(m)) m.visible = true;
+        else m.visible = m.userData._scopeBaseVis !== false;
+      }
+    } else if (g.scopeHide) {
+      for (const m of g.scopeHide) m.visible = !scoped;
+    }
     this.gunMount.visible = true;
-    if (this._headGear) this._headGear.visible = true;
-    if (this._gearRoot) this._gearRoot.visible = true;
+    if (this.model) this.model.visible = !scoped;
+    if (this._gearRoot) this._gearRoot.visible = !scoped;
+    if (this._fpGloveR) this._fpGloveR.visible = !scoped;
+    if (this._fpGloveL) this._fpGloveL.visible = !scoped;
+    if (this._headGear) this._headGear.visible = !scoped;
     this.root.position.set(player.x, player.y, player.z);
     this.root.rotation.y = player.yaw;
 
@@ -543,11 +598,12 @@ export class PlayerModel {
     const hp = def.hipPos;
     // FPS 持枪取景微调：腰射位略向左上/前推，让枪身与右手完整进入右下画面（开镜时平滑归零，不影响准星）
     const hipF = 1 - ads;
-    const hx = hp[0] + bobX + this._lookSwayX * 0.25 + rl * 0.035 - 0.028 * hipF + sprint * 0.036;
-    const hy = hp[1] + bobY + breatheY - (1 - eq) * 0.24 - sprint * 0.100 - rl * 0.19 - (player.landDip || 0) * 0.05 + 0.070 * hipF;
-    const hz = hp[2] + rPosZ - sprint * 0.020 + rl * 0.02 - 0.060 * hipF;
+    const ht = this._hipTune || { x: 0, y: 0, z: 0, yaw: 0 };
+    const hx = hp[0] + bobX + this._lookSwayX * 0.25 + rl * 0.035 + ht.x * hipF + sprint * 0.036;
+    const hy = hp[1] + bobY + breatheY - (1 - eq) * 0.24 - sprint * 0.100 - rl * 0.19 - (player.landDip || 0) * 0.05 + ht.y * hipF;
+    const hz = hp[2] + rPosZ - sprint * 0.020 + rl * 0.02 + ht.z * hipF;
     const hipPitch = def.hipRot[0] + this._lookSwayY * 0.9 - sprint * 0.50 + rl * 0.44 - (1 - eq) * 0.55 - rlWob * 0.4;
-    const hipYaw = def.hipRot[1] + this._lookSwayX * 1.0 + sprint * 0.24 + rl * 0.10;
+    const hipYaw = def.hipRot[1] + this._lookSwayX * 1.0 + sprint * 0.24 + rl * 0.10 + ht.yaw * hipF;
     const hipRoll = def.hipRot[2] - this._lookSwayX * 0.6 - sprint * 0.32 - rl * 0.62 - this._strafeRoll;
 
     // ADS 位姿：把 adsLocal 瞄具中心精确对齐到相机中心（考虑摆动/后坐）
@@ -598,17 +654,30 @@ export class PlayerModel {
         this._rotateShoulder(this._arm.R, prot);
       }
       // 握位：socket 是掌心位置；手腕在掌心后方，右手再向外侧偏、左手在下方偏外
-      const wristR = g.rs.getWorldPosition(V3()).add(V3(0.032, 0.010, 0.060).applyQuaternion(gunQ));
-      const wristL = g.ls.getWorldPosition(V3()).add(V3(-0.030, -0.020, 0.066).applyQuaternion(gunQ));
+      const htn = this._handTune || { rOff: [0, 0, 0], lOff: [0, 0, 0], rF: [-0.10, -0.48, -1.0], rX: [-1.0, 0.24, 0.05], lF: [0.90, 0.28, -0.55], lX: [0.25, -0.95, 0.05] };
+      // 先确定手掌朝向，再按几何真实的“腕→握点”偏移反推手腕位置：
+      // 手套握持环中心在局部 (0.0205, 0.101, 0)（右手）/ 掌面在 (0, 0.088, 0)（左手），保证拳心真正套在枪械 socket 上。
+      const qHandR = this._handWorldQuat(gunQ, V3().fromArray(htn.rF), V3().fromArray(htn.rX));
+      const qHandL = this._handWorldQuat(gunQ, V3().fromArray(htn.lF), V3().fromArray(htn.lX)); // 左手局部 +X = -掌心法线
+      const gripOffR = V3(0.0205, 0.101, 0.0).applyQuaternion(qHandR);
+      const gripOffL = V3(0.0, 0.088, 0.0).applyQuaternion(qHandL);
+      const wristR = g.rs.getWorldPosition(V3()).sub(gripOffR).add(V3().fromArray(htn.rOff).applyQuaternion(gunQ));
+      const wristL = g.ls.getWorldPosition(V3()).sub(gripOffL).add(V3().fromArray(htn.lOff).applyQuaternion(gunQ));
       const poleR = V3(0.82, -0.98, 0.12).applyQuaternion(qRoot);
       const poleL = V3(-0.78, -0.96, 0.12).applyQuaternion(qRoot);
       this._solveArm(this._arm.R, wristR, poleR, 0);
       this._solveArm(this._arm.L, wristL, poleL, 0);
-      // 手腕/手掌朝向：右手掌心向左贴住握把，手指沿握把向前下方包覆；左手掌心向上托住护木，手指向前内侧合拢
-      const qHandR = this._handWorldQuat(gunQ, V3(-0.14, -0.34, -1.0), V3(-1.0, 0.16, 0.05));
-      const qHandL = this._handWorldQuat(gunQ, V3(0.46, 0.04, -1.0), V3(-0.16, -1.0, -0.05)); // 左手局部 +X = -掌心法线
       this._orientHandWorld(this._arm.R.hand, qHandR);
       this._orientHandWorld(this._arm.L.hand, qHandL);
+      // ADS 时以握点为锚缩小右手套（真实 FPS 常用的 viewmodel 处理）：
+      // 握把中心保持套在 socket 上，腕口/手背向握点收拢，不再在镜头前形成巨大的护腕圆顶。
+      if (this._fpGloveR && this._fpGloveR.userData.baseScale) {
+        const bs = this._fpGloveR.userData.baseScale;
+        const hs = lerp(1, this._adsHandScale ?? 0.68, ads);
+        this._fpGloveR.scale.setScalar(bs * hs);
+        this._fpGloveR.position.set(0.0205, 0.101, 0.0).multiplyScalar(bs * (1 - hs));
+        this._fpGloveR.updateMatrixWorld(true);
+      }
       if (g.muzzle) {
         g.muzzle.getWorldPosition(_v4); this.root.worldToLocal(_v4);
         this.flashGroup.position.copy(_v4); this.flashLight.position.copy(_v4);
@@ -618,8 +687,10 @@ export class PlayerModel {
     // BUILD 50：镜头已前移到面罩前方，头部/头套保持完整渲染（影子、反射与第三人称检查均有完整全覆面特战兵）
     if (this._bones.Head) this._bones.Head.scale.setScalar(1);
     if (this._bones.neck) this._bones.neck.scale.setScalar(1);
-    if (this.model) this.model.visible = true;
-    if (this._gearRoot) this._gearRoot.visible = true;
+    if (this.model) this.model.visible = !scoped;
+    if (this._gearRoot) this._gearRoot.visible = !scoped;
+    if (this._fpGloveR) this._fpGloveR.visible = !scoped;
+    if (this._fpGloveL) this._fpGloveL.visible = !scoped;
 
     // 枪口焰衰减
     if (this.flashT > 0) {

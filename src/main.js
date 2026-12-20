@@ -176,13 +176,13 @@ const SSAOShader = {
     view: { value: new THREE.Matrix4() }, camWorld: { value: new THREE.Matrix4() }, camPos: { value: new THREE.Vector3() },
     radius: { value: 0.95 }, intensity: { value: 0.96 },
     ssrStrength: { value: 0.82 }, ssrSteps: { value: 18 },
-    tSSRMask: { value: null }, ssrMaskHalf: { value: 160.0 }, time: { value: 0 }, cine: { value: 0 },
+    tSSRMask: { value: null }, ssrMaskHalf: { value: 160.0 }, tWetField: { value: null }, wetHalf: { value: 160.0 }, time: { value: 0 }, cine: { value: 0 },
     uRipA: { value: null }, uRipB: { value: null }, uLampPos: { value: null }, // BUILD 51：逐滴涟漪事件 + 路灯水面倒影
   },
   vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
   fragmentShader: `
-    uniform sampler2D tDiffuse; uniform sampler2D tDepth; uniform sampler2D tSSRMask; uniform vec2 res;
-    uniform float cameraNear, cameraFar, radius, intensity, ssrStrength, ssrSteps, ssrMaskHalf, time, cine;
+    uniform sampler2D tDiffuse; uniform sampler2D tDepth; uniform sampler2D tSSRMask; uniform sampler2D tWetField; uniform vec2 res;
+    uniform float cameraNear, cameraFar, radius, intensity, ssrStrength, ssrSteps, ssrMaskHalf, wetHalf, time, cine;
     uniform mat4 projInv, proj, view, camWorld; uniform vec3 camPos;
     uniform vec4 uRipA[24]; uniform vec4 uRipB[24]; uniform vec4 uLampPos[8];
     varying vec2 vUv;
@@ -251,9 +251,14 @@ const SSAOShader = {
           float mask = 0.0;
           if (muv.x >= 0.0 && muv.x <= 1.0 && muv.y >= 0.0 && muv.y <= 1.0) mask = texture2D(tSSRMask, muv).r;
           float wN = vnoise(wp.xz * 0.42) * 0.62 + vnoise(wp.xz * 1.35 + 4.3) * 0.38;
-          // BUILD 51：水坑遮罩边缘从多边形精确生成，不再用大范围模糊椭圆（避免白斑扩出水面）
-          float puddle = smoothstep(0.22, 0.78, mask);
-          float wet = puddle * (0.94 + 0.06 * wN);
+          // BUILD 52：积水遮罩 + 连续干湿场（微湿→湿透的水膜层，只产生低强度柔反射与柔和高光，不形成全地面镜面）
+          float puddle = smoothstep(0.18, 0.74, mask);
+          vec2 wuv = (wp.xz + wetHalf) / (wetHalf * 2.0);
+          float wfld = 0.0;
+          if (wuv.x >= 0.0 && wuv.x <= 1.0 && wuv.y >= 0.0 && wuv.y <= 1.0) wfld = texture2D(tWetField, wuv).r;
+          // BUILD 52b：只有真正湿透/积水的区域做较强反射；微湿区只保留很轻的湿膜反光，干区完全不反射
+          float film = smoothstep(0.50, 0.94, wfld + (wN - 0.5) * 0.10) * (1.0 - puddle);
+          float wet = max(puddle * (0.94 + 0.06 * wN), film * 0.26);
           // BUILD 51：真实逐滴涟漪——每个雨滴/子弹命中都是一个独立向外扩散的衰减波包（含多圈波峰），叠加干涉
           vec2 ripN = vec2(0.0);
           if (puddle > 0.01) {
@@ -282,9 +287,8 @@ const SSAOShader = {
           vec3 R = reflect(-V, N); if (R.y < 0.02) R.y = 0.02; R = normalize(R);
           float cosT = max(dot(N, V), 0.0);
           float fres = 0.10 + 0.90 * pow(1.0 - cosT, 3.1);
-          // 非积水地面：仅保留一层低强度湿膜柔光（不形成镜面倒影），避免整片地面像镜子
-          float film = 0.0;
-          float rAmt = ((0.27 + 0.73 * fres) * wet) * ground * ssrStrength;
+          // 湿膜层只保留低强度柔反射，积水层保持高反射；干地完全无反射
+          float rAmt = ((0.22 + 0.78 * fres) * wet) * ground * ssrStrength;
           if (rAmt > 0.012) {
             float jitter = hash21(vUv * res + 17.0) - 0.5;
             // BUILD 48：把 view/proj 变换提到循环外（视空间起点 + 视空间方向），步进内每步只做 1 次矩阵乘法，
@@ -294,7 +298,8 @@ const SSAOShader = {
             vec3 vr = mat3(view) * R;
             float woY = wo.y, vrY = R.y;
             vec3 hitCol = vec3(0.0); float hit = 0.0; vec2 hitUv = vUv; float tTot = 0.0;
-            int maxSteps = int(ssrSteps);
+            float stepK = mix(0.60, 1.0, clamp(puddle + film * 0.30, 0.0, 1.0));
+            int maxSteps = max(8, int(ssrSteps * stepK));
             for (int i = 0; i < 32; i++) {
               if (i >= maxSteps) break;
               float fi = float(i);
@@ -325,11 +330,15 @@ const SSAOShader = {
             } else {
               // 未命中屏幕物体时反射阴雨夜空：亮度随扰动后的反射方向 R.y 变化，涟漪波峰波谷在水面显出冷色明暗环
               float cloud = vnoise(wp.xz * 0.32 + 7.3) * 0.62 + vnoise(wp.xz * 0.91 + 2.1) * 0.38;
-              vec3 skyRefl = mix(vec3(0.016, 0.022, 0.029), vec3(0.125, 0.155, 0.190), smoothstep(-0.02, 0.60, R.y));
-              skyRefl *= 0.72 + 0.62 * cloud;
-              col = mix(col, col * 0.55 + skyRefl, clamp(rAmt * 0.64 * wet, 0.0, 0.52));
-              col += vec3(0.050, 0.066, 0.084) * (wet * 0.50 + film * 1.0) * rAmt * (0.9 + 0.2 * cine);
-              col += vec3(0.045, 0.058, 0.072) * clamp(length(ripN) * 0.42, 0.0, 0.55) * wet;
+              // 反射天空：掠射角看到明亮地平线天光，天顶方向是较暗的风暴云底（不再出现死黑洞或假发光团）
+              float ry = clamp(R.y, 0.0, 1.0);
+              float skyBand = 1.0 - smoothstep(0.04, 0.56, ry);
+              vec3 skyLow = vec3(0.070, 0.086, 0.106), skyHor = vec3(0.40, 0.43, 0.46);
+              vec3 skyRefl = mix(skyLow, skyHor, skyBand * skyBand);
+              skyRefl *= 0.66 + 0.62 * cloud;
+              col = mix(col, col * 0.46 + skyRefl * 0.90, clamp(rAmt * 1.08 * (puddle + film * 0.38), 0.0, 0.80));
+              col += vec3(0.040, 0.052, 0.066) * (wet * 0.44 + film * 0.40) * rAmt * (0.9 + 0.2 * cine);
+              col += vec3(0.038, 0.050, 0.064) * clamp(length(ripN) * 0.36, 0.0, 0.48) * puddle;
             }
             // BUILD 51：路灯在水面的真实镜面高光——反射方向与灯方向对齐时产生暖色光柱，涟漪法线会让光斑碎成闪动的光点/光环
             vec3 lampTint = vec3(0.0);
@@ -338,10 +347,11 @@ const SSAOShader = {
               vec3 dl = LP.xyz - wp; float d2 = dot(dl.xz, dl.xz);
               vec3 Ld = normalize(dl);
               float sd = max(dot(R, Ld), 0.0);
-              float gl = pow(sd, 24.0) * 0.42 + pow(sd, 170.0) * 2.6;
-              lampTint += vec3(1.0, 0.69, 0.38) * gl * (30.0 / (d2 + 20.0));
+              float gl = pow(sd, 30.0) * 0.26 + pow(sd, 210.0) * 1.15;
+              lampTint += vec3(1.0, 0.69, 0.38) * gl * (24.0 / (d2 + 36.0));
             }
-            col += lampTint * puddle * wet * ground * (0.50 + 0.08 * cine);
+            // 积水镜面高光 + 湿膜上的柔和暖灯拉丝（像图三：只在真正的积水/湿透处出现克制暖色倒影，不成发光团）
+            col += lampTint * (puddle * wet * 0.62 + film * 0.09) * ground * (0.42 + 0.07 * cine);
           }
         }
       }
@@ -398,6 +408,8 @@ function setupComposer() {
   // BUILD 49：绑定世界空间反射遮罩（积水/井盖/油渍）；无世界纹理时用 1×1 黑纹理兜底
   if (world && world.ssrMaskTex) { ssaoPass.uniforms.tSSRMask.value = world.ssrMaskTex; ssaoPass.uniforms.ssrMaskHalf.value = world.ssrMaskHalf || 160; }
   else { const td = new Uint8Array([0, 0, 0, 255]); const ft = new THREE.DataTexture(td, 1, 1); ft.needsUpdate = true; ssaoPass.uniforms.tSSRMask.value = ft; }
+  if (world && world.wetFieldTex) ssaoPass.uniforms.tWetField.value = world.wetFieldTex;
+  else { const wd = new Uint8Array([0, 0, 0, 255]); const wt = new THREE.DataTexture(wd, 1, 1); wt.needsUpdate = true; ssaoPass.uniforms.tWetField.value = wt; }
   if (world && world.rippleA && world.rippleB) { ssaoPass.uniforms.uRipA.value = world.rippleA; ssaoPass.uniforms.uRipB.value = world.rippleB; }
   { const lp = new Float32Array(32); const src = (world && world.lampRefPos) || []; for (let i = 0; i < Math.min(8, src.length); i++) { lp[i * 4] = src[i][0]; lp[i * 4 + 1] = src[i][1]; lp[i * 4 + 2] = src[i][2]; lp[i * 4 + 3] = 1; } ssaoPass.uniforms.uLampPos.value = lp; }
   composer.addPass(ssaoPass);
@@ -409,6 +421,185 @@ function setupComposer() {
   composer.addPass(new OutputPass());
   gradePass = new ShaderPass(GradeShader);
   composer.addPass(gradePass);
+  initScopeSystem();
+}
+
+// ============================================================
+// BUILD 52 · 真实高倍狙击镜
+//  · 独立 8× 镜内相机渲染到 HDR RT：镜内是真正放大 8 倍的世界画面，镜外主画面保持低倍周边视野
+//  · 圆形镜片画面叠加层（精确对齐 3D 目镜圈位置/半径）+ 精密分划板 + 轻微镜片色散/暗角/反光
+//  · 镜外只做轻微压暗，不产生黑边/黑遮罩
+// ============================================================
+let scopeCam = null, scopeRT = null, scopeLens = null, scopeLensMat = null, scopeShadeEl = null, scopeD = 0.42;
+let _scopeRimTmp = null, _scopeP0 = null, _scopeP1 = null, _scopeV = null, _scopeQ = null;
+function initScopeSystem() {
+  if (scopeLens) return;
+  scopeCam = new THREE.PerspectiveCamera(11.6, 1, camera.near, camera.far);
+  scopeRT = new THREE.WebGLRenderTarget(768, 768, { type: THREE.HalfFloatType, depthBuffer: true, stencilBuffer: false, samples: 0, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter });
+  scopeRT.texture.name = 'ScopeRT';
+  scopeLensMat = new THREE.ShaderMaterial({
+    uniforms: {
+      tScope: { value: scopeRT.texture },
+      uPx: { value: 0.002 },
+      uTime: { value: 0 },
+      uZoom: { value: 1 },
+    },
+    vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+    fragmentShader: `
+      uniform sampler2D tScope; uniform float uPx; uniform float uTime; uniform float uZoom;
+      varying vec2 vUv;
+      float hash21(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+      void main(){
+        vec2 p = vUv * 2.0 - 1.0;
+        float r = length(p);
+        if (r > 1.0) discard;
+        float edgeA = 1.0 - smoothstep(0.982, 1.0, r);
+        if (edgeA <= 0.002) discard;
+        float rr = r * r;
+        // 轻微桶形畸变（镜片边缘收敛）
+        vec2 q = p * (1.0 - 0.016 * rr - 0.010 * rr * rr);
+        vec2 uv = q * 0.5 + 0.5;
+        // 镜片色散：越靠边缘 RGB 分离越明显
+        vec2 dir = r > 1e-4 ? p / r : vec2(0.0);
+        float ca = 0.00022 + 0.0019 * rr;
+        vec3 col;
+        col.r = texture2D(tScope, clamp(uv + dir * ca, vec2(0.002), vec2(0.998))).r;
+        col.g = texture2D(tScope, clamp(uv, vec2(0.002), vec2(0.998))).g;
+        col.b = texture2D(tScope, clamp(uv - dir * ca, vec2(0.002), vec2(0.998))).b;
+        // 镜片光学暗角/边缘阴影/冷色镀膜
+        float vig = smoothstep(1.0, 0.50, r);
+        col *= mix(0.42, 1.035, vig);
+        col *= vec3(0.965, 1.0, 1.03);
+        col *= 1.0 - smoothstep(0.90, 1.0, r) * 0.55;
+        // 镜片边缘细微灰点/微尘
+        float dust = step(0.9992, hash21(floor((p + 1.0) * 190.0)));
+        col += vec3(0.12, 0.14, 0.16) * dust * smoothstep(0.4, 0.92, r) * 0.6;
+        // 内壁弧形高光
+        float ang = dot(normalize(p + vec2(1e-5)), normalize(vec2(-0.55, 0.83)));
+        float glint = smoothstep(0.045, 0.0, abs(r - 0.955)) * smoothstep(0.15, 0.9, ang);
+        col += vec3(0.10, 0.125, 0.15) * glint * 0.55;
+        // ---- 精密玻璃分划板 ----
+        float lw = max(uPx * 1.65, 0.0016);
+        float lwPost = max(uPx * 3.3, 0.0032);
+        float gap = 0.024;
+        float hx = (1.0 - smoothstep(lw, lw * 1.8, abs(p.y))) * smoothstep(gap, gap * 1.7, abs(p.x)) * (1.0 - smoothstep(0.585, 0.635, abs(p.x)));
+        float vy = (1.0 - smoothstep(lw, lw * 1.8, abs(p.x))) * smoothstep(gap, gap * 1.7, abs(p.y)) * (1.0 - smoothstep(0.585, 0.635, abs(p.y)));
+        float ph = (1.0 - smoothstep(lwPost, lwPost * 1.6, abs(p.y))) * smoothstep(0.59, 0.63, abs(p.x)) * (1.0 - smoothstep(0.875, 0.91, abs(p.x)));
+        float pv = (1.0 - smoothstep(lwPost, lwPost * 1.6, abs(p.x))) * smoothstep(0.59, 0.63, abs(p.y)) * (1.0 - smoothstep(0.875, 0.91, abs(p.y)));
+        float ret = clamp(hx + vy + ph + pv, 0.0, 1.0);
+        // 纤细亮边：黑线在暗部/剪影前仍可辨认，但不形成粗白条
+        float halo = (1.0 - smoothstep(lw * 1.2, lw * 2.1, abs(p.y))) * smoothstep(gap * 0.8, gap * 1.45, abs(p.x)) * (1.0 - smoothstep(0.585, 0.64, abs(p.x)));
+        halo += (1.0 - smoothstep(lw * 1.2, lw * 2.1, abs(p.x))) * smoothstep(gap * 0.8, gap * 1.45, abs(p.y)) * (1.0 - smoothstep(0.585, 0.64, abs(p.y)));
+        halo += (1.0 - smoothstep(lwPost * 1.15, lwPost * 1.85, abs(p.y))) * smoothstep(0.59, 0.63, abs(p.x)) * (1.0 - smoothstep(0.875, 0.915, abs(p.x)));
+        halo += (1.0 - smoothstep(lwPost * 1.15, lwPost * 1.85, abs(p.x))) * smoothstep(0.59, 0.63, abs(p.y)) * (1.0 - smoothstep(0.875, 0.915, abs(p.y)));
+        col = mix(col, vec3(0.80, 0.85, 0.88), clamp((halo - ret) * 0.34, 0.0, 1.0));
+        // 密位点与弹坠落点（微亮暖红点，暗部也可见）
+        float drops = 0.0;
+        for (int i = 1; i <= 3; i++) {
+          float yy = -0.14 * float(i);
+          drops += 1.0 - smoothstep(uPx * 1.9, uPx * 3.0, length(vec2(p.x, p.y - yy)));
+        }
+        drops = clamp(drops, 0.0, 1.0);
+        float dots = 0.0;
+        for (int i = 1; i <= 3; i++) {
+          float o = float(i) * 0.135;
+          float dr = max(uPx * 1.7, 0.0018);
+          dots += 1.0 - smoothstep(dr, dr * 1.7, length(p - vec2(o, 0.0)));
+          dots += 1.0 - smoothstep(dr, dr * 1.7, length(p - vec2(-o, 0.0)));
+          dots += 1.0 - smoothstep(dr, dr * 1.7, length(p - vec2(0.0, o)));
+        }
+        dots = clamp(dots, 0.0, 1.0);
+        // 下方弹道下坠刻度（阶梯细线）
+        float drop = 0.0;
+        for (int i = 1; i <= 3; i++) {
+          float yy = -0.14 * float(i);
+          float hw = 0.056 - 0.011 * float(i);
+          drop += (1.0 - smoothstep(lw, lw * 1.8, abs(p.y - yy))) * (1.0 - smoothstep(hw, hw + uPx * 1.5, abs(p.x)));
+        }
+        ret = max(ret, clamp(drop, 0.0, 1.0) * 0.92);
+        col = mix(col, vec3(0.004, 0.006, 0.005), clamp(ret * 0.95, 0.0, 1.0));
+        // 微亮刻度点（暗红照明，克制不抢镜）
+        float illum = clamp(dots * 0.82 + drops * 0.72, 0.0, 1.0);
+        col = mix(col, vec3(0.92, 0.19, 0.10), illum);
+        // 中央照明红点 + 光晕
+        float cd = length(p);
+        float dotGlow = smoothstep(0.042, 0.002, cd);
+        float dotCore = smoothstep(0.016, 0.002, cd);
+        col += vec3(1.0, 0.10, 0.04) * dotGlow * 0.85;
+        col = mix(col, vec3(1.0, 0.30, 0.16), dotCore * 0.96);
+        col = mix(col, vec3(1.0, 0.82, 0.70), smoothstep(0.0065, 0.0015, cd) * 0.85);
+        gl_FragColor = vec4(col, edgeA);
+      }`,
+    transparent: true, depthTest: false, depthWrite: false, side: THREE.DoubleSide, toneMapped: false, fog: false,
+  });
+  scopeLens = new THREE.Mesh(new THREE.CircleGeometry(1, 96), scopeLensMat);
+  scopeLens.name = 'ScopeLensOverlay'; scopeLens.frustumCulled = false; scopeLens.renderOrder = 900; scopeLens.visible = false;
+  camera.add(scopeLens);
+  if (!camera.parent) scene.add(camera);
+  scopeShadeEl = document.getElementById('scopeShade');
+  _scopeRimTmp = new THREE.Quaternion(); _scopeP0 = new THREE.Vector3(); _scopeP1 = new THREE.Vector3(); _scopeV = new THREE.Vector3(); _scopeQ = new THREE.Quaternion();
+  scopeCam.layers.mask = camera.layers.mask;
+}
+
+function updateScopeView(now) {
+  if (!scopeLens) return;
+  const active = gameState === 'playing' && weapons && weapons.scoped && weapons.activeId === 'ax338' && playerModel && playerModel.root.visible && !playerModel.sprinting;
+  const shade = scopeShadeEl;
+  if (!active) {
+    scopeLens.visible = false;
+    if (shade && shade.classList.contains('on')) shade.classList.remove('on');
+    return;
+  }
+  const gun = playerModel.guns && playerModel.guns['ax338'];
+  const rim = gun && gun.root ? gun.root.getObjectByName('RealScopeRim') : null;
+  if (!rim || !gun.pivot.visible) { scopeLens.visible = false; if (shade) shade.classList.remove('on'); return; }
+  // 1) 镜内 RT 尺寸随画质变化（不影响主画面分辨率）
+  const sz = IS_TOUCH ? 448 : (settings.quality === 'cinematic' ? 768 : 640);
+  if (scopeRT.width !== sz) scopeRT.setSize(sz, sz);
+  // 2) 真实 8× 物镜视场（相对基准 FOV）
+  const baseFov = (settings.fov || 78) * Math.PI / 180;
+  const zoom = Math.max(4, Math.min(12, gun.def.scopeZoom || 8));
+  const sf = 2 * Math.atan(Math.tan(baseFov * 0.5) / zoom) * 180 / Math.PI;
+  scopeCam.fov = sf; scopeCam.aspect = 1; scopeCam.near = camera.near; scopeCam.far = camera.far;
+  camera.updateMatrixWorld(true);
+  camera.matrixWorldInverse.copy(camera.matrixWorld).invert();
+  scopeCam.position.setFromMatrixPosition(camera.matrixWorld);
+  scopeCam.quaternion.copy(camera.quaternion);
+  scopeCam.updateProjectionMatrix(); scopeCam.updateMatrixWorld(true);
+  // 3) 渲染镜内世界（隐藏第一人称枪模/手臂与镜片叠加层，避免遮挡）
+  scopeLens.visible = false;
+  playerModel.root.visible = false;
+  const prevTarget = renderer.getRenderTarget();
+  renderer.setRenderTarget(scopeRT);
+  renderer.clear();
+  renderer.render(scene, scopeCam);
+  renderer.setRenderTarget(prevTarget);
+  playerModel.root.visible = true;
+  // 4) 将 3D 目镜圈投影成屏幕上的圆心/半径，镜片叠加层与之精确对齐
+  rim.updateWorldMatrix(true, false);
+  _scopeV.setFromMatrixPosition(rim.matrixWorld);
+  _scopeP0.copy(_scopeV).project(camera);
+  _scopeP1.set(0.0216, 0, 0); rim.localToWorld(_scopeP1); _scopeP1.project(camera);
+  const rY = Math.abs(_scopeP1.y - _scopeP0.y);
+  const rX = Math.abs(_scopeP1.x - _scopeP0.x) * camera.aspect;
+  const rNdc = Math.max(0.03, Math.min(0.80, Math.max(rY, rX)));
+  // 视锥在深度 D 处的半高/半宽
+  const halfH = scopeD * Math.tan(camera.fov * Math.PI / 360);
+  const halfW = halfH * camera.aspect;
+  const lx = _scopeP0.x * halfW, ly = _scopeP0.y * halfH;
+  scopeLens.position.set(lx, ly, -scopeD);
+  const sc = rNdc * halfH * 1.012;
+  scopeLens.scale.set(sc, sc, 1);
+  scopeLens.visible = true;
+  scopeLensMat.uniforms.uPx.value = 1.0 / Math.max(18, rNdc * window.innerHeight * 0.5);
+  scopeLensMat.uniforms.uTime.value = now * 0.001;
+  scopeLensMat.uniforms.uZoom.value = zoom;
+  if (shade) {
+    const sr = clamp(rNdc * 50, 8, 49); // 半径换算为 vh
+    shade.style.setProperty('--sr', sr.toFixed(2) + 'vh');
+    if (!shade.classList.contains('on')) shade.classList.add('on');
+  }
+  window.__scopeDebug = { rNdc: +rNdc.toFixed(3), p0: [+_scopeP0.x.toFixed(3), +_scopeP0.y.toFixed(3)], p1: [+_scopeP1.x.toFixed(3), +_scopeP1.y.toFixed(3)], sc: +sc.toFixed(4), fovMain: +camera.fov.toFixed(2), fovScope: +scopeCam.fov.toFixed(2), rt: scopeRT.width, active: true, rimDist: +_scopeV.distanceTo(camera.position).toFixed(3), rimScale: +(new THREE.Vector3().setFromMatrixScale(rim.matrixWorld).x).toFixed(3), rimPos: _scopeV.toArray().map(v => +v.toFixed(3)), camPos: camera.position.toArray().map(v => +v.toFixed(3)), near: camera.near };
 }
 
 function resize() {
@@ -2322,7 +2513,7 @@ function bindSettingsUI() {
   // 个人配置档案按钮
   $('btnCfgExport').addEventListener('click', () => {
     $('cfgIo').classList.remove('hidden'); $('cfgIoTitle').textContent = '导出配置档案';
-    const code = exportSettingsCode(settings, 51), ta = $('cfgIoText'); ta.value = code; ta.select();
+    const code = exportSettingsCode(settings, 52), ta = $('cfgIoText'); ta.value = code; ta.select();
     setCfgMsg('配置码已生成，正在复制…', true);
     copyCfgText(code).then(copied => setCfgMsg(copied ? '配置码已生成并复制，可粘贴到其他设备导入' : '配置码已生成，点「复制配置码」或「下载 JSON」保存', true));
     audio.mech('ui');
@@ -2334,12 +2525,12 @@ function bindSettingsUI() {
   });
   $('btnCfgClose').addEventListener('click', () => { $('cfgIo').classList.add('hidden'); });
   $('btnCfgCopy').addEventListener('click', () => {
-    const ta = $('cfgIoText'); if (!ta.value.trim()) { ta.value = exportSettingsCode(settings, 51); }
+    const ta = $('cfgIoText'); if (!ta.value.trim()) { ta.value = exportSettingsCode(settings, 52); }
     copyCfgText(ta.value).then(ok => setCfgMsg(ok ? '已复制到剪贴板' : '复制失败，请长按 / 手动全选复制', ok));
   });
   $('btnCfgDownload').addEventListener('click', () => {
     try {
-      const blob = new Blob([exportSettingsJson(settings, 51)], { type: 'application/json' });
+      const blob = new Blob([exportSettingsJson(settings, 52)], { type: 'application/json' });
       const d = new Date(), p = (n) => String(n).padStart(2, '0');
       const name = `blacksite-profile-BUILD49-${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}.json`;
       const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name;
@@ -2773,6 +2964,7 @@ function stepGame(dt, now) {
 
 function render(now) {
   if (audio && audio.updateListener) { try { audio.updateListener(camera); } catch (e) { } }
+  updateScopeView(now || performance.now());
   renderer.clear();
   if (composer && composerOn) {
     camera.updateMatrixWorld(true);

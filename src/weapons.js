@@ -64,7 +64,7 @@ export const WEAPONS = {
     unlockLv: 9,
     rpm: 44, dmg: 175, headMul: 2.8, pellets: 1, mag: 5, reserve: 25, reload: 2.8,
     hipSpread: 0.06, adsSpread: 0.0004, moveSpread: 0.03, bloom: 0, maxBloom: 0,
-    recoilPitch: 0.075, recoilYaw: 0.02, kick: 3.0, adsFov: 36, adsTime: 0.3,
+    recoilPitch: 0.075, recoilYaw: 0.02, kick: 3.0, adsFov: 46, adsTime: 0.3, scopeZoom: 8,
     hipPos: [0.195, -0.192, -0.41], hipRot: [0.015, 0.01, 0.0], adsEyeZ: -0.150, flashSize: 0.16,
     desc: '真实 3D 高倍光学瞄准镜，举枪贴镜即瞄，一枪定音。',
   },

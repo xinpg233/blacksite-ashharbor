@@ -469,7 +469,7 @@ body.touch .kf-w svg{width:31px;height:13px}
   #hudBC{bottom:calc(10px + var(--safe-b))}
 }
 body.touch.editmode #hudBR, body.touch.editmode #hudTL, body.touch.editmode #hudTR, body.touch.editmode #minimapWrap, body.touch.editmode #hudTop{opacity:.25}
-/* BUILD 54：辅助武器栏（无人机）+ 开发者模式 */
+/* BUILD 55：辅助武器栏（无人机）+ 开发者模式 */
 #auxBar{display:flex;align-items:center;justify-content:flex-end;gap:6px;margin-top:6px;pointer-events:auto}
 #auxBar .aux-lab{font-size:10px;letter-spacing:1px;color:#9c927f}
 #auxChips{display:flex;gap:4px}
@@ -510,7 +510,7 @@ body.touch .wchip{font-size:9px}
   setTimeout(function(){ try{ var t=document.getElementById('loadText'); if(t && !window.__ready && t.textContent.indexOf('出错')<0){ t.textContent='加载较慢，请检查网络（点此刷新重试）'; t.style.cursor='pointer'; t.onclick=function(){ location.reload(); }; } }catch(e){} }, 20000);
 })();
 </script>
-<script type="importmap">{"imports":{"three":"./vendor/three.module.js","three/addons/":"./vendor/jsm/","app/world":"./src/world.js?v=54","app/weapons":"./src/weapons.js?v=54","app/player":"./src/player.js?v=54","app/enemies":"./src/enemies.js?v=54","app/audio":"./src/audio.js?v=54","app/settings":"./src/settings.js?v=54","addons/postprocessing/MaskPass.js":"./vendor/jsm/postprocessing/MaskPass.js","addons/postprocessing/Pass.js":"./vendor/jsm/postprocessing/Pass.js","addons/postprocessing/ShaderPass.js":"./vendor/jsm/postprocessing/ShaderPass.js","addons/shaders/CopyShader.js":"./vendor/jsm/shaders/CopyShader.js","addons/shaders/LuminosityHighPassShader.js":"./vendor/jsm/shaders/LuminosityHighPassShader.js","addons/shaders/OutputShader.js":"./vendor/jsm/shaders/OutputShader.js","addons/utils/BufferGeometryUtils.js":"./vendor/jsm/utils/BufferGeometryUtils.js","addons/utils/SkeletonUtils.js":"./vendor/jsm/utils/SkeletonUtils.js"}}</script>
+<script type="importmap">{"imports":{"three":"./vendor/three.module.js","three/addons/":"./vendor/jsm/","app/world":"./src/world.js?v=55","app/weapons":"./src/weapons.js?v=55","app/player":"./src/player.js?v=55","app/enemies":"./src/enemies.js?v=55","app/audio":"./src/audio.js?v=55","app/settings":"./src/settings.js?v=55","addons/postprocessing/MaskPass.js":"./vendor/jsm/postprocessing/MaskPass.js","addons/postprocessing/Pass.js":"./vendor/jsm/postprocessing/Pass.js","addons/postprocessing/ShaderPass.js":"./vendor/jsm/postprocessing/ShaderPass.js","addons/shaders/CopyShader.js":"./vendor/jsm/shaders/CopyShader.js","addons/shaders/LuminosityHighPassShader.js":"./vendor/jsm/shaders/LuminosityHighPassShader.js","addons/shaders/OutputShader.js":"./vendor/jsm/shaders/OutputShader.js","addons/utils/BufferGeometryUtils.js":"./vendor/jsm/utils/BufferGeometryUtils.js","addons/utils/SkeletonUtils.js":"./vendor/jsm/utils/SkeletonUtils.js"}}</script>
 </head>
 <body>
 <div id="app">
@@ -604,7 +604,7 @@ body.touch .wchip{font-size:9px}
   <!-- ================= 暂停 / 设置 / 改装 ================= -->
   <div id="pause" class="overlay hidden">
     <div class="ov-box">
-      <div class="ov-title" id="pauseTitle">已暂停 <small id="pauseSub">ASH HARBOR · 灰烬港区 · BUILD 54</small></div>
+      <div class="ov-title" id="pauseTitle">已暂停 <small id="pauseSub">ASH HARBOR · 灰烬港区 · BUILD 55</small></div>
       <div class="pause-grid">
         <div class="pause-nav">
           <button class="btn active" data-pane="main" id="navMain">继续游戏</button>
@@ -754,13 +754,13 @@ body.touch .wchip{font-size:9px}
     <h1>黑域协议 <em>BLACKSITE</em></h1>
     <div id="loadTrack"><div id="loadBar"></div></div>
     <div id="loadText">正在接入灰烬港区…</div>
-    <div id="loadVer">BUILD 54</div>
+    <div id="loadVer">BUILD 55</div>
   </div>
 
   <div id="toast"></div>
   <div id="rotateHint"><div class="ico">▭</div><div>建议横屏游玩 · 获得完整视野与操作空间</div></div>
 </div>
-<script type="module" src="./src/main.js?v=54"></script>
+<script type="module" src="./src/main.js?v=55"></script>
   <!-- ================= 开发者模式 ================= -->
   <div id="devPanel" class="overlay hidden" style="z-index:60">
     <div class="ov-box dev-box">

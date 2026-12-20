@@ -425,13 +425,14 @@ function setupComposer() {
 }
 
 // ============================================================
-// BUILD 54 · 枪上真实光学狙击镜
+// BUILD 55 · 枪上真实光学狙击镜
 //  · 开镜时主相机切到真实 8× 光学视场（2*atan(tan(baseFov/2)/zoom)），整个场景（含阴影/水坑/反射/涟漪）
 //    都通过正常渲染管线统一放大，不再绕过 SSR/后期
 //  · 枪身+镜筒+手套+袖子用独立 FOV46 viewmodel 相机叠加渲染（layer 2），狙击镜直接长在枪上、下方保留枪身
 //  · 分划板与轻微镜片暗角改成 2D 叠加画布：细十字+双粗柱+密位点+红点，无独立镜片、无整屏黑边遮挡
 // ============================================================
 let vmCam = null, scopeReticleCv = null, scopeReticleCtx = null, scopeActiveNow = false;
+let scopeCam = null, scopeRT = null, scopeOverlayScene = null, scopeOverlayCam = null, scopeOverlayMat = null, scopeAlphaTex = null, scopeAlphaCanvas = null, _scopeAlphaKey = '';
 let _scopeWinW = 0, _scopeWinH = 0, _scopeRetDpr = 1, _scopeDebugTmp = null;
 
 function initScopeSystem() {
@@ -441,12 +442,41 @@ function initScopeSystem() {
   if (!camera.parent) scene.add(camera);
   camera.layers.enable(2);
   scene.traverse(o => { if (o.isLight) o.layers.enable(2); });
+  // BUILD 55：狙击镜画中画 —— 中心大圆镜片显示 8× 光学放大世界（不含枪/手），圆外保持 1× 正常视野（含枪身/手/镜筒）
+  scopeCam = new THREE.PerspectiveCamera(12, 16 / 9, 0.08, 900);
+  scopeCam.layers.set(0); // 只渲染世界 layer 0，第一人称枪模/手臂在 layer 2，镜内不会出现枪轨
+  scopeRT = new THREE.WebGLRenderTarget(1024, 576, { minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, depthBuffer: true, stencilBuffer: false });
+  scopeRT.texture.generateMipmaps = false;
+  scopeAlphaCanvas = document.createElement('canvas'); scopeAlphaCanvas.width = scopeAlphaCanvas.height = 512;
+  scopeAlphaTex = new THREE.CanvasTexture(scopeAlphaCanvas); scopeAlphaTex.colorSpace = THREE.NoColorSpace; scopeAlphaTex.minFilter = THREE.LinearFilter; scopeAlphaTex.magFilter = THREE.LinearFilter; scopeAlphaTex.generateMipmaps = false;
+  scopeOverlayScene = new THREE.Scene();
+  scopeOverlayCam = new THREE.OrthographicCamera(-1, 1, 1, -1, -1, 1);
+  scopeOverlayMat = new THREE.MeshBasicMaterial({ map: scopeRT.texture, alphaMap: scopeAlphaTex, transparent: true, depthTest: false, depthWrite: false, toneMapped: true, fog: false });
+  const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), scopeOverlayMat); quad.frustumCulled = false; scopeOverlayScene.add(quad);
   scopeReticleCv = document.createElement('canvas');
   scopeReticleCv.id = 'scopeReticleCanvas';
   scopeReticleCv.style.cssText = 'position:fixed;left:0;top:0;width:100vw;height:100vh;pointer-events:none;z-index:4;display:none;';
   document.body.appendChild(scopeReticleCv);
   scopeReticleCtx = scopeReticleCv.getContext('2d');
   _scopeDebugTmp = new THREE.Vector3();
+}
+
+// 圆形镜片 alpha 遮罩：按屏幕宽高比在 UV 空间画正圆（直径 = 0.62×屏高 的半径 → 1.24×屏高，上下略微出画）
+function updateScopeAlphaMask(aspect, rH) {
+  const key = aspect.toFixed(3) + '|' + rH.toFixed(3);
+  if (key === _scopeAlphaKey || !scopeAlphaCanvas) return;
+  _scopeAlphaKey = key;
+  const S = scopeAlphaCanvas.width, g = scopeAlphaCanvas.getContext('2d');
+  g.fillStyle = '#000'; g.fillRect(0, 0, S, S);
+  const img = g.getImageData(0, 0, S, S), d = img.data;
+  for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+    const u = (x + 0.5) / S - 0.5, v = (y + 0.5) / S - 0.5;
+    const dist = Math.sqrt((u * aspect) * (u * aspect) + v * v);
+    const edge = 1.2 / S;
+    const a = Math.max(0, Math.min(1, (rH - dist) / edge + 0.5));
+    const i = (y * S + x) * 4; d[i] = d[i + 1] = d[i + 2] = Math.round(a * 255); d[i + 3] = 255;
+  }
+  g.putImageData(img, 0, 0); scopeAlphaTex.needsUpdate = true;
 }
 
 function resizeScopeReticle() {
@@ -456,6 +486,7 @@ function resizeScopeReticle() {
   scopeReticleCv.style.width = w + 'px'; scopeReticleCv.style.height = h + 'px';
   if (scopeReticleCv.width !== pw || scopeReticleCv.height !== ph) { scopeReticleCv.width = pw; scopeReticleCv.height = ph; }
   _scopeWinW = w; _scopeWinH = h; _scopeRetDpr = dpr;
+  if (scopeRT) { const sx = Math.max(2, Math.round(w * Math.min(1.5, dpr) * 0.8)), sy = Math.max(2, Math.round(h * Math.min(1.5, dpr) * 0.8)); scopeRT.setSize(sx, sy); }
 }
 
 let _scopeLensR = 0;
@@ -464,60 +495,44 @@ function drawScopeReticle(R) {
   if (!_scopeWinW || _scopeWinW !== window.innerWidth || _scopeWinH !== window.innerHeight) resizeScopeReticle();
   const w = _scopeWinW, h = _scopeWinH, dpr = _scopeRetDpr;
   g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, w, h);
-  // BUILD 54：大直径圆形光学镜筒（直径约 1.22×屏高，上下略超出画面），镜外全黑，镜内全屏 8× 世界 + 分划
-  const cx = w * 0.5, cy = h * 0.50, rr = Math.max(90, h * 0.61), soft = Math.max(5, h * 0.010);
-  g.save(); g.fillStyle = '#020304'; g.fillRect(0, 0, w, h);
-  // 在黑色镜筒遮罩上开一个带柔和内沿的圆形通光孔：露出下方 WebGL 的 8× 世界与枪身叠加层
-  g.globalCompositeOperation = 'destination-out';
-  const hole = g.createRadialGradient(cx, cy, Math.max(1, rr - soft), cx, cy, rr);
-  hole.addColorStop(0, 'rgba(0,0,0,1)'); hole.addColorStop(0.72, 'rgba(0,0,0,1)'); hole.addColorStop(1, 'rgba(0,0,0,0)');
-  g.fillStyle = hole; g.beginPath(); g.arc(cx, cy, rr, 0, 6.2832); g.fill();
-  g.globalCompositeOperation = 'source-over';
-  g.restore();
-  // 镜内：全部裁剪在圆形镜片里
+  // BUILD 55：透明画布，只画镜片内的分划/暗角与镜筒边圈 —— 圆外完全透明，露出下方 1× 未放大场景和枪身
+  const cx = w * 0.5, cy = h * 0.50, rr = Math.max(90, h * 0.62);
+  updateScopeAlphaMask(w / h, rr / h);
   g.save(); g.beginPath(); g.arc(cx, cy, rr - 1.5, 0, 6.2832); g.clip();
-  // 镜片边缘暗角 + 黑圈压边（真实目镜的边缘失光）
-  const rim = g.createRadialGradient(cx, cy, rr * 0.72, cx, cy, rr);
-  rim.addColorStop(0, 'rgba(0,0,0,0)'); rim.addColorStop(0.72, 'rgba(0,0,0,0.05)'); rim.addColorStop(0.92, 'rgba(0,0,0,0.40)'); rim.addColorStop(1, 'rgba(0,0,0,0.92)');
+  const rim = g.createRadialGradient(cx, cy, rr * 0.78, cx, cy, rr);
+  rim.addColorStop(0, 'rgba(0,0,0,0)'); rim.addColorStop(0.76, 'rgba(0,0,0,0.04)'); rim.addColorStop(0.93, 'rgba(0,0,0,0.34)'); rim.addColorStop(1, 'rgba(0,0,0,0.90)');
   g.fillStyle = rim; g.fillRect(0, 0, w, h);
   const gap = Math.max(6, rr * 0.016), lw = Math.max(1.1, Math.min(1.7, h / 560)), postW = Math.max(3.0, rr * 0.011), postStart = rr * 0.66;
   const drawH = (x0, x1, y, width, style) => { g.strokeStyle = style; g.lineWidth = width; g.beginPath(); g.moveTo(x0, y); g.lineTo(x1, y); g.stroke(); };
   const drawV = (x, y0, y1, width, style) => { g.strokeStyle = style; g.lineWidth = width; g.beginPath(); g.moveTo(x, y0); g.lineTo(x, y1); g.stroke(); };
   const halo = 'rgba(225,232,236,0.22)', ink = 'rgba(3,5,5,0.95)';
-  // 细十字（贯穿整个镜片，中心为红点留缺口）
   drawH(cx - rr, cx - gap, cy, lw + 1.8, halo); drawH(cx + gap, cx + rr, cy, lw + 1.8, halo);
   drawV(cx, cy - rr, cy - gap, lw + 1.8, halo); drawV(cx, cy + gap, cy + rr, lw + 1.8, halo);
   drawH(cx - rr, cx - gap, cy, lw, ink); drawH(cx + gap, cx + rr, cy, lw, ink);
   drawV(cx, cy - rr, cy - gap, lw, ink); drawV(cx, cy + gap, cy + rr, lw, ink);
-  // 外侧粗柱（四向粗定位线）
   drawH(cx - rr, cx - postStart, cy, postW + 1.8, halo); drawH(cx + postStart, cx + rr, cy, postW + 1.8, halo);
   drawV(cx, cy - rr, cy - postStart, postW + 1.8, halo); drawV(cx, cy + postStart, cy + rr, postW + 1.8, halo);
   drawH(cx - rr, cx - postStart, cy, postW, ink); drawH(cx + postStart, cx + rr, cy, postW, ink);
   drawV(cx, cy - rr, cy - postStart, postW, ink); drawV(cx, cy + postStart, cy + rr, postW, ink);
-  // 密位点（暖红微亮）
   const dr = Math.max(1.7, h / 430); g.fillStyle = 'rgba(238,74,42,0.94)';
-  for (let i = 1; i <= 3; i++) {
-    for (const k of [-1, 1]) {
-      g.beginPath(); g.arc(cx + k * rr * 0.11 * i, cy, dr, 0, 6.283); g.fill();
-      g.beginPath(); g.arc(cx, cy + k * rr * 0.11 * i, dr, 0, 6.283); g.fill();
-    }
+  for (let i = 1; i <= 3; i++) for (const k of [-1, 1]) {
+    g.beginPath(); g.arc(cx + k * rr * 0.11 * i, cy, dr, 0, 6.283); g.fill();
+    g.beginPath(); g.arc(cx, cy + k * rr * 0.11 * i, dr, 0, 6.283); g.fill();
   }
-  // 下方弹道下坠阶梯线
   g.strokeStyle = 'rgba(3,5,5,0.92)'; g.lineWidth = Math.max(1.0, lw * 0.9); g.fillStyle = 'rgba(238,74,42,0.92)';
   for (let i = 1; i <= 4; i++) { const yy = cy + rr * 0.105 * i; const hw = rr * (0.075 - 0.012 * i); g.beginPath(); g.moveTo(cx - hw, yy); g.lineTo(cx + hw, yy); g.stroke(); g.beginPath(); g.arc(cx, yy, dr * 0.88, 0, 6.283); g.fill(); }
-  // 左右风偏刻度
   g.strokeStyle = 'rgba(3,5,5,0.86)'; g.lineWidth = Math.max(0.9, lw * 0.85);
   for (let i = 1; i <= 4; i++) { const xx = cx + rr * 0.11 * i, hh = rr * 0.035; g.beginPath(); g.moveTo(xx, cy - hh); g.lineTo(xx, cy + hh); g.stroke(); g.beginPath(); g.moveTo(cx - xx + 2 * cx, cy - hh); g.lineTo(cx - xx + 2 * cx, cy + hh); g.stroke(); }
-  // 中心红点：光晕 + 核心高光
   const gr = Math.max(8, rr * 0.030), glow = g.createRadialGradient(cx, cy, 0, cx, cy, gr);
   glow.addColorStop(0, 'rgba(255,64,32,0.94)'); glow.addColorStop(0.46, 'rgba(255,48,20,0.34)'); glow.addColorStop(1, 'rgba(255,40,16,0)');
   g.fillStyle = glow; g.beginPath(); g.arc(cx, cy, gr, 0, 6.283); g.fill();
   g.fillStyle = 'rgba(255,88,50,0.98)'; g.beginPath(); g.arc(cx, cy, Math.max(2.0, rr * 0.0075), 0, 6.283); g.fill();
   g.fillStyle = 'rgba(255,232,212,0.95)'; g.beginPath(); g.arc(cx, cy, Math.max(0.9, rr * 0.0028), 0, 6.283); g.fill();
   g.restore();
-  // 镜筒最外圈压边（细黑环 + 一圈极弱金属反光，强化“真实目镜”边界）
-  g.strokeStyle = 'rgba(0,0,0,0.96)'; g.lineWidth = Math.max(5, h * 0.011); g.beginPath(); g.arc(cx, cy, rr, 0, 6.283); g.stroke();
-  g.strokeStyle = 'rgba(78,84,86,0.20)'; g.lineWidth = Math.max(1.2, h * 0.0022); g.beginPath(); g.arc(cx, cy, rr - Math.max(3, h * 0.006), 0, 6.283); g.stroke();
+  // 镜筒边圈（镜筒壁厚度）：外黑环 + 外沿细金属高光 + 内沿一线反光，圆外仍是 1× 场景
+  g.strokeStyle = 'rgba(4,5,6,0.98)'; g.lineWidth = Math.max(7, h * 0.014); g.beginPath(); g.arc(cx, cy, rr + Math.max(1, h * 0.003), 0, 6.283); g.stroke();
+  g.strokeStyle = 'rgba(120,126,124,0.34)'; g.lineWidth = Math.max(1.2, h * 0.0024); g.beginPath(); g.arc(cx, cy, rr + Math.max(4, h * 0.008), 0, 6.283); g.stroke();
+  g.strokeStyle = 'rgba(185,192,190,0.22)'; g.lineWidth = Math.max(1.0, h * 0.0018); g.beginPath(); g.arc(cx, cy, rr - Math.max(2, h * 0.004), 0, 6.283); g.stroke();
   _scopeLensR = rr;
 }
 
@@ -535,27 +550,21 @@ function updateScopeView(now) {
   const def = gun.def, baseFov = (settings.fov || 78);
   const zoom = Math.max(4, Math.min(12, def.scopeZoom || 8));
   const optFov = 2 * Math.atan(Math.tan(baseFov * Math.PI / 360) / zoom) * 180 / Math.PI;
-  if (Math.abs(camera.fov - optFov) > 0.01) { camera.fov = optFov; camera.updateProjectionMatrix(); }
   camera.updateMatrixWorld(true);
-  // 独立 viewmodel 相机：与主相机同机位同朝向，FOV46 叠加渲染枪身/镜筒/手套/袖子（layer 2）
-  vmCam.position.copy(camera.position); vmCam.quaternion.copy(camera.quaternion);
-  vmCam.aspect = camera.aspect; vmCam.fov = 46; vmCam.near = Math.max(0.06, camera.near); vmCam.far = 40; // near 与主相机一致，裁掉紧贴镜头内侧的身体/头盔内壁，避免灰屏
-  vmCam.updateProjectionMatrix(); vmCam.updateMatrixWorld(true); vmCam.matrixWorldInverse.copy(vmCam.matrixWorld).invert();
-  // 用枪上 Optic_Socket 估算目镜玻璃开口的屏幕半径，供 2D 分划板贴合真实镜筒
-  let ringPx = window.innerHeight * 0.34, ringNdc = 0.34, ringDbg = null;
-  const optic = gun.optic || (gun.root && gun.root.getObjectByName('Optic_Socket'));
-  if (optic) {
-    optic.updateWorldMatrix(true, false);
-    const v0 = new THREE.Vector3().setFromMatrixPosition(optic.matrixWorld).project(vmCam);
-    const v1 = new THREE.Vector3(0.072, 0, 0).applyMatrix4(optic.matrixWorld).project(vmCam);
-    const rN = Math.abs(v1.y - v0.y) * 0.5;
-    if (isFinite(rN) && rN > 0.03) { ringNdc = rN; ringPx = rN * window.innerHeight * 0.5; }
-    ringDbg = { p0: [+v0.x.toFixed(3), +v0.y.toFixed(3)], p1: [+v1.x.toFixed(3), +v1.y.toFixed(3)], ringNdc: +ringNdc.toFixed(3), ringPx: +ringPx.toFixed(1) };
+  // 枪模叠加相机：与主相机同机位同朝向，FOV46 渲染 layer2 的枪身/护木/手套/袖子（只在圆外 1× 周边可见）
+  if (vmCam) {
+    vmCam.position.copy(camera.position); vmCam.quaternion.copy(camera.quaternion);
+    vmCam.aspect = camera.aspect; vmCam.fov = 46; vmCam.near = Math.max(0.06, camera.near); vmCam.far = 40;
+    vmCam.updateProjectionMatrix(); vmCam.updateMatrixWorld(true); vmCam.matrixWorldInverse.copy(vmCam.matrixWorld).invert();
   }
-  window.__scopeRing = ringDbg || { fallback: true, ringPx: +ringPx.toFixed(1) };
-  // BUILD 54c：贴眼式瞄准镜视野——分划板按屏幕尺寸铺满（镜筒圆超出视野，不再是画面中央的小圆框）
-  if (scopeReticleCv) { if (scopeReticleCv.style.display !== 'block') scopeReticleCv.style.display = 'block'; drawScopeReticle(window.innerHeight * 0.61); }
-  window.__scopeDebug = { active: true, fovMain: +camera.fov.toFixed(3), opticalFov: +optFov.toFixed(3), zoom, baseFov, fovVm: vmCam.fov, ringPx: +ringPx.toFixed(1), gunVisible: true, opticVisible: true, overlays: 'circularLensBig+8xWorld+gunOverlay+reticle', lensR: +(_scopeLensR || window.innerHeight * 0.61).toFixed(1), near: camera.near };
+  // 8× 镜内相机：与主相机同机位同朝向，只渲染世界（不含枪模/手），输出到 scopeRT 供圆形镜片采样
+  if (scopeCam) {
+    scopeCam.position.copy(camera.position); scopeCam.quaternion.copy(camera.quaternion);
+    scopeCam.aspect = camera.aspect; scopeCam.fov = optFov; scopeCam.near = camera.near; scopeCam.far = camera.far * 4;
+    scopeCam.updateProjectionMatrix(); scopeCam.updateMatrixWorld(true); scopeCam.matrixWorldInverse.copy(scopeCam.matrixWorld).invert();
+  }
+  if (scopeReticleCv) { if (scopeReticleCv.style.display !== 'block') scopeReticleCv.style.display = 'block'; drawScopeReticle(window.innerHeight * 0.62); }
+  window.__scopeDebug = { active: true, fovMain: +camera.fov.toFixed(3), opticalFov: +optFov.toFixed(3), zoom, baseFov, overlays: 'pictureInPictureBigLens+1xPeriphery+8xLensWorld+unzoomedGunOutside', lensR: +(_scopeLensR || window.innerHeight * 0.62).toFixed(1), near: camera.near };
   return true;
 }
 
@@ -1840,7 +1849,7 @@ function refreshWeaponBar() {
   });
   refreshAuxBar();
 }
-// BUILD 54：辅助武器栏（无人机改装成栏位武器：可像武器一样部署 / 收回，并受开发者模式直接控制）
+// BUILD 55：辅助武器栏（无人机改装成栏位武器：可像武器一样部署 / 收回，并受开发者模式直接控制）
 function refreshAuxBar() {
   const box = $('auxChips'); if (!box) return;
   const d = combat.drone; const keyTxt = keyShort(settings.keys['aux1']);
@@ -2493,7 +2502,7 @@ function bindSettingsUI() {
   // 个人配置档案按钮
   $('btnCfgExport').addEventListener('click', () => {
     $('cfgIo').classList.remove('hidden'); $('cfgIoTitle').textContent = '导出配置档案';
-    const code = exportSettingsCode(settings, 54), ta = $('cfgIoText'); ta.value = code; ta.select();
+    const code = exportSettingsCode(settings, 55), ta = $('cfgIoText'); ta.value = code; ta.select();
     setCfgMsg('配置码已生成，正在复制…', true);
     copyCfgText(code).then(copied => setCfgMsg(copied ? '配置码已生成并复制，可粘贴到其他设备导入' : '配置码已生成，点「复制配置码」或「下载 JSON」保存', true));
     audio.mech('ui');
@@ -2505,12 +2514,12 @@ function bindSettingsUI() {
   });
   $('btnCfgClose').addEventListener('click', () => { $('cfgIo').classList.add('hidden'); });
   $('btnCfgCopy').addEventListener('click', () => {
-    const ta = $('cfgIoText'); if (!ta.value.trim()) { ta.value = exportSettingsCode(settings, 54); }
+    const ta = $('cfgIoText'); if (!ta.value.trim()) { ta.value = exportSettingsCode(settings, 55); }
     copyCfgText(ta.value).then(ok => setCfgMsg(ok ? '已复制到剪贴板' : '复制失败，请长按 / 手动全选复制', ok));
   });
   $('btnCfgDownload').addEventListener('click', () => {
     try {
-      const blob = new Blob([exportSettingsJson(settings, 54)], { type: 'application/json' });
+      const blob = new Blob([exportSettingsJson(settings, 55)], { type: 'application/json' });
       const d = new Date(), p = (n) => String(n).padStart(2, '0');
       const name = `blacksite-profile-BUILD49-${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}.json`;
       const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name;
@@ -2704,7 +2713,7 @@ window.addEventListener('keydown', (e) => {
   else if (gameState === 'levelup') { if (e.code === 'Digit1') chooseCard(0); else if (e.code === 'Digit2') chooseCard(1); else if (e.code === 'Digit3') chooseCard(2); }
 });
 // ============================================================
-//  BUILD 54：开发者模式（加成 / 升级进度 / 武器技能 / 无人机开关）
+//  BUILD 55：开发者模式（加成 / 升级进度 / 武器技能 / 无人机开关）
 // ============================================================
 const devUI = { built: false };
 function devClampInt(v, a, b) { const n = Math.round(Number(v)); return Number.isFinite(n) ? Math.max(a, Math.min(b, n)) : a; }
@@ -3043,15 +3052,10 @@ function updateCamera(dt) {
   // FOV：基础 + 冲刺 + 开镜（第一人称按各枪 adsFov）
   const baseFov = settings.fov;
   const def = currentDef();
-  const adsFov = def.adsFov * (baseFov / 78);
+  let adsFov = def.adsFov * (baseFov / 78);
+  if (def.sight === 'scope') adsFov = baseFov; // BUILD 55：狙击主画面保持 1× 未放大，倍率只在画中画镜片里
   let fov = lerp(baseFov + (combat.sprinting ? 3.0 : 0) + (player.crouch > 0.5 ? -1.0 : 0) + (combat.overT > 0 ? 2 : 0), adsFov, ads);
-  // BUILD 54：狙击枪进入开镜时主相机平滑切入真实光学倍率（8× → 约 11.5°），全场景统一放大
-  if (def.sight === 'scope') {
-    const zoom = clamp(def.scopeZoom || 8, 4, 12);
-    const optFov = 2 * Math.atan(Math.tan(baseFov * Math.PI / 360) / zoom) * 180 / Math.PI;
-    const sk = smoothstep(clamp(((weapons.adsBlend || 0) - 0.55) / 0.19, 0, 1));
-    fov = lerp(fov, optFov, sk);
-  }
+  // BUILD 55：主相机保持 1× 正常视场（狙击放大只发生在画中画镜片里，圆外保持未放大的边视野）
   fov += fovKick; fovKick *= Math.max(0, 1 - dt * 6);
   if (Math.abs(camera.fov - fov) > 0.01) { camera.fov = fov; camera.updateProjectionMatrix(); }
 }
@@ -3097,7 +3101,7 @@ function stepGame(dt, now) {
 function render(now) {
   if (audio && audio.updateListener) { try { audio.updateListener(camera); } catch (e) { } }
   const _scopeOn = updateScopeView(now || performance.now());
-  // 主相机世界通道不渲染第一人称视图模型（layer 2）；开镜时由 vmCam 单独叠加渲染枪身/镜筒/手臂
+  // BUILD 55：开镜时主相机只渲染 1× 世界（layer0），再用 vmCam(FOV46) 叠加枪身/手（layer2），最后叠加圆形 8× 镜片
   if (_scopeOn) camera.layers.disable(2); else camera.layers.enable(2);
   renderer.clear();
   if (composer && composerOn) {
@@ -3130,12 +3134,19 @@ function render(now) {
   } else {
     renderer.render(scene, camera);
   }
-  // BUILD 54：狙击开镜 —— 8× 光学变焦全场景渲染完成后，叠加渲染枪上镜筒/枪身/手套/袖子（不参与光学变焦的 viewmodel 通道）
-  if (_scopeOn && vmCam && !window.__noScopeOverlay) {
-    const prevAutoClear = renderer.autoClear, prevShadowAuto = renderer.shadowMap.autoUpdate, prevBg = scene.background;
-    renderer.autoClear = false; renderer.shadowMap.autoUpdate = false; scene.background = null; // 不重绘天空背景，只把枪身/镜筒/手臂叠到已渲染好的 8× 世界画面上
-    renderer.setRenderTarget(null); renderer.clearDepth();
-    renderer.render(scene, vmCam);
+  // BUILD 55：狙击开镜画中画
+  //  ① 主画面已是 1× 未放大世界；用 vmCam(FOV46) 把长在枪上的枪身/护木/手套叠加到 1× 周边（不参与放大）
+  //  ② 把 8× 世界渲染到 scopeRT（layer0，不含枪/手），以圆形大镜片叠在最上层 —— 圆内纯净放大视野，圆外 1× 周边+枪身
+  if (_scopeOn && vmCam && scopeCam && scopeRT && scopeOverlayScene && !window.__noScopeOverlay) {
+    const prevAutoClear = renderer.autoClear, prevShadowAuto = renderer.shadowMap.autoUpdate, prevBg = scene.background, prevRT = renderer.getRenderTarget();
+    renderer.autoClear = false; renderer.shadowMap.autoUpdate = false; scene.background = null;
+    renderer.setRenderTarget(prevRT || null); renderer.clearDepth();
+    renderer.render(scene, vmCam); // 枪身/手（layer2）叠在 1× 周边
+    renderer.autoClear = true;
+    renderer.setRenderTarget(scopeRT); renderer.clear(); renderer.render(scene, scopeCam); // 8× 镜内世界（不含 layer2 枪模）
+    renderer.setRenderTarget(prevRT || null);
+    renderer.autoClear = false;
+    renderer.render(scopeOverlayScene, scopeOverlayCam); // 圆形镜片覆盖在最上层，挡住圆内的枪身部分
     scene.background = prevBg; renderer.shadowMap.autoUpdate = prevShadowAuto; renderer.autoClear = prevAutoClear;
   }
 }
@@ -3172,7 +3183,7 @@ async function boot() {
     enemies = new EnemySystem(scene, world, { isMobile: IS_TOUCH, skinOk: /[?&]skin=1/.test(location.search) || (!!renderer.capabilities.floatVertexTextures && !IS_TOUCH && !/[?&]skin=0/.test(location.search)) });
     await enemies.load((p) => setLoad(0.84 + p * 0.1, '生成敌对单位…'));
     enemies.preload(scene);
-    scene.traverse(o => { if (o.isLight) o.layers.enable(2); }); // BUILD 54：狙击开镜 viewmodel 叠加通道（layer 2）也要吃到场景灯光
+    scene.traverse(o => { if (o.isLight) o.layers.enable(2); }); // BUILD 55：狙击开镜 viewmodel 叠加通道（layer 2）也要吃到场景灯光
     try { renderer.compile(scene, camera); } catch (err) { }
     setLoad(0.95, '校准渲染管线…');
     enemies.onPlayerHit = (dmg, e) => damagePlayer(dmg, e);

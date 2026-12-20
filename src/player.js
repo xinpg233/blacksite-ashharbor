@@ -8,7 +8,7 @@
 // ============================================================
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { buildFPGloves, buildFPSleeve, collapseOriginalHands, stripOriginalForearms } from './fp_hands.js?v=54';
+import { buildFPGloves, buildFPSleeve, collapseOriginalHands, stripOriginalForearms } from './fp_hands.js?v=55';
 
 const V3 = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -76,7 +76,7 @@ export class PlayerModel {
     this.firstPerson = true;
     this._eyeBobT = 0; this._lookSwayX = 0; this._lookSwayY = 0; this._strafeRoll = 0; this._stepBob = 0;
     this._tmpQ = new THREE.Quaternion();
-    this._hipTune = { x: 0.045, y: 0.0, z: 0.005, yaw: -0.055 }; // BUILD 54：腰射枪位右下收拢，枪托退出镜头近景、不挡视野，左臂自然托护木
+    this._hipTune = { x: 0.045, y: 0.0, z: 0.005, yaw: -0.055 }; // BUILD 55：腰射枪位右下收拢，枪托退出镜头近景、不挡视野，左臂自然托护木
     this._handTune = { rOff: [0.012, -0.012, 0.010], lOff: [0, 0, 0], rF: [-0.10, -0.48, -1.0], rX: [-1.0, 0.24, 0.05], lF: [0.90, 0.28, -0.55], lX: [0.25, -0.95, 0.05] };
     this._adsHandScale = 0.68;
     this._buildFlash();
@@ -344,7 +344,7 @@ export class PlayerModel {
           o.frustumCulled = true; o.castShadow = true; o.receiveShadow = false;
           if (o.material) {
             const srcMat = o.material; const cm = srcMat.clone();
-            // BUILD 54：Material.clone() 不会复制实例上的 onBeforeCompile —— 必须显式带过去，做旧战损着色器才会在第一人称枪模上生效
+            // BUILD 55：Material.clone() 不会复制实例上的 onBeforeCompile —— 必须显式带过去，做旧战损着色器才会在第一人称枪模上生效
             cm.onBeforeCompile = srcMat.onBeforeCompile; cm.customProgramCacheKey = srcMat.customProgramCacheKey;
             cm.envMapIntensity = (cm.envMapIntensity || 1) * 1.04; cm.needsUpdate = true; o.material = cm;
           }
@@ -362,7 +362,7 @@ export class PlayerModel {
           if (!o.isMesh) return;
           const mn = o.name || '';
           if (/SN_ObjGlass|SN_MagRing|Sniper_RFLens|BUIS_Rear|SN_Peep|SN_Post|SN_FrontBase|SN_Dot/i.test(mn)) o.visible = false;
-          else if (/Merged_Optic|SN_LathedTube|SN_LevelVial|SN_ThrowLever/i.test(mn)) scopeHide.push(o); // BUILD 54c：开镜贴眼时整个瞄准镜壳退出视野（准镜贴到眼前充满全屏），仅保留枪身/护木/拉机柄/手
+          else if (/Merged_Optic|SN_LathedTube|SN_LevelVial|SN_ThrowLever/i.test(mn)) scopeHide.push(o); // BUILD 55c：开镜贴眼时整个瞄准镜壳退出视野（准镜贴到眼前充满全屏），仅保留枪身/护木/拉机柄/手
         });
         const retMat = new THREE.MeshBasicMaterial({ map: makeScopeReticleTex(), transparent: true, opacity: 0.98, depthWrite: false, depthTest: true, toneMapped: false, fog: false, side: THREE.FrontSide });
         reticle = new THREE.Mesh(new THREE.PlaneGeometry(0.078, 0.078), retMat);
@@ -374,9 +374,9 @@ export class PlayerModel {
         if (tubeMesh && tubeMesh.material) { rimMat = tubeMesh.material.clone(); rimMat.side = THREE.FrontSide; }
         else rimMat = new THREE.MeshStandardMaterial({ color: 0x20242a, metalness: 0.86, roughness: 0.40 });
         rim = new THREE.Mesh(new THREE.TorusGeometry(0.025, 0.0034, 10, 44), rimMat);
-        rim.name = 'RealScopeRim'; rim.position.set(0, 0.104, 0.092); rim.castShadow = false; rim.receiveShadow = false; rim.frustumCulled = false; rim.visible = false; // BUILD 54：不再用独立镜圈叠加，真实镜筒就长在枪上
+        rim.name = 'RealScopeRim'; rim.position.set(0, 0.104, 0.092); rim.castShadow = false; rim.receiveShadow = false; rim.frustumCulled = false; rim.visible = false; // BUILD 55：不再用独立镜圈叠加，真实镜筒就长在枪上
         clone.add(rim);
-        // BUILD 54：记录全部枪模网格基准可见性（只隐藏物镜玻璃/旧机械瞄具等挡视线件；枪身、护木、镜筒全部保留）
+        // BUILD 55：记录全部枪模网格基准可见性（只隐藏物镜玻璃/旧机械瞄具等挡视线件；枪身、护木、镜筒全部保留）
         scopeMeshes = [];
         clone.traverse(o => { if (o.isMesh && o !== rim && o !== reticle) { o.userData._scopeBaseVis = o.visible; scopeMeshes.push(o); } });
       }
@@ -384,7 +384,7 @@ export class PlayerModel {
       this.guns[id] = { pivot, root: clone, rs, ls, muzzle, optic, rim, reticle, def: rig.def, adsLocal: rig.adsLocal.clone(), scopeHide, scopeMeshes };
       done++; onProgress && onProgress(0.5 + 0.5 * done / total);
     }
-    // BUILD 54：第一人称视图模型（枪模 / 镜筒 / 特战兵手臂 / 手套 / 袖子）全部放到 layer 2，
+    // BUILD 55：第一人称视图模型（枪模 / 镜筒 / 特战兵手臂 / 手套 / 袖子）全部放到 layer 2，
     // 普通视角主相机同时渲染 layer 0+2；狙击开镜时主相机只渲染世界，再由 vmCam(layer 2) 单独叠加 viewmodel。
     this.root.traverse(o => { o.layers.set(2); });
     this.loaded = true;
@@ -523,11 +523,12 @@ export class PlayerModel {
     const fp = opts.firstPerson !== false;
     const lookDX = opts.lookDX || 0, lookDY = opts.lookDY || 0;
 
-    // BUILD 54：狙击镜直接长在枪上——开镜时不再隐藏枪身/护木/镜筒/双手，只隐藏物镜玻璃与旧 2D 分划板；
+    // BUILD 55：狙击镜直接长在枪上——开镜时不再隐藏枪身/护木/镜筒/双手，只隐藏物镜玻璃与旧 2D 分划板；
     // 主相机开镜时只渲染世界（layer 0），整把枪+手臂（layer 2）由独立 viewmodel 相机叠加，因此下面保留完整枪身。
     const scoped = !!ws.scoped;
     if (g.scopeMeshes) {
       for (const m of g.scopeMeshes) {
+        // BUILD 55：开镜时隐藏包裹镜头的 3D 镜筒壳（否则相机位于筒内看到整片蓝黑内壁）；枪身/护木/手仍由 layer 2 正常显示在镜片圆外
         let vis = m.userData._scopeBaseVis !== false;
         if (scoped && g.scopeHide && g.scopeHide.includes(m)) vis = false;
         m.visible = vis;
@@ -623,8 +624,10 @@ export class PlayerModel {
     const adsX = -_v2.x, adsY = -_v2.y, adsZ = def.adsEyeZ - _v2.z - adsOff + rPosZ * 0.45;
     const adsPitch = adsEuler.x + rRotX * 0.4, adsYaw = adsEuler.y + rRotY, adsRoll = 0;
 
-    const px = lerp(hx, adsX, ads), py = lerp(hy, adsY, ads), pz = lerp(hz, adsZ, ads);
+    let px = lerp(hx, adsX, ads), py = lerp(hy, adsY, ads), pz = lerp(hz, adsZ, ads);
     const rx = lerp(hipPitch, adsPitch, ads), ry = lerp(hipYaw, adsYaw, ads), rz = lerp(hipRoll, adsRoll, ads);
+    // BUILD 55：狙击画中画开镜时枪身略向右下偏移，让护木/机匣/右手出现在大圆镜片右下的 1× 周边里（镜片内仍为纯净 8× 世界）
+    if (def.sight === 'scope' && ads > 0.001) { px += 0.050 * ads; py -= 0.042 * ads; }
 
     if (fp) {
       // 枪挂点放到相机眼位，跟随视角俯仰/侧倾；枪模自身再做腰射/ADS/后坐/换弹动作

@@ -138,13 +138,13 @@ function buildHand(side) {
   }
 
   const mats = {
-    fabric: new THREE.MeshStandardMaterial({ color: 0x363c32, roughness: 0.82, metalness: 0.03, envMapIntensity: 0.70 }),
-    cuff: new THREE.MeshStandardMaterial({ color: 0x222620, roughness: 0.80, metalness: 0.03, envMapIntensity: 0.48 }),
-    leather: new THREE.MeshStandardMaterial({ color: 0x272823, roughness: 0.56, metalness: 0.05, envMapIntensity: 0.85 }),
-    grip: new THREE.MeshStandardMaterial({ color: 0x1d2220, roughness: 0.70, metalness: 0.05, envMapIntensity: 0.85 }),
-    rubber: new THREE.MeshStandardMaterial({ color: 0x171b1a, roughness: 0.58, metalness: 0.05, envMapIntensity: 0.8 }),
-    tpu: new THREE.MeshStandardMaterial({ color: 0x1a1e1e, roughness: 0.42, metalness: 0.22, envMapIntensity: 1.05 }),
-    strap: new THREE.MeshStandardMaterial({ color: 0x2f2f26, roughness: 0.92, metalness: 0.02, envMapIntensity: 0.32 }),
+    fabric: new THREE.MeshStandardMaterial({ color: 0x4c5544, roughness: 0.82, metalness: 0.03, envMapIntensity: 0.78 }),
+    cuff: new THREE.MeshStandardMaterial({ color: 0x30362d, roughness: 0.80, metalness: 0.03, envMapIntensity: 0.60 }),
+    leather: new THREE.MeshStandardMaterial({ color: 0x3c3c33, roughness: 0.58, metalness: 0.05, envMapIntensity: 0.95 }),
+    grip: new THREE.MeshStandardMaterial({ color: 0x2a312d, roughness: 0.70, metalness: 0.05, envMapIntensity: 0.95 }),
+    rubber: new THREE.MeshStandardMaterial({ color: 0x222624, roughness: 0.60, metalness: 0.05, envMapIntensity: 0.88 }),
+    tpu: new THREE.MeshStandardMaterial({ color: 0x2a3234, roughness: 0.44, metalness: 0.24, envMapIntensity: 1.15 }),
+    strap: new THREE.MeshStandardMaterial({ color: 0x3e3e32, roughness: 0.92, metalness: 0.02, envMapIntensity: 0.40 }),
     accent: new THREE.MeshStandardMaterial({ color: 0xb85a26, roughness: 0.62, metalness: 0.08, envMapIntensity: 0.75 }),
   };
   const group = new THREE.Group(); group.name = side === 'R' ? 'FPGlove_R' : 'FPGlove_L';
@@ -163,7 +163,7 @@ function buildHand(side) {
 
 export function buildFPGloves() { return { R: buildHand('R'), L: buildHand('L') }; }
 
-// BUILD 54：程序化战术面料贴图（防撕裂斜纹布 + 低饱和橄榄迷彩染整 + 缝线格），无缝平铺，替代原先光滑纯色圆筒
+// BUILD 55：程序化战术面料贴图（防撕裂斜纹布 + 低饱和橄榄迷彩染整 + 缝线格），无缝平铺，替代原先光滑纯色圆筒
 const _sleeveTexCache = {};
 function makeSleeveMaps(upper) {
   const key = upper ? 'upper' : 'fore'; if (_sleeveTexCache[key]) return _sleeveTexCache[key];
@@ -171,7 +171,7 @@ function makeSleeveMaps(upper) {
   const bc = document.createElement('canvas'); bc.width = bc.height = S; const bg = bc.getContext('2d');
   const img = cg.createImageData(S, S), bimg = bg.createImageData(S, S), cd = img.data, bd = bimg.data;
   const T = Math.PI * 2;
-  const base = upper ? [56, 64, 48] : [68, 78, 58], dk = upper ? [34, 41, 31] : [43, 51, 38], lt = upper ? [84, 92, 68] : [102, 112, 82];
+  const base = upper ? [74, 82, 64] : [90, 100, 78], dk = upper ? [46, 54, 42] : [58, 67, 52], lt = upper ? [112, 120, 94] : [132, 142, 110];
   for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
     const u = x / S, v = y / S;
     // 无缝周期低频斑驳（迷彩/水洗褪色块）
@@ -200,7 +200,7 @@ function makeSleeveMaps(upper) {
   const map = new THREE.CanvasTexture(cc), bump = new THREE.CanvasTexture(bc);
   for (const t of [map, bump]) { t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(rep[0], rep[1]); t.anisotropy = 4; t.needsUpdate = true; }
   map.colorSpace = THREE.SRGBColorSpace;
-  const fabric = new THREE.MeshStandardMaterial({ color: 0xffffff, map, roughness: 0.94, metalness: 0.0, envMapIntensity: 0.42 });
+  const fabric = new THREE.MeshStandardMaterial({ color: 0xffffff, map, roughness: 0.88, metalness: 0.0, envMapIntensity: 0.62 });
   const res = { map, bump, fabric }; _sleeveTexCache[key] = res; return res;
 }
 

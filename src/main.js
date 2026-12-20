@@ -2522,7 +2522,7 @@ function bindSettingsUI() {
     try {
       const blob = new Blob([exportSettingsJson(settings, 55)], { type: 'application/json' });
       const d = new Date(), p = (n) => String(n).padStart(2, '0');
-      const name = `rusttide-profile-v57-${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}.json`;
+      const name = `rusttide-profile-v58-${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}.json`;
       const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name;
       document.body.appendChild(a); a.click(); a.remove();
       setTimeout(() => URL.revokeObjectURL(a.href), 4000);
@@ -2729,6 +2729,16 @@ document.querySelectorAll('.pause-nav .btn[data-pane]').forEach(b => b.addEventL
   setPausePane(b.dataset.pane); audio.mech('ui');
 }));
 $('btnBackMenu').addEventListener('click', () => { $('pause').classList.add('hidden'); gotoMenu(); });
+$('btnReplayIntro').addEventListener('click', () => {
+  try { audio.mech('ui'); } catch (e) { }
+  if (editingLayout) exitLayoutEdit();
+  if (openingActive) finishOpening();
+  $('pause').classList.add('hidden'); $('pause').classList.remove('settings-view');
+  input.pressed.clear();
+  combat.adsHeld = false; combat.semiLatch = true;
+  gotoMenu();
+  startOpening();
+});
 $('btnRestart').addEventListener('click', () => { $('pause').classList.add('hidden'); startGame(); });
 $('armoryBtn').addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); if (gameState === 'playing') { openPause(); setPausePane('armory'); } });
 $('upBadge').addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); if (gameState === 'playing') { openPause(); setPausePane('armory'); } });
@@ -3180,7 +3190,7 @@ function render(now) {
 }
 
 // ============================================================
-//  BUILD 57 · 开场滚动播片（30s，可点击 / Space / Esc 跳过）
+//  BUILD 58 · 开场滚动播片（30s，可点击 / Space / Esc 跳过）
 // ============================================================
 const OPENING_DURATION = 30.0;
 const OPENING_SCROLL_END = 27.0;

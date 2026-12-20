@@ -163,6 +163,47 @@ function buildHand(side) {
 
 export function buildFPGloves() { return { R: buildHand('R'), L: buildHand('L') }; }
 
+// BUILD 53：程序化战术面料贴图（防撕裂斜纹布 + 低饱和橄榄迷彩染整 + 缝线格），无缝平铺，替代原先光滑纯色圆筒
+const _sleeveTexCache = {};
+function makeSleeveMaps(upper) {
+  const key = upper ? 'upper' : 'fore'; if (_sleeveTexCache[key]) return _sleeveTexCache[key];
+  const S = 256, cc = document.createElement('canvas'); cc.width = cc.height = S; const cg = cc.getContext('2d');
+  const bc = document.createElement('canvas'); bc.width = bc.height = S; const bg = bc.getContext('2d');
+  const img = cg.createImageData(S, S), bimg = bg.createImageData(S, S), cd = img.data, bd = bimg.data;
+  const T = Math.PI * 2;
+  const base = upper ? [56, 64, 48] : [68, 78, 58], dk = upper ? [34, 41, 31] : [43, 51, 38], lt = upper ? [84, 92, 68] : [102, 112, 82];
+  for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+    const u = x / S, v = y / S;
+    // 无缝周期低频斑驳（迷彩/水洗褪色块）
+    const n1 = Math.sin(T * (u * 2 + Math.sin(T * v * 2) * 0.18) + 0.7) * Math.cos(T * (v * 3) + 1.3);
+    const n2 = Math.sin(T * (u * 5 + v * 2) + 2.1) * Math.sin(T * (v * 4 - u * 3) + 0.4);
+    const n3 = Math.sin(T * (u * 9 - v * 6) + 0.2) * Math.cos(T * (v * 8 + u * 4) + 2.4);
+    const blot = n1 * 0.55 + n2 * 0.32 + n3 * 0.16;
+    const camo = Math.max(0, Math.min(1, (blot + 0.18) * 1.35));
+    // 斜纹编织 + 防撕裂格（每 16px 一根加强经/纬线）+ 细纤维噪声
+    const tw = Math.sin((x + y) * Math.PI * 0.5) * 0.5 + Math.sin((x - y) * Math.PI * 0.25) * 0.18;
+    const grid = (x % 16 === 0 || y % 16 === 0) ? 1 : ((x % 16 === 1 || y % 16 === 1) ? 0.42 : 0);
+    const fiber = Math.sin(x * 12.9898 + y * 78.233) * 43758.5453; const fn = (fiber - Math.floor(fiber)) - 0.5;
+    const i = (y * S + x) * 4;
+    for (let c = 0; c < 3; c++) {
+      let col = dk[c] + (base[c] - dk[c]) * (0.42 + 0.58 * (1 - camo));
+      if (blot > 0.34) col += (lt[c] - col) * Math.min(1, (blot - 0.34) * 2.2); // 磨损浅色
+      col += tw * 6.5 + fn * 9 + grid * 10;
+      cd[i + c] = Math.max(0, Math.min(255, col));
+    }
+    cd[i + 3] = 255;
+    const bv = 128 + tw * 34 + grid * 46 + fn * 22 + blot * 10;
+    bd[i] = bd[i + 1] = bd[i + 2] = Math.max(0, Math.min(255, bv)); bd[i + 3] = 255;
+  }
+  cg.putImageData(img, 0, 0); bg.putImageData(bimg, 0, 0);
+  const rep = upper ? [2.4, 2.6] : [2.6, 3.4];
+  const map = new THREE.CanvasTexture(cc), bump = new THREE.CanvasTexture(bc);
+  for (const t of [map, bump]) { t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(rep[0], rep[1]); t.anisotropy = 4; t.needsUpdate = true; }
+  map.colorSpace = THREE.SRGBColorSpace;
+  const fabric = new THREE.MeshStandardMaterial({ color: 0xffffff, map, roughness: 0.94, metalness: 0.0, envMapIntensity: 0.42 });
+  const res = { map, bump, fabric }; _sleeveTexCache[key] = res; return res;
+}
+
 // BUILD 52b：贴合前臂骨的写实战术袖。单位为米；+Y 为肘→腕方向，总长 lenM。
 // 用 Lathe 做微收口与布料褶皱起伏，叠加腕口束带、护臂板、缝线与橙色识别条。
 export function buildFPSleeve(side, lenM, upper = false) {
@@ -174,8 +215,21 @@ export function buildFPSleeve(side, lenM, upper = false) {
   add(start, 0.058); add(start + 0.028, 0.064); add(start + 0.064, 0.062);
   add(0.00, upper ? 0.054 : 0.052); add(0.045, 0.051); add(0.095, upper ? 0.050 : 0.047); add(0.140, upper ? 0.049 : 0.044);
   add(0.185, upper ? 0.047 : 0.041); add(0.225, upper ? 0.045 : 0.038); add(L - 0.036, upper ? 0.041 : 0.0355); add(L - 0.008, upper ? 0.040 : 0.0345);
-  const tube = new THREE.LatheGeometry(pts, 22);
+  const tube = new THREE.LatheGeometry(pts, 32);
   tube.scale(0.92, 1.0, 0.98);
+  // 布料自然堆叠褶皱：沿袖长与周向叠加多频径向起伏（肘部/腕口更密），打破光滑圆柱轮廓
+  {
+    const pa = tube.attributes.position;
+    for (let i = 0; i < pa.count; i++) {
+      const px = pa.getX(i), py = pa.getY(i), pz = pa.getZ(i);
+      const th = Math.atan2(pz, px); const r = Math.hypot(px, pz); if (r < 1e-5) continue;
+      const wr = 1 + 0.026 * Math.sin(th * 3 + py * 150 + (upper ? 0.6 : 0)) + 0.017 * Math.sin(th * 5 - py * 235 + 1.7) + 0.012 * Math.sin(th * 8 + py * 90 + 0.3);
+      const sc = Math.max(0.86, Math.min(1.12, wr));
+      pa.setX(i, px * sc); pa.setZ(i, pz * sc);
+      pa.setY(i, py + 0.004 * Math.sin(th * 4 + py * 190));
+    }
+    pa.needsUpdate = true; tube.computeVertexNormals();
+  }
   const parts = { fabric: [prep(tube)], rubber: [], strap: [], armor: [], accent: [], seam: [] };
   const push = (k, g) => parts[k].push(prep(g));
   // 袖口/肘口包边圈与收紧束带
@@ -200,10 +254,11 @@ export function buildFPSleeve(side, lenM, upper = false) {
   }
   // 肘/肩部减震垫（接缝自然）
   const pad = new THREE.SphereGeometry(0.047 * k, 14, 10); pad.scale(1.15, upper ? 0.9 : 0.72, 1.08); pad.translate(-0.008 * k, start + 0.05, 0.004); push('rubber', pad);
+  const fm = makeSleeveMaps(upper);
   const mats = {
-    fabric: new THREE.MeshStandardMaterial({ color: upper ? 0x202620 : 0x252b25, roughness: 0.88, metalness: 0.02, envMapIntensity: 0.55 }),
+    fabric: fm.fabric,
     rubber: new THREE.MeshStandardMaterial({ color: 0x151919, roughness: 0.68, metalness: 0.04, envMapIntensity: 0.65 }),
-    strap: new THREE.MeshStandardMaterial({ color: 0x33342a, roughness: 0.92, metalness: 0.02, envMapIntensity: 0.4 }),
+    strap: new THREE.MeshStandardMaterial({ color: 0x454737, roughness: 0.93, metalness: 0.02, envMapIntensity: 0.4 }),
     armor: new THREE.MeshStandardMaterial({ color: 0x2e372f, roughness: 0.50, metalness: 0.24, envMapIntensity: 1.05 }),
     accent: new THREE.MeshStandardMaterial({ color: 0xb85a26, roughness: 0.64, metalness: 0.08, envMapIntensity: 0.7 }),
     seam: new THREE.MeshStandardMaterial({ color: 0x111512, roughness: 0.82, metalness: 0.06, envMapIntensity: 0.35 }),

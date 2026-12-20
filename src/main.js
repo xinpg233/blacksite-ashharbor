@@ -425,181 +425,113 @@ function setupComposer() {
 }
 
 // ============================================================
-// BUILD 52 · 真实高倍狙击镜
-//  · 独立 8× 镜内相机渲染到 HDR RT：镜内是真正放大 8 倍的世界画面，镜外主画面保持低倍周边视野
-//  · 圆形镜片画面叠加层（精确对齐 3D 目镜圈位置/半径）+ 精密分划板 + 轻微镜片色散/暗角/反光
-//  · 镜外只做轻微压暗，不产生黑边/黑遮罩
+// BUILD 53 · 枪上真实光学狙击镜
+//  · 开镜时主相机切到真实 8× 光学视场（2*atan(tan(baseFov/2)/zoom)），整个场景（含阴影/水坑/反射/涟漪）
+//    都通过正常渲染管线统一放大，不再绕过 SSR/后期
+//  · 枪身+镜筒+手套+袖子用独立 FOV46 viewmodel 相机叠加渲染（layer 2），狙击镜直接长在枪上、下方保留枪身
+//  · 分划板与轻微镜片暗角改成 2D 叠加画布：细十字+双粗柱+密位点+红点，无独立镜片、无整屏黑边遮挡
 // ============================================================
-let scopeCam = null, scopeRT = null, scopeLens = null, scopeLensMat = null, scopeShadeEl = null, scopeD = 0.42;
-let _scopeRimTmp = null, _scopeP0 = null, _scopeP1 = null, _scopeV = null, _scopeQ = null;
+let vmCam = null, scopeReticleCv = null, scopeReticleCtx = null, scopeActiveNow = false;
+let _scopeWinW = 0, _scopeWinH = 0, _scopeRetDpr = 1, _scopeDebugTmp = null;
+
 function initScopeSystem() {
-  if (scopeLens) return;
-  scopeCam = new THREE.PerspectiveCamera(11.6, 1, camera.near, camera.far);
-  scopeRT = new THREE.WebGLRenderTarget(768, 768, { type: THREE.HalfFloatType, depthBuffer: true, stencilBuffer: false, samples: 0, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter });
-  scopeRT.texture.name = 'ScopeRT';
-  scopeLensMat = new THREE.ShaderMaterial({
-    uniforms: {
-      tScope: { value: scopeRT.texture },
-      uPx: { value: 0.002 },
-      uTime: { value: 0 },
-      uZoom: { value: 1 },
-    },
-    vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
-    fragmentShader: `
-      uniform sampler2D tScope; uniform float uPx; uniform float uTime; uniform float uZoom;
-      varying vec2 vUv;
-      float hash21(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
-      void main(){
-        vec2 p = vUv * 2.0 - 1.0;
-        float r = length(p);
-        if (r > 1.0) discard;
-        float edgeA = 1.0 - smoothstep(0.982, 1.0, r);
-        if (edgeA <= 0.002) discard;
-        float rr = r * r;
-        // 轻微桶形畸变（镜片边缘收敛）
-        vec2 q = p * (1.0 - 0.016 * rr - 0.010 * rr * rr);
-        vec2 uv = q * 0.5 + 0.5;
-        // 镜片色散：越靠边缘 RGB 分离越明显
-        vec2 dir = r > 1e-4 ? p / r : vec2(0.0);
-        float ca = 0.00022 + 0.0019 * rr;
-        vec3 col;
-        col.r = texture2D(tScope, clamp(uv + dir * ca, vec2(0.002), vec2(0.998))).r;
-        col.g = texture2D(tScope, clamp(uv, vec2(0.002), vec2(0.998))).g;
-        col.b = texture2D(tScope, clamp(uv - dir * ca, vec2(0.002), vec2(0.998))).b;
-        // 镜片光学暗角/边缘阴影/冷色镀膜
-        float vig = smoothstep(1.0, 0.50, r);
-        col *= mix(0.42, 1.035, vig);
-        col *= vec3(0.965, 1.0, 1.03);
-        col *= 1.0 - smoothstep(0.90, 1.0, r) * 0.55;
-        // 镜片边缘细微灰点/微尘
-        float dust = step(0.9992, hash21(floor((p + 1.0) * 190.0)));
-        col += vec3(0.12, 0.14, 0.16) * dust * smoothstep(0.4, 0.92, r) * 0.6;
-        // 内壁弧形高光
-        float ang = dot(normalize(p + vec2(1e-5)), normalize(vec2(-0.55, 0.83)));
-        float glint = smoothstep(0.045, 0.0, abs(r - 0.955)) * smoothstep(0.15, 0.9, ang);
-        col += vec3(0.10, 0.125, 0.15) * glint * 0.55;
-        // ---- 精密玻璃分划板 ----
-        float lw = max(uPx * 1.65, 0.0016);
-        float lwPost = max(uPx * 3.3, 0.0032);
-        float gap = 0.024;
-        float hx = (1.0 - smoothstep(lw, lw * 1.8, abs(p.y))) * smoothstep(gap, gap * 1.7, abs(p.x)) * (1.0 - smoothstep(0.585, 0.635, abs(p.x)));
-        float vy = (1.0 - smoothstep(lw, lw * 1.8, abs(p.x))) * smoothstep(gap, gap * 1.7, abs(p.y)) * (1.0 - smoothstep(0.585, 0.635, abs(p.y)));
-        float ph = (1.0 - smoothstep(lwPost, lwPost * 1.6, abs(p.y))) * smoothstep(0.59, 0.63, abs(p.x)) * (1.0 - smoothstep(0.875, 0.91, abs(p.x)));
-        float pv = (1.0 - smoothstep(lwPost, lwPost * 1.6, abs(p.x))) * smoothstep(0.59, 0.63, abs(p.y)) * (1.0 - smoothstep(0.875, 0.91, abs(p.y)));
-        float ret = clamp(hx + vy + ph + pv, 0.0, 1.0);
-        // 纤细亮边：黑线在暗部/剪影前仍可辨认，但不形成粗白条
-        float halo = (1.0 - smoothstep(lw * 1.2, lw * 2.1, abs(p.y))) * smoothstep(gap * 0.8, gap * 1.45, abs(p.x)) * (1.0 - smoothstep(0.585, 0.64, abs(p.x)));
-        halo += (1.0 - smoothstep(lw * 1.2, lw * 2.1, abs(p.x))) * smoothstep(gap * 0.8, gap * 1.45, abs(p.y)) * (1.0 - smoothstep(0.585, 0.64, abs(p.y)));
-        halo += (1.0 - smoothstep(lwPost * 1.15, lwPost * 1.85, abs(p.y))) * smoothstep(0.59, 0.63, abs(p.x)) * (1.0 - smoothstep(0.875, 0.915, abs(p.x)));
-        halo += (1.0 - smoothstep(lwPost * 1.15, lwPost * 1.85, abs(p.x))) * smoothstep(0.59, 0.63, abs(p.y)) * (1.0 - smoothstep(0.875, 0.915, abs(p.y)));
-        col = mix(col, vec3(0.80, 0.85, 0.88), clamp((halo - ret) * 0.34, 0.0, 1.0));
-        // 密位点与弹坠落点（微亮暖红点，暗部也可见）
-        float drops = 0.0;
-        for (int i = 1; i <= 3; i++) {
-          float yy = -0.14 * float(i);
-          drops += 1.0 - smoothstep(uPx * 1.9, uPx * 3.0, length(vec2(p.x, p.y - yy)));
-        }
-        drops = clamp(drops, 0.0, 1.0);
-        float dots = 0.0;
-        for (int i = 1; i <= 3; i++) {
-          float o = float(i) * 0.135;
-          float dr = max(uPx * 1.7, 0.0018);
-          dots += 1.0 - smoothstep(dr, dr * 1.7, length(p - vec2(o, 0.0)));
-          dots += 1.0 - smoothstep(dr, dr * 1.7, length(p - vec2(-o, 0.0)));
-          dots += 1.0 - smoothstep(dr, dr * 1.7, length(p - vec2(0.0, o)));
-        }
-        dots = clamp(dots, 0.0, 1.0);
-        // 下方弹道下坠刻度（阶梯细线）
-        float drop = 0.0;
-        for (int i = 1; i <= 3; i++) {
-          float yy = -0.14 * float(i);
-          float hw = 0.056 - 0.011 * float(i);
-          drop += (1.0 - smoothstep(lw, lw * 1.8, abs(p.y - yy))) * (1.0 - smoothstep(hw, hw + uPx * 1.5, abs(p.x)));
-        }
-        ret = max(ret, clamp(drop, 0.0, 1.0) * 0.92);
-        col = mix(col, vec3(0.004, 0.006, 0.005), clamp(ret * 0.95, 0.0, 1.0));
-        // 微亮刻度点（暗红照明，克制不抢镜）
-        float illum = clamp(dots * 0.82 + drops * 0.72, 0.0, 1.0);
-        col = mix(col, vec3(0.92, 0.19, 0.10), illum);
-        // 中央照明红点 + 光晕
-        float cd = length(p);
-        float dotGlow = smoothstep(0.042, 0.002, cd);
-        float dotCore = smoothstep(0.016, 0.002, cd);
-        col += vec3(1.0, 0.10, 0.04) * dotGlow * 0.85;
-        col = mix(col, vec3(1.0, 0.30, 0.16), dotCore * 0.96);
-        col = mix(col, vec3(1.0, 0.82, 0.70), smoothstep(0.0065, 0.0015, cd) * 0.85);
-        gl_FragColor = vec4(col, edgeA);
-      }`,
-    transparent: true, depthTest: false, depthWrite: false, side: THREE.DoubleSide, toneMapped: false, fog: false,
-  });
-  scopeLens = new THREE.Mesh(new THREE.CircleGeometry(1, 96), scopeLensMat);
-  scopeLens.name = 'ScopeLensOverlay'; scopeLens.frustumCulled = false; scopeLens.renderOrder = 900; scopeLens.visible = false;
-  camera.add(scopeLens);
+  if (vmCam) return;
+  vmCam = new THREE.PerspectiveCamera(46, 1, 0.02, 40);
+  vmCam.layers.set(2);
   if (!camera.parent) scene.add(camera);
-  scopeShadeEl = document.getElementById('scopeShade');
-  _scopeRimTmp = new THREE.Quaternion(); _scopeP0 = new THREE.Vector3(); _scopeP1 = new THREE.Vector3(); _scopeV = new THREE.Vector3(); _scopeQ = new THREE.Quaternion();
-  scopeCam.layers.mask = camera.layers.mask;
+  camera.layers.enable(2);
+  scene.traverse(o => { if (o.isLight) o.layers.enable(2); });
+  scopeReticleCv = document.createElement('canvas');
+  scopeReticleCv.id = 'scopeReticleCanvas';
+  scopeReticleCv.style.cssText = 'position:fixed;left:0;top:0;width:100vw;height:100vh;pointer-events:none;z-index:4;display:none;';
+  document.body.appendChild(scopeReticleCv);
+  scopeReticleCtx = scopeReticleCv.getContext('2d');
+  _scopeDebugTmp = new THREE.Vector3();
+}
+
+function resizeScopeReticle() {
+  if (!scopeReticleCv) return;
+  const w = Math.max(2, window.innerWidth), h = Math.max(2, window.innerHeight), dpr = Math.min(2, window.devicePixelRatio || 1);
+  const pw = Math.round(w * dpr), ph = Math.round(h * dpr);
+  scopeReticleCv.style.width = w + 'px'; scopeReticleCv.style.height = h + 'px';
+  if (scopeReticleCv.width !== pw || scopeReticleCv.height !== ph) { scopeReticleCv.width = pw; scopeReticleCv.height = ph; }
+  _scopeWinW = w; _scopeWinH = h; _scopeRetDpr = dpr;
+}
+
+function drawScopeReticle(R) {
+  const cv = scopeReticleCv, g = scopeReticleCtx; if (!cv || !g) return;
+  if (!_scopeWinW || _scopeWinW !== window.innerWidth || _scopeWinH !== window.innerHeight) resizeScopeReticle();
+  const w = _scopeWinW, h = _scopeWinH, dpr = _scopeRetDpr;
+  g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, w, h);
+  const cx = w * 0.5, cy = h * 0.5, rr = Math.max(70, Math.min(R, Math.min(w, h) * 0.62));
+  // 镜片光学暗角（只压暗四周，不做整屏黑边遮罩）
+  const vig = g.createRadialGradient(cx, cy, rr * 0.80, cx, cy, Math.max(w, h) * 0.70);
+  vig.addColorStop(0, 'rgba(2,4,6,0)'); vig.addColorStop(0.55, 'rgba(2,4,6,0.09)'); vig.addColorStop(1, 'rgba(1,2,4,0.44)');
+  g.fillStyle = vig; g.fillRect(0, 0, w, h);
+  const gap = Math.max(5, rr * 0.020), lw = Math.max(1, Math.min(1.5, h / 640)), postW = Math.max(2.4, rr * 0.010), postStart = rr * 0.62;
+  const drawH = (x0, x1, y, width, style) => { g.strokeStyle = style; g.lineWidth = width; g.beginPath(); g.moveTo(x0, y); g.lineTo(x1, y); g.stroke(); };
+  const drawV = (x, y0, y1, width, style) => { g.strokeStyle = style; g.lineWidth = width; g.beginPath(); g.moveTo(x, y0); g.lineTo(x, y1); g.stroke(); };
+  const halo = 'rgba(220,230,235,0.24)', ink = 'rgba(2,4,4,0.94)';
+  // 细十字（全幅贯穿，中心为红点留缺口）
+  drawH(0, cx - gap, cy, lw + 1.6, halo); drawH(cx + gap, w, cy, lw + 1.6, halo);
+  drawV(cx, 0, cy - gap, lw + 1.6, halo); drawV(cx, cy + gap, h, lw + 1.6, halo);
+  drawH(0, cx - gap, cy, lw, ink); drawH(cx + gap, w, cy, lw, ink);
+  drawV(cx, 0, cy - gap, lw, ink); drawV(cx, cy + gap, h, lw, ink);
+  // 外侧双粗柱
+  drawH(0, cx - postStart, cy, postW + 1.6, halo); drawH(cx + postStart, w, cy, postW + 1.6, halo);
+  drawV(cx, 0, cy - postStart, postW + 1.6, halo); drawV(cx, cy + postStart, h, postW + 1.6, halo);
+  drawH(0, cx - postStart, cy, postW, ink); drawH(cx + postStart, w, cy, postW, ink);
+  drawV(cx, 0, cy - postStart, postW, ink); drawV(cx, cy + postStart, h, postW, ink);
+  // 密位点（暖红微亮）
+  const dr = Math.max(1.5, h / 440); g.fillStyle = 'rgba(238,74,42,0.92)';
+  for (const k of [-1, 1]) { g.beginPath(); g.arc(cx + k * rr * 0.135, cy, dr, 0, 6.283); g.fill(); g.beginPath(); g.arc(cx, cy + k * rr * 0.135, dr, 0, 6.283); g.fill(); }
+  // 下方弹道下坠阶梯线
+  g.strokeStyle = 'rgba(2,4,4,0.92)'; g.lineWidth = Math.max(0.9, lw * 0.9); g.fillStyle = 'rgba(238,74,42,0.90)';
+  for (let i = 1; i <= 3; i++) { const yy = cy + rr * 0.14 * i; const hw = rr * (0.10 - 0.018 * i); g.beginPath(); g.moveTo(cx - hw, yy); g.lineTo(cx + hw, yy); g.stroke(); g.beginPath(); g.arc(cx, yy, dr * 0.86, 0, 6.283); g.fill(); }
+  // 中心红点：光晕 + 核心高光
+  const gr = Math.max(7, rr * 0.032), glow = g.createRadialGradient(cx, cy, 0, cx, cy, gr);
+  glow.addColorStop(0, 'rgba(255,64,32,0.92)'); glow.addColorStop(0.48, 'rgba(255,48,20,0.34)'); glow.addColorStop(1, 'rgba(255,40,16,0)');
+  g.fillStyle = glow; g.beginPath(); g.arc(cx, cy, gr, 0, 6.283); g.fill();
+  g.fillStyle = 'rgba(255,88,50,0.98)'; g.beginPath(); g.arc(cx, cy, Math.max(1.8, rr * 0.008), 0, 6.283); g.fill();
+  g.fillStyle = 'rgba(255,230,208,0.94)'; g.beginPath(); g.arc(cx, cy, Math.max(0.8, rr * 0.003), 0, 6.283); g.fill();
 }
 
 function updateScopeView(now) {
-  if (!scopeLens) return;
+  if (!vmCam) initScopeSystem();
   const active = gameState === 'playing' && weapons && weapons.scoped && weapons.activeId === 'ax338' && playerModel && playerModel.root.visible && !playerModel.sprinting;
-  const shade = scopeShadeEl;
   if (!active) {
-    scopeLens.visible = false;
-    if (shade && shade.classList.contains('on')) shade.classList.remove('on');
-    return;
+    if (scopeActiveNow) { scopeActiveNow = false; if (scopeReticleCv) scopeReticleCv.style.display = 'none'; }
+    window.__scopeDebug = { active: false };
+    return false;
   }
   const gun = playerModel.guns && playerModel.guns['ax338'];
-  const rim = gun && gun.root ? gun.root.getObjectByName('RealScopeRim') : null;
-  if (!rim || !gun.pivot.visible) { scopeLens.visible = false; if (shade) shade.classList.remove('on'); return; }
-  // 1) 镜内 RT 尺寸随画质变化（不影响主画面分辨率）
-  const sz = IS_TOUCH ? 448 : (settings.quality === 'cinematic' ? 768 : 640);
-  if (scopeRT.width !== sz) scopeRT.setSize(sz, sz);
-  // 2) 真实 8× 物镜视场（相对基准 FOV）
-  const baseFov = (settings.fov || 78) * Math.PI / 180;
-  const zoom = Math.max(4, Math.min(12, gun.def.scopeZoom || 8));
-  const sf = 2 * Math.atan(Math.tan(baseFov * 0.5) / zoom) * 180 / Math.PI;
-  scopeCam.fov = sf; scopeCam.aspect = 1; scopeCam.near = camera.near; scopeCam.far = camera.far;
+  if (!gun || !gun.pivot.visible) { scopeActiveNow = false; if (scopeReticleCv) scopeReticleCv.style.display = 'none'; return false; }
+  scopeActiveNow = true;
+  const def = gun.def, baseFov = (settings.fov || 78);
+  const zoom = Math.max(4, Math.min(12, def.scopeZoom || 8));
+  const optFov = 2 * Math.atan(Math.tan(baseFov * Math.PI / 360) / zoom) * 180 / Math.PI;
+  if (Math.abs(camera.fov - optFov) > 0.01) { camera.fov = optFov; camera.updateProjectionMatrix(); }
   camera.updateMatrixWorld(true);
-  camera.matrixWorldInverse.copy(camera.matrixWorld).invert();
-  scopeCam.position.setFromMatrixPosition(camera.matrixWorld);
-  scopeCam.quaternion.copy(camera.quaternion);
-  scopeCam.updateProjectionMatrix(); scopeCam.updateMatrixWorld(true);
-  // 3) 渲染镜内世界（隐藏第一人称枪模/手臂与镜片叠加层，避免遮挡）
-  scopeLens.visible = false;
-  playerModel.root.visible = false;
-  const prevTarget = renderer.getRenderTarget();
-  renderer.setRenderTarget(scopeRT);
-  renderer.clear();
-  renderer.render(scene, scopeCam);
-  renderer.setRenderTarget(prevTarget);
-  playerModel.root.visible = true;
-  // 4) 将 3D 目镜圈投影成屏幕上的圆心/半径，镜片叠加层与之精确对齐
-  rim.updateWorldMatrix(true, false);
-  _scopeV.setFromMatrixPosition(rim.matrixWorld);
-  _scopeP0.copy(_scopeV).project(camera);
-  _scopeP1.set(0.0216, 0, 0); rim.localToWorld(_scopeP1); _scopeP1.project(camera);
-  const rY = Math.abs(_scopeP1.y - _scopeP0.y);
-  const rX = Math.abs(_scopeP1.x - _scopeP0.x) * camera.aspect;
-  const rNdc = Math.max(0.03, Math.min(0.80, Math.max(rY, rX)));
-  // 视锥在深度 D 处的半高/半宽
-  const halfH = scopeD * Math.tan(camera.fov * Math.PI / 360);
-  const halfW = halfH * camera.aspect;
-  const lx = _scopeP0.x * halfW, ly = _scopeP0.y * halfH;
-  scopeLens.position.set(lx, ly, -scopeD);
-  const sc = rNdc * halfH * 1.012;
-  scopeLens.scale.set(sc, sc, 1);
-  scopeLens.visible = true;
-  scopeLensMat.uniforms.uPx.value = 1.0 / Math.max(18, rNdc * window.innerHeight * 0.5);
-  scopeLensMat.uniforms.uTime.value = now * 0.001;
-  scopeLensMat.uniforms.uZoom.value = zoom;
-  if (shade) {
-    const sr = clamp(rNdc * 50, 8, 49); // 半径换算为 vh
-    shade.style.setProperty('--sr', sr.toFixed(2) + 'vh');
-    if (!shade.classList.contains('on')) shade.classList.add('on');
+  // 独立 viewmodel 相机：与主相机同机位同朝向，FOV46 叠加渲染枪身/镜筒/手套/袖子（layer 2）
+  vmCam.position.copy(camera.position); vmCam.quaternion.copy(camera.quaternion);
+  vmCam.aspect = camera.aspect; vmCam.fov = 46; vmCam.near = Math.max(0.06, camera.near); vmCam.far = 40; // near 与主相机一致，裁掉紧贴镜头内侧的身体/头盔内壁，避免灰屏
+  vmCam.updateProjectionMatrix(); vmCam.updateMatrixWorld(true); vmCam.matrixWorldInverse.copy(vmCam.matrixWorld).invert();
+  // 用枪上 Optic_Socket 估算目镜玻璃开口的屏幕半径，供 2D 分划板贴合真实镜筒
+  let ringPx = window.innerHeight * 0.34, ringNdc = 0.34, ringDbg = null;
+  const optic = gun.optic || (gun.root && gun.root.getObjectByName('Optic_Socket'));
+  if (optic) {
+    optic.updateWorldMatrix(true, false);
+    const v0 = new THREE.Vector3().setFromMatrixPosition(optic.matrixWorld).project(vmCam);
+    const v1 = new THREE.Vector3(0.072, 0, 0).applyMatrix4(optic.matrixWorld).project(vmCam);
+    const rN = Math.abs(v1.y - v0.y) * 0.5;
+    if (isFinite(rN) && rN > 0.03) { ringNdc = rN; ringPx = rN * window.innerHeight * 0.5; }
+    ringDbg = { p0: [+v0.x.toFixed(3), +v0.y.toFixed(3)], p1: [+v1.x.toFixed(3), +v1.y.toFixed(3)], ringNdc: +ringNdc.toFixed(3), ringPx: +ringPx.toFixed(1) };
   }
-  window.__scopeDebug = { rNdc: +rNdc.toFixed(3), p0: [+_scopeP0.x.toFixed(3), +_scopeP0.y.toFixed(3)], p1: [+_scopeP1.x.toFixed(3), +_scopeP1.y.toFixed(3)], sc: +sc.toFixed(4), fovMain: +camera.fov.toFixed(2), fovScope: +scopeCam.fov.toFixed(2), rt: scopeRT.width, active: true, rimDist: +_scopeV.distanceTo(camera.position).toFixed(3), rimScale: +(new THREE.Vector3().setFromMatrixScale(rim.matrixWorld).x).toFixed(3), rimPos: _scopeV.toArray().map(v => +v.toFixed(3)), camPos: camera.position.toArray().map(v => +v.toFixed(3)), near: camera.near };
+  window.__scopeRing = ringDbg || { fallback: true, ringPx: +ringPx.toFixed(1) };
+  // BUILD 53c：贴眼式瞄准镜视野——分划板按屏幕尺寸铺满（镜筒圆超出视野，不再是画面中央的小圆框）
+  if (scopeReticleCv) { if (scopeReticleCv.style.display !== 'block') scopeReticleCv.style.display = 'block'; drawScopeReticle(Math.min(window.innerWidth, window.innerHeight) * 0.5); }
+  window.__scopeDebug = { active: true, fovMain: +camera.fov.toFixed(3), opticalFov: +optFov.toFixed(3), zoom, baseFov, fovVm: vmCam.fov, ringPx: +ringPx.toFixed(1), gunVisible: true, opticVisible: true, overlays: 'fullscreen8x+gunBodyOverlay+fullscreenReticle', near: camera.near };
+  return true;
 }
 
 function resize() {
@@ -682,7 +614,7 @@ const combat = {
   ammo: {}, nextShotAt: 0, lastShotAt: -10, reload: null, equipLock: 0, semiLatch: false, bloom: 0,
   recoilDebt: 0, reloadSfx: 0,
   skills: { dash: { unlocked: false, lvl: 1 }, pulse: { unlocked: false, lvl: 1 }, focus: { unlocked: false, lvl: 1 }, overload: { unlocked: false, lvl: 1 } },
-  drone: { unlocked: false, lvl: 1 },
+  drone: { unlocked: false, lvl: 1, deployed: true },
   cds: { dash: 0, pulse: 0, focus: 0, overload: 0 },
   focusT: 0, overT: 0,
   perks: { dmg: 0, crit: 0, maxHp: 0, armor: 0, speed: 0, reload: 0, cd: 0, mag: 0, drone: 0, skillDmg: 0, lifesteal: 0 },
@@ -702,7 +634,7 @@ function defaultProgress() {
   for (const k of SKILL_KEYS) skills[k] = { unlocked: false, lvl: 1 };
   const perks = {};
   for (const p of PERKS) perks[p.key] = 0;
-  return { level: 1, xp: 0, xpNeed: 40, upgradePoints: 0, kills: 0, owned, levels, skills, drone: { unlocked: false, lvl: 1 }, perks, weaponId: 'k50', pendingLevelUps: [] };
+  return { level: 1, xp: 0, xpNeed: 40, upgradePoints: 0, kills: 0, owned, levels, skills, drone: { unlocked: false, lvl: 1, deployed: true }, perks, weaponId: 'k50', pendingLevelUps: [] };
 }
 function loadProgress() {
   const base = defaultProgress();
@@ -721,7 +653,7 @@ function loadProgress() {
     if (d.skills && typeof d.skills === 'object') for (const k of SKILL_KEYS) {
       const sk = d.skills[k]; if (sk && typeof sk === 'object') { base.skills[k].unlocked = sk.unlocked === true; base.skills[k].lvl = Math.round(num(sk.lvl, 1, 5, 1)); }
     }
-    if (d.drone && typeof d.drone === 'object') { base.drone.unlocked = d.drone.unlocked === true; base.drone.lvl = Math.round(num(d.drone.lvl, 1, 5, 1)); }
+    if (d.drone && typeof d.drone === 'object') { base.drone.unlocked = d.drone.unlocked === true; base.drone.lvl = Math.round(num(d.drone.lvl, 1, 5, 1)); base.drone.deployed = d.drone.deployed !== false; }
     if (d.perks && typeof d.perks === 'object') for (const p of PERKS) base.perks[p.key] = Math.round(num(d.perks[p.key], 0, 99, 0));
     if (typeof d.weaponId === 'string' && WEAPON_ORDER.includes(d.weaponId) && base.owned[d.weaponId]) base.weaponId = d.weaponId;
     if (Array.isArray(d.pendingLevelUps)) base.pendingLevelUps = d.pendingLevelUps.filter(n => Number.isFinite(+n)).map(n => Math.round(+n)).slice(0, 30);
@@ -735,7 +667,7 @@ function saveProgress() {
       v: 1, savedAt: Date.now(), level: combat.level, xp: combat.xp, xpNeed: combat.xpNeed, upgradePoints: combat.upgradePoints, kills: combat.kills,
       owned: { ...combat.owned }, levels: { ...combat.levels },
       skills: Object.fromEntries(SKILL_KEYS.map(k => [k, { unlocked: !!combat.skills[k].unlocked, lvl: combat.skills[k].lvl }])),
-      drone: { unlocked: !!combat.drone.unlocked, lvl: combat.drone.lvl },
+      drone: { unlocked: !!combat.drone.unlocked, lvl: combat.drone.lvl, deployed: combat.drone.deployed !== false },
       perks: { ...combat.perks }, weaponId: combat.weaponId, pendingLevelUps: [...(combat.pendingLevelUps || [])],
     };
     localStorage.setItem(SAVE_KEY, JSON.stringify(data));
@@ -1344,6 +1276,7 @@ function handleCombatInputs(dt) {
   if (actionPressed('skill2')) useSkill('pulse');
   if (actionPressed('skill3')) useSkill('focus');
   if (actionPressed('skill4')) useSkill('overload');
+  if (actionPressed('aux1')) toggleDroneDeploy();
 
   // 开火（先于物理前进？在 updatePlaying 中先物理后调用本函数）
   if (!combat.reload && combat.equipLock <= 0) {
@@ -1571,7 +1504,7 @@ function buildTacticalDrone() {
 
 const drones = [];
 function ensureDrones() {
-  const want = combat.drone.unlocked ? droneCount(combat.drone.lvl) : 0;
+  const want = (combat.drone.unlocked && combat.drone.deployed !== false) ? droneCount(combat.drone.lvl) : 0;
   while (drones.length < want) {
     const m = buildTacticalDrone();
     const i = drones.length;
@@ -1687,7 +1620,7 @@ function unlockItem(u) {
     addKillFeed(`解锁技能 <b>${d.n}</b>`, '', true);
     showBanner(`解锁技能 · <em>${d.n}</em>`, d.desc(1), 3.2);
   } else if (u.type === 'drone') {
-    combat.drone.unlocked = true; combat.drone.lvl = 1; ensureDrones();
+    combat.drone.unlocked = true; combat.drone.lvl = 1; combat.drone.deployed = true; ensureDrones();
     addKillFeed('解锁 <b>浮游炮</b>', '', true);
     showBanner('解锁 · <em>浮游炮</em>', '自动环绕索敌并开火的无人机（改装面板可单独升级，Lv3 / Lv5 增加数量）', 3.4);
   }
@@ -1757,7 +1690,7 @@ function chooseCard(i) {
   const c = luCurrentCards[i];
   if (c.type === 'weapon') { combat.levels[c.key]++; const a = combat.ammo[c.key]; if (a) a.mag = Math.min(magCap(c.key), a.mag + Math.round(WEAPONS[c.key].mag * 0.10)); showToast(`${WEAPONS[c.key].short} 升至 Lv.${combat.levels[c.key]}`); }
   else if (c.type === 'skill') { combat.skills[c.key].lvl++; showToast(`${SKILL_DEFS[c.key].n} 升至 Lv.${combat.skills[c.key].lvl}`); }
-  else if (c.type === 'drone') { combat.drone.lvl++; ensureDrones(); showToast(`浮游炮 升至 Lv.${combat.drone.lvl}`); }
+  else if (c.type === 'drone') { combat.drone.lvl++; combat.drone.deployed = true; ensureDrones(); refreshAuxBar(); showToast(`浮游炮 升至 Lv.${combat.drone.lvl}`); }
   else if (c.type === 'perk') {
     combat.perks[c.key]++;
     if (c.key === 'maxHp') { player.maxHp += 20; heal(20, true); }
@@ -1880,6 +1813,28 @@ function refreshWeaponBar() {
     if (IS_TOUCH) chip.addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); switchWeapon(id); });
     bar.appendChild(chip);
   });
+  refreshAuxBar();
+}
+// BUILD 53：辅助武器栏（无人机改装成栏位武器：可像武器一样部署 / 收回，并受开发者模式直接控制）
+function refreshAuxBar() {
+  const box = $('auxChips'); if (!box) return;
+  const d = combat.drone; const keyTxt = keyShort(settings.keys['aux1']);
+  const on = d.unlocked && d.deployed !== false;
+  box.innerHTML = `<div class="achip ${d.unlocked ? (on ? 'on' : 'off') : 'lock'}" id="auxDroneChip" title="辅助武器 · 攻击无人机（${keyTxt} 部署/收回）"><i>${keyTxt}</i>✧ 无人机 Lv.${d.lvl} · ${d.unlocked ? (on ? '部署中' : '已收回') : '未解锁'}</div>`;
+  const chip = $('auxDroneChip');
+  if (IS_TOUCH) chip.addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); toggleDroneDeploy(); });
+  else chip.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); toggleDroneDeploy(); });
+  const s = $('devDroneStatus'); if (s) s.textContent = d.unlocked ? `Lv.${d.lvl} · ${droneCount(d.lvl)} 架 · ${on ? '部署中' : '已收回'}` : '未解锁';
+}
+function toggleDroneDeploy(force) {
+  const d = combat.drone;
+  if (!d.unlocked) { showToast('辅助武器 · 攻击无人机需 Lv.5 解锁（或开发者模式开启）'); audio.mech('deny'); return; }
+  d.deployed = force === undefined ? (d.deployed === false) : !!force;
+  ensureDrones();
+  refreshAuxBar();
+  showToast(d.deployed ? `✧ 辅助武器 · 攻击无人机已部署（${droneCount(d.lvl)} 架）` : '✧ 攻击无人机已收回');
+  audio.mech('ui');
+  saveProgress();
 }
 function refreshSkillKeys() {
   const kmap = { dash: 'skill1', pulse: 'skill2', focus: 'skill3', overload: 'skill4' };
@@ -2513,7 +2468,7 @@ function bindSettingsUI() {
   // 个人配置档案按钮
   $('btnCfgExport').addEventListener('click', () => {
     $('cfgIo').classList.remove('hidden'); $('cfgIoTitle').textContent = '导出配置档案';
-    const code = exportSettingsCode(settings, 52), ta = $('cfgIoText'); ta.value = code; ta.select();
+    const code = exportSettingsCode(settings, 53), ta = $('cfgIoText'); ta.value = code; ta.select();
     setCfgMsg('配置码已生成，正在复制…', true);
     copyCfgText(code).then(copied => setCfgMsg(copied ? '配置码已生成并复制，可粘贴到其他设备导入' : '配置码已生成，点「复制配置码」或「下载 JSON」保存', true));
     audio.mech('ui');
@@ -2525,12 +2480,12 @@ function bindSettingsUI() {
   });
   $('btnCfgClose').addEventListener('click', () => { $('cfgIo').classList.add('hidden'); });
   $('btnCfgCopy').addEventListener('click', () => {
-    const ta = $('cfgIoText'); if (!ta.value.trim()) { ta.value = exportSettingsCode(settings, 52); }
+    const ta = $('cfgIoText'); if (!ta.value.trim()) { ta.value = exportSettingsCode(settings, 53); }
     copyCfgText(ta.value).then(ok => setCfgMsg(ok ? '已复制到剪贴板' : '复制失败，请长按 / 手动全选复制', ok));
   });
   $('btnCfgDownload').addEventListener('click', () => {
     try {
-      const blob = new Blob([exportSettingsJson(settings, 52)], { type: 'application/json' });
+      const blob = new Blob([exportSettingsJson(settings, 53)], { type: 'application/json' });
       const d = new Date(), p = (n) => String(n).padStart(2, '0');
       const name = `blacksite-profile-BUILD49-${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}.json`;
       const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name;
@@ -2723,6 +2678,149 @@ window.addEventListener('keydown', (e) => {
   } else if (e.code === 'KeyB' && !e.repeat && gameState === 'playing' && settings.keys.armory === 'KeyB') { openPause(); setPausePane('armory'); }
   else if (gameState === 'levelup') { if (e.code === 'Digit1') chooseCard(0); else if (e.code === 'Digit2') chooseCard(1); else if (e.code === 'Digit3') chooseCard(2); }
 });
+// ============================================================
+//  BUILD 53：开发者模式（加成 / 升级进度 / 武器技能 / 无人机开关）
+// ============================================================
+const devUI = { built: false };
+function devClampInt(v, a, b) { const n = Math.round(Number(v)); return Number.isFinite(n) ? Math.max(a, Math.min(b, n)) : a; }
+function devAfterChange(msg) {
+  if (devGodMode) player.hp = player.maxHp;
+  ensureDrones(); refreshWeaponBar(); refreshSkillBar(true); updateWeaponHUD(true); updateSkillHUD(); renderArmory();
+  saveProgress(); syncDevUI();
+  if (msg) showToast('开发者模式 · ' + msg, 1200);
+}
+function syncDevUI() {
+  if (!devUI.built) return;
+  $('devGod').textContent = '无敌：' + (devGodMode ? '开' : '关');
+  $('devGod').classList.toggle('on', devGodMode);
+  $('devLvVal').textContent = combat.level;
+  $('devPtVal').textContent = combat.upgradePoints;
+  $('devXpVal').value = combat.xp;
+  $('devXpNeed').value = combat.xpNeed;
+  $('devKillVal').value = combat.kills;
+  for (const p of PERKS) {
+    const el = document.querySelector(`[data-devperk="${p.key}"]`); if (!el) continue;
+    const v = combat.perks[p.key] || 0;
+    el.querySelector('b').textContent = v;
+    el.querySelector('input').value = v;
+  }
+  for (const id of WEAPON_ORDER) {
+    const el = document.querySelector(`[data-devweapon="${id}"]`); if (!el) continue;
+    const owned = !!combat.owned[id], lv = combat.levels[id] || 1;
+    el.querySelector('.dev-own').textContent = owned ? '已解锁' : '未解锁';
+    el.querySelector('.dev-own').classList.toggle('on', owned);
+    el.querySelector('b').textContent = 'Lv.' + lv;
+  }
+  for (const k of SKILL_KEYS) {
+    const el = document.querySelector(`[data-devskill="${k}"]`); if (!el) continue;
+    const s = combat.skills[k];
+    el.querySelector('.dev-own').textContent = s.unlocked ? '已解锁' : '未解锁';
+    el.querySelector('.dev-own').classList.toggle('on', !!s.unlocked);
+    el.querySelector('b').textContent = 'Lv.' + s.lvl;
+  }
+  const d = combat.drone;
+  const dbtn = $('devDroneUnlock'); dbtn.textContent = d.unlocked ? '已解锁' : '解锁'; dbtn.classList.toggle('on', !!d.unlocked);
+  const dpl = $('devDroneDeploy'); dpl.textContent = d.deployed !== false ? '收回无人机' : '部署无人机'; dpl.classList.toggle('on', d.unlocked && d.deployed !== false);
+  $('devDroneLvVal').textContent = d.lvl;
+  $('devDroneStatus').textContent = d.unlocked ? `Lv.${d.lvl} · ${droneCount(d.lvl)} 架 · ${d.deployed !== false ? '部署中' : '已收回'}` : '未解锁';
+}
+function buildDevUI() {
+  if (devUI.built) return;
+  devUI.built = true;
+  // 加成卡片
+  const perksBox = $('devPerks');
+  perksBox.innerHTML = PERKS.map(p => `<div class="dev-perk" data-devperk="${p.key}" title="${p.d}"><span class="nm">${p.ic} ${p.n}</span><button class="dev-sbtn mini" data-act="minus">−</button><b>0</b><button class="dev-sbtn mini" data-act="plus">＋</button><input type="number" min="0" max="99" step="1" value="0"></div>`).join('');
+  perksBox.addEventListener('click', (e) => {
+    const btn = e.target.closest('button[data-act]'); if (!btn) return;
+    const row = btn.closest('[data-devperk]'); const key = row.dataset.devperk;
+    const delta = btn.dataset.act === 'plus' ? 1 : -1;
+    combat.perks[key] = devClampInt((combat.perks[key] || 0) + delta, 0, 99);
+    if (key === 'maxHp') { player.maxHp = 100 + 20 * combat.perks.maxHp; player.hp = Math.min(player.hp, player.maxHp); if (devGodMode) player.hp = player.maxHp; }
+    devAfterChange(`${PERKS.find(p => p.key === key).n}=${combat.perks[key]}`);
+  });
+  perksBox.addEventListener('change', (e) => {
+    if (e.target.tagName !== 'INPUT') return;
+    const row = e.target.closest('[data-devperk]'); const key = row.dataset.devperk;
+    combat.perks[key] = devClampInt(e.target.value, 0, 99);
+    if (key === 'maxHp') { player.maxHp = 100 + 20 * combat.perks.maxHp; player.hp = Math.min(player.hp, player.maxHp); if (devGodMode) player.hp = player.maxHp; }
+    devAfterChange(`${PERKS.find(p => p.key === key).n}=${combat.perks[key]}`);
+  });
+  // 武器
+  const wbox = $('devWeapons');
+  wbox.innerHTML = WEAPON_ORDER.map(id => `<div class="dev-item" data-devweapon="${id}"><span class="nm">${WEAPONS[id].short} · ${WEAPONS[id].cn}</span><button class="dev-sbtn mini dev-own" data-act="own">未解锁</button><button class="dev-sbtn mini" data-act="minus">−</button><b>Lv.1</b><button class="dev-sbtn mini" data-act="plus">＋</button></div>`).join('');
+  wbox.addEventListener('click', (e) => {
+    const btn = e.target.closest('button[data-act]'); if (!btn) return;
+    const row = btn.closest('[data-devweapon]'); const id = row.dataset.devweapon;
+    if (btn.dataset.act === 'own') { combat.owned[id] = !combat.owned[id]; if (id === 'k50') combat.owned.k50 = true; if (combat.owned[id]) giveAmmoFull(id); }
+    else { combat.levels[id] = devClampInt((combat.levels[id] || 1) + (btn.dataset.act === 'plus' ? 1 : -1), 1, 5); if (combat.owned[id]) giveAmmoFull(id); }
+    devAfterChange(`${WEAPONS[id].short} ${combat.owned[id] ? 'Lv.' + combat.levels[id] : '未解锁'}`);
+  });
+  // 技能
+  const sbox = $('devSkills');
+  sbox.innerHTML = SKILL_KEYS.map(k => `<div class="dev-item" data-devskill="${k}"><span class="nm">${SKILL_DEFS[k].ic} ${SKILL_DEFS[k].n}</span><button class="dev-sbtn mini dev-own" data-act="own">未解锁</button><button class="dev-sbtn mini" data-act="minus">−</button><b>Lv.1</b><button class="dev-sbtn mini" data-act="plus">＋</button></div>`).join('');
+  sbox.addEventListener('click', (e) => {
+    const btn = e.target.closest('button[data-act]'); if (!btn) return;
+    const row = btn.closest('[data-devskill]'); const k = row.dataset.devskill; const s = combat.skills[k];
+    if (btn.dataset.act === 'own') { s.unlocked = !s.unlocked; if (s.unlocked) combat.cds[k] = 0; }
+    else s.lvl = devClampInt((s.lvl || 1) + (btn.dataset.act === 'plus' ? 1 : -1), 1, 5);
+    devAfterChange(`${SKILL_DEFS[k].n} ${s.unlocked ? 'Lv.' + s.lvl : '未解锁'}`);
+  });
+  // 顶部按钮
+  $('devGod').addEventListener('click', () => { devGodMode = !devGodMode; if (devGodMode) player.hp = player.maxHp; syncDevUI(); showToast('无敌：' + (devGodMode ? '开' : '关')); });
+  $('devHeal').addEventListener('click', () => { player.hp = player.maxHp; devAfterChange('已回满生命'); });
+  $('devUnlockAll').addEventListener('click', () => {
+    for (const id of WEAPON_ORDER) if (!combat.owned[id]) { combat.owned[id] = true; combat.levels[id] = combat.levels[id] || 1; giveAmmoFull(id); }
+    for (const k of SKILL_KEYS) { combat.skills[k].unlocked = true; combat.skills[k].lvl = combat.skills[k].lvl || 1; combat.cds[k] = 0; }
+    combat.drone.unlocked = true; combat.drone.lvl = combat.drone.lvl || 1; combat.drone.deployed = true;
+    devAfterChange('已解锁全部武器/技能/无人机');
+  });
+  $('devMaxAll').addEventListener('click', () => {
+    for (const id of WEAPON_ORDER) { combat.owned[id] = true; combat.levels[id] = 5; giveAmmoFull(id); }
+    for (const k of SKILL_KEYS) { combat.skills[k].unlocked = true; combat.skills[k].lvl = 5; combat.cds[k] = 0; }
+    combat.drone.unlocked = true; combat.drone.lvl = 5; combat.drone.deployed = true;
+    devAfterChange('全武器/技能/无人机已满级');
+  });
+  // 升级进度
+  $('devLvMinus').addEventListener('click', () => { combat.level = Math.max(1, combat.level - 1); combat.xpNeed = 40 + (combat.level - 1) * 30; devAfterChange('等级 Lv.' + combat.level); });
+  $('devLvPlus').addEventListener('click', () => { combat.level = Math.min(9999, combat.level + 1); combat.xpNeed = 40 + (combat.level - 1) * 30; combat.upgradePoints = Math.min(9999, combat.upgradePoints + 1); devAfterChange('等级 Lv.' + combat.level + '（+1 强化点）'); });
+  $('devPtMinus').addEventListener('click', () => { combat.upgradePoints = Math.max(0, combat.upgradePoints - 1); devAfterChange('强化点 ' + combat.upgradePoints); });
+  $('devPtPlus').addEventListener('click', () => { combat.upgradePoints = Math.min(9999, combat.upgradePoints + 1); devAfterChange('强化点 ' + combat.upgradePoints); });
+  $('devPtPlus10').addEventListener('click', () => { combat.upgradePoints = Math.min(9999, combat.upgradePoints + 10); devAfterChange('强化点 ' + combat.upgradePoints); });
+  $('devXpApply').addEventListener('click', () => {
+    combat.xp = devClampInt($('devXpVal').value, 0, 1e9);
+    combat.xpNeed = devClampInt($('devXpNeed').value, 1, 1e6);
+    devAfterChange(`经验 ${combat.xp}/${combat.xpNeed}`);
+  });
+  $('devXpLevel').addEventListener('click', () => { combat.level = Math.min(9999, combat.level + 1); combat.xpNeed = 40 + (combat.level - 1) * 30; combat.upgradePoints = Math.min(9999, combat.upgradePoints + 1); devAfterChange('已直接升级 Lv.' + combat.level + '（+1 强化点）'); });
+  $('devKillApply').addEventListener('click', () => { combat.kills = devClampInt($('devKillVal').value, 0, 1e9); devAfterChange('击杀数 ' + combat.kills); });
+  // 无人机
+  $('devDroneUnlock').addEventListener('click', () => {
+    combat.drone.unlocked = !combat.drone.unlocked;
+    if (combat.drone.unlocked) combat.drone.deployed = true;
+    devAfterChange('无人机' + (combat.drone.unlocked ? '已解锁并部署' : '已锁定'));
+  });
+  $('devDroneDeploy').addEventListener('click', () => {
+    if (!combat.drone.unlocked) { combat.drone.unlocked = true; combat.drone.deployed = true; devAfterChange('无人机已解锁并部署'); return; }
+    combat.drone.deployed = combat.drone.deployed === false;
+    devAfterChange(combat.drone.deployed ? `无人机已部署（${droneCount(combat.drone.lvl)} 架）` : '无人机已收回');
+  });
+  $('devDroneLvMinus').addEventListener('click', () => { combat.drone.lvl = Math.max(1, combat.drone.lvl - 1); devAfterChange('无人机 Lv.' + combat.drone.lvl); });
+  $('devDroneLvPlus').addEventListener('click', () => { combat.drone.lvl = Math.min(5, combat.drone.lvl + 1); combat.drone.unlocked = true; devAfterChange('无人机 Lv.' + combat.drone.lvl); });
+  $('devClose').addEventListener('click', closeDevPanel);
+}
+function openDevPanel() {
+  buildDevUI(); syncDevUI();
+  $('devPanel').classList.remove('hidden');
+}
+function closeDevPanel() { $('devPanel').classList.add('hidden'); }
+window.__toggleDevPanel = () => { const p = $('devPanel'); if (!p.classList.contains('hidden')) closeDevPanel(); else { if (gameState === 'playing') openPause(); openDevPanel(); } };
+$('navDev').addEventListener('click', () => { openDevPanel(); audio.mech('ui'); });
+$('devOpenBtn').addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); if (gameState === 'playing') openPause(); openDevPanel(); });
+// F9 随时开关开发者模式（桌面端指针锁定时也可用）
+window.addEventListener('keydown', (e) => {
+  if (e.code === 'F9' && !e.repeat) { e.preventDefault(); window.__toggleDevPanel(); }
+});
+
 // 行动：改装键（若被重绑到别的键）
 // 在 actionPressed 处理中触发：放在 updatePlaying 里
 function checkArmoryKey() { if (actionPressed('armory') && gameState === 'playing') { if (!editingLayout) { openPause(); setPausePane('armory'); } } if (actionPressed('pause') && gameState === 'playing') { openPause(); } }
@@ -2749,7 +2847,7 @@ function resetRun() {
   if (!combat.ammo[combat.weaponId]) giveAmmoFull(combat.weaponId);
   combat.nextShotAt = 0; combat.lastShotAt = -10; combat.reload = null; combat.equipLock = 0.3; combat.semiLatch = false; combat.bloom = 0; combat.recoilDebt = 0; combat.reloadSfx = 0;
   for (const k of SKILL_KEYS) { const sk = saved.skills[k] || {}; combat.skills[k] = { unlocked: !!sk.unlocked, lvl: Math.max(1, Math.min(5, sk.lvl || 1)) }; combat.cds[k] = 0; }
-  combat.drone = { unlocked: !!saved.drone.unlocked, lvl: Math.max(1, Math.min(5, saved.drone.lvl || 1)) };
+  combat.drone = { unlocked: !!saved.drone.unlocked, lvl: Math.max(1, Math.min(5, saved.drone.lvl || 1)), deployed: saved.drone.deployed !== false };
   combat.focusT = 0; combat.overT = 0;
   combat.perks = { ...saved.perks };
   combat.level = saved.level; combat.xp = saved.xp; combat.xpNeed = saved.xpNeed; combat.upgradePoints = saved.upgradePoints; combat.kills = saved.kills;
@@ -2777,7 +2875,7 @@ function startGame() {
   if (deathEl) { deathEl.classList.add('hidden'); }
   weapons.equip(combat.weaponId || 'k50');
   gameState = 'playing'; document.body.classList.add('playing');
-  refreshWeaponBar(); refreshSkillBar(true); updateWeaponHUD(true); updateSkillHUD();
+  refreshWeaponBar(); refreshSkillBar(true); updateWeaponHUD(true); updateSkillHUD(); refreshAuxBar();
   showBanner('灰烬港区 <em>ASH HARBOR</em>', combat.level > 1 ? `已读取本地存档 · Lv.${combat.level} · 强化点 ${combat.upgradePoints}` : '自由跑动 · 击杀敌人升级解锁武器与技能', 3.2);
   addKillFeed('已部署至 <b>南部检查站</b>', '');
   saveProgress();
@@ -2823,7 +2921,9 @@ function gameOver() {
   deathEl.querySelector('#deathStats').innerHTML = `坚持至 <b style="color:#ffb347">第 ${Math.max(1, combat.wave)} 波</b> · 等级 Lv.${combat.level} · 击杀 ${combat.kills}<br>存活时间 ${Math.floor(combat.clock / 60)} 分 ${Math.floor(combat.clock % 60)} 秒`;
   $('scopeOverlay').classList.remove('on');
 }
+let devGodMode = false;
 function damagePlayer(dmg, src) {
+  if (devGodMode) return;
   if (gameState !== 'playing') return;
   if (player.invuln > 0 || player.dashT > 0) return;
   const reduce = 1 - Math.min(0.6, 0.09 * combat.perks.armor);
@@ -2920,6 +3020,13 @@ function updateCamera(dt) {
   const def = currentDef();
   const adsFov = def.adsFov * (baseFov / 78);
   let fov = lerp(baseFov + (combat.sprinting ? 3.0 : 0) + (player.crouch > 0.5 ? -1.0 : 0) + (combat.overT > 0 ? 2 : 0), adsFov, ads);
+  // BUILD 53：狙击枪进入开镜时主相机平滑切入真实光学倍率（8× → 约 11.5°），全场景统一放大
+  if (def.sight === 'scope') {
+    const zoom = clamp(def.scopeZoom || 8, 4, 12);
+    const optFov = 2 * Math.atan(Math.tan(baseFov * Math.PI / 360) / zoom) * 180 / Math.PI;
+    const sk = smoothstep(clamp(((weapons.adsBlend || 0) - 0.55) / 0.19, 0, 1));
+    fov = lerp(fov, optFov, sk);
+  }
   fov += fovKick; fovKick *= Math.max(0, 1 - dt * 6);
   if (Math.abs(camera.fov - fov) > 0.01) { camera.fov = fov; camera.updateProjectionMatrix(); }
 }
@@ -2964,7 +3071,9 @@ function stepGame(dt, now) {
 
 function render(now) {
   if (audio && audio.updateListener) { try { audio.updateListener(camera); } catch (e) { } }
-  updateScopeView(now || performance.now());
+  const _scopeOn = updateScopeView(now || performance.now());
+  // 主相机世界通道不渲染第一人称视图模型（layer 2）；开镜时由 vmCam 单独叠加渲染枪身/镜筒/手臂
+  if (_scopeOn) camera.layers.disable(2); else camera.layers.enable(2);
   renderer.clear();
   if (composer && composerOn) {
     camera.updateMatrixWorld(true);
@@ -2996,7 +3105,14 @@ function render(now) {
   } else {
     renderer.render(scene, camera);
   }
-  // BUILD 49：不再二次渲染第一人称枪模/假手；枪械由主场景里的可控特战兵模型双臂真实握持。
+  // BUILD 53：狙击开镜 —— 8× 光学变焦全场景渲染完成后，叠加渲染枪上镜筒/枪身/手套/袖子（不参与光学变焦的 viewmodel 通道）
+  if (_scopeOn && vmCam && !window.__noScopeOverlay) {
+    const prevAutoClear = renderer.autoClear, prevShadowAuto = renderer.shadowMap.autoUpdate, prevBg = scene.background;
+    renderer.autoClear = false; renderer.shadowMap.autoUpdate = false; scene.background = null; // 不重绘天空背景，只把枪身/镜筒/手臂叠到已渲染好的 8× 世界画面上
+    renderer.setRenderTarget(null); renderer.clearDepth();
+    renderer.render(scene, vmCam);
+    scene.background = prevBg; renderer.shadowMap.autoUpdate = prevShadowAuto; renderer.autoClear = prevAutoClear;
+  }
 }
 
 async function boot() {
@@ -3031,6 +3147,7 @@ async function boot() {
     enemies = new EnemySystem(scene, world, { isMobile: IS_TOUCH, skinOk: /[?&]skin=1/.test(location.search) || (!!renderer.capabilities.floatVertexTextures && !IS_TOUCH && !/[?&]skin=0/.test(location.search)) });
     await enemies.load((p) => setLoad(0.84 + p * 0.1, '生成敌对单位…'));
     enemies.preload(scene);
+    scene.traverse(o => { if (o.isLight) o.layers.enable(2); }); // BUILD 53：狙击开镜 viewmodel 叠加通道（layer 2）也要吃到场景灯光
     try { renderer.compile(scene, camera); } catch (err) { }
     setLoad(0.95, '校准渲染管线…');
     enemies.onPlayerHit = (dmg, e) => damagePlayer(dmg, e);
@@ -3059,7 +3176,7 @@ async function boot() {
       unlockAll() {
         for (const id of WEAPON_ORDER) if (!combat.owned[id]) { combat.owned[id] = true; combat.levels[id] = combat.levels[id] || 1; giveAmmoFull(id); }
         for (const k of SKILL_KEYS) { combat.skills[k].unlocked = true; combat.skills[k].lvl = combat.skills[k].lvl || 1; }
-        combat.drone.unlocked = true; combat.drone.lvl = combat.drone.lvl || 1; ensureDrones(); refreshWeaponBar(); refreshSkillBar(true);
+        combat.drone.unlocked = true; combat.drone.lvl = combat.drone.lvl || 1; combat.drone.deployed = true; ensureDrones(); refreshWeaponBar(); refreshSkillBar(true); refreshAuxBar();
       },
       giveLevels(n) { for (let i = 0; i < n; i++) { combat.xp += combat.xpNeed; addXP(0); } },
       chooseFirst() { chooseCard(0); },

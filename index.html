@@ -469,6 +469,37 @@ body.touch .kf-w svg{width:31px;height:13px}
   #hudBC{bottom:calc(10px + var(--safe-b))}
 }
 body.touch.editmode #hudBR, body.touch.editmode #hudTL, body.touch.editmode #hudTR, body.touch.editmode #minimapWrap, body.touch.editmode #hudTop{opacity:.25}
+/* BUILD 53：辅助武器栏（无人机）+ 开发者模式 */
+#auxBar{display:flex;align-items:center;justify-content:flex-end;gap:6px;margin-top:6px;pointer-events:auto}
+#auxBar .aux-lab{font-size:10px;letter-spacing:1px;color:#9c927f}
+#auxChips{display:flex;gap:4px}
+.achip{min-width:46px;height:26px;padding:0 8px;background:rgba(8,10,12,.62);border:1px solid var(--line);font-size:11px;letter-spacing:.5px;display:inline-flex;align-items:center;justify-content:center;gap:5px;color:#ddd5c5;cursor:pointer;user-select:none}
+.achip i{font-style:normal;font-size:9px;opacity:.75}
+.achip.on{border-color:#7fe0b0;color:#a9f5cc;background:rgba(10,44,30,.72);box-shadow:0 0 10px rgba(80,220,160,.16)}
+.achip.off{border-color:rgba(255,179,71,.55);color:#ffd08a}
+.achip.lock{color:#777;border-style:dashed;cursor:not-allowed}
+body.touch #auxBar{margin-top:4px}
+body.touch .achip{height:22px;font-size:10px;padding:0 5px}
+#devOpenBtn{pointer-events:auto;height:38px;padding:0 11px;background:rgba(12,14,16,.72);border:1px solid var(--line);font-size:11px;letter-spacing:1px;color:#b9d7ff;display:flex;align-items:center;gap:5px;align-self:flex-end}
+#devOpenBtn:hover{border-color:#7fb6ff;color:#fff}
+.dev-box{width:min(900px,95vw);max-height:90vh;display:flex;flex-direction:column;padding:16px 18px}
+.dev-scroll{overflow:auto;padding-right:6px;margin-top:8px}
+.dev-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+.dev-perk,.dev-item{display:flex;align-items:center;gap:6px;background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.08);padding:5px 8px;font-size:12px}
+.dev-perk span.nm,.dev-item span.nm{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:#e6dfd0}
+.dev-perk b,.dev-item b{min-width:24px;text-align:center;color:var(--amber)}
+.dev-perk input{width:44px;background:rgba(0,0,0,.55);border:1px solid var(--line2);color:#f0e9da;padding:3px 4px;font-size:12px;text-align:center}
+@media (max-width:760px){#devOpenBtn{display:none}}
+.dev-row{display:flex;align-items:center;gap:8px;margin:6px 0;flex-wrap:wrap;font-size:12px}
+.dev-row label{color:#cfc7b5;min-width:78px}
+.dev-row input[type=number]{width:64px;background:rgba(0,0,0,.45);border:1px solid var(--line2);color:#fff;padding:4px 6px;font-size:12px;text-align:center}
+.dev-sbtn{min-width:26px;height:24px;padding:0 7px;background:rgba(255,255,255,.07);border:1px solid var(--line2);color:#f0e9da;font-size:12px;line-height:1;cursor:pointer}
+.dev-sbtn:hover{border-color:var(--amber);color:#fff}
+.dev-sbtn.on{border-color:#7fe0b0;color:#a9f5cc;background:rgba(10,44,30,.6)}
+.dev-sbtn.primary{border-color:var(--amber);color:var(--amber)}
+.dev-sbtn.mini{padding:0 5px;font-size:11px}
+body.touch .wchip{font-size:9px}
+@media (max-width:640px){.dev-grid{grid-template-columns:1fr}.dev-box{padding:12px}}
 </style>
 <script>
 // 启动保护：模块加载失败时不再无声卡在加载页，给出可见提示并可点击刷新
@@ -479,7 +510,7 @@ body.touch.editmode #hudBR, body.touch.editmode #hudTL, body.touch.editmode #hud
   setTimeout(function(){ try{ var t=document.getElementById('loadText'); if(t && !window.__ready && t.textContent.indexOf('出错')<0){ t.textContent='加载较慢，请检查网络（点此刷新重试）'; t.style.cursor='pointer'; t.onclick=function(){ location.reload(); }; } }catch(e){} }, 20000);
 })();
 </script>
-<script type="importmap">{"imports":{"three":"./vendor/three.module.js","three/addons/":"./vendor/jsm/","app/world":"./src/world.js?v=52","app/weapons":"./src/weapons.js?v=52","app/player":"./src/player.js?v=52","app/enemies":"./src/enemies.js?v=52","app/audio":"./src/audio.js?v=52","app/settings":"./src/settings.js?v=52","addons/postprocessing/MaskPass.js":"./vendor/jsm/postprocessing/MaskPass.js","addons/postprocessing/Pass.js":"./vendor/jsm/postprocessing/Pass.js","addons/postprocessing/ShaderPass.js":"./vendor/jsm/postprocessing/ShaderPass.js","addons/shaders/CopyShader.js":"./vendor/jsm/shaders/CopyShader.js","addons/shaders/LuminosityHighPassShader.js":"./vendor/jsm/shaders/LuminosityHighPassShader.js","addons/shaders/OutputShader.js":"./vendor/jsm/shaders/OutputShader.js","addons/utils/BufferGeometryUtils.js":"./vendor/jsm/utils/BufferGeometryUtils.js","addons/utils/SkeletonUtils.js":"./vendor/jsm/utils/SkeletonUtils.js"}}</script>
+<script type="importmap">{"imports":{"three":"./vendor/three.module.js","three/addons/":"./vendor/jsm/","app/world":"./src/world.js?v=53","app/weapons":"./src/weapons.js?v=53","app/player":"./src/player.js?v=53","app/enemies":"./src/enemies.js?v=53","app/audio":"./src/audio.js?v=53","app/settings":"./src/settings.js?v=53","addons/postprocessing/MaskPass.js":"./vendor/jsm/postprocessing/MaskPass.js","addons/postprocessing/Pass.js":"./vendor/jsm/postprocessing/Pass.js","addons/postprocessing/ShaderPass.js":"./vendor/jsm/postprocessing/ShaderPass.js","addons/shaders/CopyShader.js":"./vendor/jsm/shaders/CopyShader.js","addons/shaders/LuminosityHighPassShader.js":"./vendor/jsm/shaders/LuminosityHighPassShader.js","addons/shaders/OutputShader.js":"./vendor/jsm/shaders/OutputShader.js","addons/utils/BufferGeometryUtils.js":"./vendor/jsm/utils/BufferGeometryUtils.js","addons/utils/SkeletonUtils.js":"./vendor/jsm/utils/SkeletonUtils.js"}}</script>
 </head>
 <body>
 <div id="app">
@@ -539,6 +570,7 @@ body.touch.editmode #hudBR, body.touch.editmode #hudTL, body.touch.editmode #hud
         <div class="skill locked" data-skill="overload"><span class="key">V</span><span class="lv"></span><div class="ic">⚡</div><div class="nm">过载</div><div class="cdmask"></div><div class="cdnum"></div></div>
       </div>
       <button id="armoryBtn">⚙ 改装 <b id="upPts">0</b></button>
+      <button id="devOpenBtn" title="开发者模式（F9）">🛠 开发者</button>
     </div>
 
     <div id="hudBR">
@@ -547,6 +579,7 @@ body.touch.editmode #hudBR, body.touch.editmode #hudTL, body.touch.editmode #hud
       <div id="wAmmoRow"><span id="ammoRes">/ 45</span><span id="ammoMag">9</span></div>
       <div id="wLv">Lv.1</div>
       <div id="wBar"></div>
+      <div id="auxBar"><span class="aux-lab">辅助武器</span><div id="auxChips"></div></div>
     </div>
     <div id="floatLayer"></div>
   </div>
@@ -571,13 +604,14 @@ body.touch.editmode #hudBR, body.touch.editmode #hudTL, body.touch.editmode #hud
   <!-- ================= 暂停 / 设置 / 改装 ================= -->
   <div id="pause" class="overlay hidden">
     <div class="ov-box">
-      <div class="ov-title" id="pauseTitle">已暂停 <small id="pauseSub">ASH HARBOR · 灰烬港区 · BUILD 52</small></div>
+      <div class="ov-title" id="pauseTitle">已暂停 <small id="pauseSub">ASH HARBOR · 灰烬港区 · BUILD 53</small></div>
       <div class="pause-grid">
         <div class="pause-nav">
           <button class="btn active" data-pane="main" id="navMain">继续游戏</button>
           <button class="btn" data-pane="armory" id="navArmory">改装 / 强化</button>
           <button class="btn" data-pane="settings" id="navSettings">设置</button>
           <button class="btn" data-pane="help" id="navHelp">操作说明</button>
+          <button class="btn" id="navDev" style="color:#b9d7ff;border-color:rgba(127,182,255,.35)">开发者模式</button>
           <button class="btn danger" id="btnRestart">重新开始</button>
           <button class="btn" id="btnBackMenu">返回主菜单</button>
         </div>
@@ -713,7 +747,7 @@ body.touch.editmode #hudBR, body.touch.editmode #hudTL, body.touch.editmode #hud
         <button class="btn" id="btnMenuHelp">操作说明</button>
       </div>
     </div>
-    <div id="menuFoot">写实素材：Poly Haven CC0 · BLACKSITE RANGE 武器模型 · 个人配置自动保存与导出/导入 · 步枪/手枪采样降噪 · 真实枪声采样 + 加长混响/低频尾音 · 碰撞箱与模型精确对齐 · 无畏契约原版 1~4 杀确认音降半八度 + 普通 5 连杀及以后整体高一个半音 + 官方 5th/6th 五杀音仅用于每波最后一杀 + 同调去头钟声尾音 + 大厅深混响 + 超 5 杀外圈公转自转五角星 + 手机端抗锯齿与高分辨率渲染 · 霰弹枪 15/12 弹丸强化 + 收缩散布 · 分类音量独立调节 · 战术手套视图 · 进度自动保存 · 2K PBR 贴图/扫描植被/建筑收口/SSAO+SSR 湿面反射/战损枪械材质 · 局域积水 SSR 反射 · 强光降曝 · 写实做旧金属枪械 · 写实特战兵可控角色与双臂 IK 持枪 · 地面弹孔修复 · 外围近景与远景巨构天际线 · 真第一人称写实特战兵持枪 · 全覆面重装特战装备 · 高细节武装四旋翼浮游炮 · 智械哨兵与风格化感染者 · 不可见分块视锥剔除 · 湿润地面/雨滴飞溅/水坑涟漪 · 外围街道立面精细化 · 电影档位（超采样/电影调色/变形拉丝/体积光/雨雾） · 第一人称双臂握枪校准（右手握把/左手托护木、肩锚随开镜收拢） · 8× 真实狙击镜与清晰分划板 · 干湿连续过渡地面与随机积水 · 体积云无缝天空 · 积水假发光源修复 · BUILD 52</div>
+    <div id="menuFoot">写实素材：Poly Haven CC0 · BLACKSITE RANGE 武器模型 · 个人配置自动保存与导出/导入 · 步枪/手枪采样降噪 · 真实枪声采样 + 加长混响/低频尾音 · 碰撞箱与模型精确对齐 · 无畏契约原版 1~4 杀确认音降半八度 + 普通 5 连杀及以后整体高一个半音 + 官方 5th/6th 五杀音仅用于每波最后一杀 + 同调去头钟声尾音 + 大厅深混响 + 超 5 杀外圈公转自转五角星 + 手机端抗锯齿与高分辨率渲染 · 霰弹枪 15/12 弹丸强化 + 收缩散布 · 分类音量独立调节 · 战术手套视图 · 进度自动保存 · 2K PBR 贴图/扫描植被/建筑收口/SSAO+SSR 湿面反射/战损枪械材质 · 局域积水 SSR 反射 · 强光降曝 · 写实做旧金属枪械 · 写实特战兵可控角色与双臂 IK 持枪 · 地面弹孔修复 · 外围近景与远景巨构天际线 · 真第一人称写实特战兵持枪 · 全覆面重装特战装备 · 高细节武装四旋翼浮游炮 · 智械哨兵与风格化感染者 · 不可见分块视锥剔除 · 湿润地面/雨滴飞溅/水坑涟漪 · 外围街道立面精细化 · 电影档位（超采样/电影调色/变形拉丝/体积光/雨雾） · 第一人称双臂握枪校准（右手握把/左手托护木、肩锚随开镜收拢） · 8× 真实狙击镜与清晰分划板 · 干湿连续过渡地面与随机积水 · 体积云无缝天空 · 积水假发光源修复 · 长条电影感积水与旧贴花清理 · 满屏 8× 真实狙击镜与贴眼分划板 · 写实织物袖子 · 战损枪械细节与材质 · 辅助武器栏无人机 · 开发者模式 · BUILD 53</div>
   </div>
 
   <!-- ================= 加载 ================= -->
@@ -721,12 +755,55 @@ body.touch.editmode #hudBR, body.touch.editmode #hudTL, body.touch.editmode #hud
     <h1>黑域协议 <em>BLACKSITE</em></h1>
     <div id="loadTrack"><div id="loadBar"></div></div>
     <div id="loadText">正在接入灰烬港区…</div>
-    <div id="loadVer">BUILD 52</div>
+    <div id="loadVer">BUILD 53</div>
   </div>
 
   <div id="toast"></div>
   <div id="rotateHint"><div class="ico">▭</div><div>建议横屏游玩 · 获得完整视野与操作空间</div></div>
 </div>
-<script type="module" src="./src/main.js?v=52"></script>
+<script type="module" src="./src/main.js?v=53"></script>
+  <!-- ================= 开发者模式 ================= -->
+  <div id="devPanel" class="overlay hidden" style="z-index:60">
+    <div class="ov-box dev-box">
+      <div class="ov-title">开发者模式 <small>实时编辑加成 / 升级进度 / 无人机开关</small></div>
+      <div class="dev-scroll">
+        <div class="sect">通用</div>
+        <div class="dev-row">
+          <button class="dev-sbtn" id="devGod">无敌：关</button>
+          <button class="dev-sbtn" id="devHeal">回满血</button>
+          <button class="dev-sbtn primary" id="devUnlockAll">一键解锁全部</button>
+          <button class="dev-sbtn" id="devMaxAll">全武器/技能/无人机满级</button>
+        </div>
+        <div class="sect">升级进度</div>
+        <div class="dev-row">
+          <label>等级</label><button class="dev-sbtn" id="devLvMinus">−</button><b id="devLvVal" style="min-width:34px;text-align:center;color:var(--amber)">1</b><button class="dev-sbtn" id="devLvPlus">＋</button>
+          <label>强化点</label><button class="dev-sbtn" id="devPtMinus">−</button><b id="devPtVal" style="min-width:34px;text-align:center;color:var(--amber)">0</b><button class="dev-sbtn" id="devPtPlus">＋</button><button class="dev-sbtn" id="devPtPlus10">+10</button>
+        </div>
+        <div class="dev-row">
+          <label>经验 / 升级所需</label><input id="devXpVal" type="number" min="0" step="10" value="0"> / <input id="devXpNeed" type="number" min="1" step="10" value="40">
+          <button class="dev-sbtn primary" id="devXpApply">写入经验</button>
+          <button class="dev-sbtn" id="devXpLevel">直接升一级</button>
+          <label style="margin-left:6px">击杀数</label><input id="devKillVal" type="number" min="0" step="1" value="0"><button class="dev-sbtn" id="devKillApply">写入</button>
+        </div>
+        <div class="sect">加成（实时写入 combat.perks）</div>
+        <div id="devPerks" class="dev-grid"></div>
+        <div class="sect">武器</div>
+        <div id="devWeapons" class="dev-grid"></div>
+        <div class="sect">技能</div>
+        <div id="devSkills" class="dev-grid"></div>
+        <div class="sect">无人机 · 辅助武器栏</div>
+        <div class="dev-row">
+          <button class="dev-sbtn" id="devDroneUnlock">解锁</button>
+          <button class="dev-sbtn" id="devDroneDeploy">部署 / 收回</button>
+          <label>等级</label><button class="dev-sbtn" id="devDroneLvMinus">−</button><b id="devDroneLvVal" style="min-width:30px;text-align:center;color:var(--amber)">1</b><button class="dev-sbtn" id="devDroneLvPlus">＋</button>
+          <span id="devDroneStatus" style="color:#9fe6c0"></span>
+        </div>
+        <div class="dev-row" style="justify-content:space-between;margin-top:12px">
+          <span style="color:#8b8579;font-size:11px">修改即时生效并写入本机进度存档；关闭开发者模式不会回滚。</span>
+          <button class="btn" id="devClose">关闭开发者模式</button>
+        </div>
+      </div>
+    </div>
+  </div>
 </body>
 </html>

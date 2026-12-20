@@ -8,6 +8,7 @@ export const ACTIONS = [
   { id: 'skill1', n: '技能1 · 战术冲刺' }, { id: 'skill2', n: '技能2 · 脉冲震爆' }, { id: 'skill3', n: '技能3 · 凝神时缓' }, { id: 'skill4', n: '技能4 · 过载' },
   { id: 'weapon1', n: '武器 1 · K-50' }, { id: 'weapon2', n: '武器 2 · MP-9' }, { id: 'weapon3', n: '武器 3 · M890' }, { id: 'weapon4', n: '武器 4 · VX-47' }, { id: 'weapon5', n: '武器 5 · AX-338' }, { id: 'weapon6', n: '武器 6 · AA-12' },
   { id: 'weapon_next', n: '下一把武器' }, { id: 'weapon_prev', n: '上一把武器' },
+  { id: 'aux1', n: '辅助武器 · 无人机部署/收回' },
   { id: 'armory', n: '改装面板' }, { id: 'pause', n: '暂停 / 设置' },
 ];
 
@@ -18,7 +19,7 @@ export const DEFAULT_KEYS = {
   skill1: 'KeyQ', skill2: 'KeyE', skill3: 'KeyF', skill4: 'KeyV',
   weapon1: 'Digit1', weapon2: 'Digit2', weapon3: 'Digit3', weapon4: 'Digit4', weapon5: 'Digit5', weapon6: 'Digit6',
   weapon_next: 'KeyX', weapon_prev: 'KeyZ',
-  armory: 'KeyB', pause: 'Escape',
+  aux1: 'KeyG', armory: 'KeyB', pause: 'Escape',
 };
 
 export const TOUCH_ACT = {
@@ -34,6 +35,7 @@ export const TOUCH_ACT = {
   skill4: { n: '过载', ic: '⚡' },
   weapon_next: { n: '换枪', ic: '⇄' },
   weapon_prev: { n: '上一把', ic: '⇆' },
+  aux1: { n: '无人机', ic: '✧' },
   armory: { n: '改装', ic: '⚙' },
   pause: { n: '暂停', ic: 'Ⅱ' },
 };
@@ -51,6 +53,7 @@ export function defaultTouchBtns() {
     { id: 'b_sk3', act: 'skill3', x: .46, y: .86, size: 50, vis: true },
     { id: 'b_sk4', act: 'skill4', x: .53, y: .86, size: 50, vis: true },
     { id: 'b_next', act: 'weapon_next', x: .93, y: .455, size: 50, vis: true },
+    { id: 'b_aux1', act: 'aux1', x: .855, y: .50, size: 48, vis: true },
     { id: 'b_armory', act: 'armory', x: .905, y: .085, size: 42, vis: true },
     { id: 'b_pause', act: 'pause', x: .965, y: .085, size: 42, vis: true },
   ];
@@ -72,7 +75,7 @@ export const DEFAULT_SETTINGS = {
 const LS_KEY = 'blacksite_v3_settings';
 const LS_BAK = 'blacksite_v3_settings_bak';
 const LS_META = 'blacksite_v3_settings_meta';
-const CFG_PREFIX = 'BS52-';
+const CFG_PREFIX = 'BS53-';
 let loadInfo = { source: 'fresh', savedAt: 0 };
 
 function defaults() { return JSON.parse(JSON.stringify(DEFAULT_SETTINGS)); }
@@ -96,7 +99,8 @@ export function normalizeSettings(raw) {
   if (raw.keys && typeof raw.keys === 'object') {
     const used = new Set();
     for (const a of ACTIONS) {
-      let code = typeof raw.keys[a.id] === 'string' ? raw.keys[a.id].trim().slice(0, 32) : '';
+      // BUILD 53：旧版存档没有新增的辅助武器键（aux1），缺失时回落到默认键位，避免升级后按键为空
+      let code = typeof raw.keys[a.id] === 'string' ? raw.keys[a.id].trim().slice(0, 32) : (DEFAULT_KEYS[a.id] || '');
       if (code && used.has(code)) code = '';
       if (code) used.add(code);
       s.keys[a.id] = code;
@@ -173,13 +177,13 @@ function bytesFromB64(b64) { let t = String(b64).replace(/-/g, '+').replace(/_/g
 function utf8Encode(str) { if (typeof TextEncoder !== 'undefined') return new TextEncoder().encode(str); const esc = unescape(encodeURIComponent(str)); const out = new Uint8Array(esc.length); for (let i = 0; i < esc.length; i++) out[i] = esc.charCodeAt(i); return out; }
 function utf8Decode(bytes) { if (typeof TextDecoder !== 'undefined') return new TextDecoder().decode(bytes); let bin = ''; for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]); return decodeURIComponent(escape(bin)); }
 
-export function buildSettingsPayload(settings, build = 52) {
+export function buildSettingsPayload(settings, build = 53) {
   return { app: 'blacksite', kind: 'profile', v: 1, build, exportedAt: new Date().toISOString(), settings: normalizeSettings(settings) };
 }
-export function exportSettingsCode(settings, build = 52) {
+export function exportSettingsCode(settings, build = 53) {
   return CFG_PREFIX + b64FromBytes(utf8Encode(JSON.stringify(buildSettingsPayload(settings, build))));
 }
-export function exportSettingsJson(settings, build = 52) {
+export function exportSettingsJson(settings, build = 53) {
   return JSON.stringify(buildSettingsPayload(settings, build), null, 2);
 }
 export function importSettingsText(text) {

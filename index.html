@@ -9,6 +9,7 @@
 <meta name="theme-color" content="#0c0d0c">
 <title>锈潮 RUSTTIDE · 封锁区 双重灾变</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%230c0d0c'/%3E%3Cpath d='M16 4l10 6v12l-10 6-10-6V10z' fill='none' stroke='%23ffb347' stroke-width='2.5'/%3E%3Ccircle cx='16' cy='16' r='3' fill='%23ffb347'/%3E%3C/svg%3E">
+<link rel="preload" as="image" href="./assets/ui/opening_scroll.webp">
 <style>
 :root{
   --amber:#ffb347; --amber2:#ff8a2a; --cyan:#6fe3ff; --red:#ff4a36; --green:#69e08a;
@@ -469,7 +470,7 @@ body.touch .kf-w svg{width:31px;height:13px}
   #hudBC{bottom:calc(10px + var(--safe-b))}
 }
 body.touch.editmode #hudBR, body.touch.editmode #hudTL, body.touch.editmode #hudTR, body.touch.editmode #minimapWrap, body.touch.editmode #hudTop{opacity:.25}
-/* BUILD 56：辅助武器栏（无人机）+ 开发者模式 */
+/* BUILD 57：辅助武器栏（无人机）+ 开发者模式 */
 #auxBar{display:flex;align-items:center;justify-content:flex-end;gap:6px;margin-top:6px;pointer-events:auto}
 #auxBar .aux-lab{font-size:10px;letter-spacing:1px;color:#9c927f}
 #auxChips{display:flex;gap:4px}
@@ -500,7 +501,7 @@ body.touch .achip{height:22px;font-size:10px;padding:0 5px}
 .dev-sbtn.mini{padding:0 5px;font-size:11px}
 body.touch .wchip{font-size:9px}
 @media (max-width:640px){.dev-grid{grid-template-columns:1fr}.dev-box{padding:12px}}
-/* ================= BUILD 56 · 锈潮 RUSTTIDE UI ================= */
+/* ================= BUILD 57 · 锈潮 RUSTTIDE UI ================= */
 :root{--rd-or:#ff9a36;--rd-or2:#ff7a1f;--rd-ink:#eef2f4;--rd-dim:#93a5b4;--rd-line:#263a4b;--amber:#ff9a36;--amber2:#ff7a1f;--cyan:#7fd9ee}
 #app{background:#060b10}
 
@@ -794,7 +795,7 @@ body.touch .wchip{font-size:9px}
   #pause .pane .help-cols{grid-template-columns:1fr}
   .body.touch #hudTL{left:124px}
 }
-/* ---- 触屏端 BUILD 56 HUD 修正：避免与旧触控规则和触控按键重叠 ---- */
+/* ---- 触屏端 BUILD 57 HUD 修正：避免与旧触控规则和触控按键重叠 ---- */
 body.touch #hudBC{display:none!important}
 body.touch #minimapWrap{left:calc(10px + var(--safe-l));top:calc(8px + var(--safe-t));bottom:auto;width:104px;height:104px}
 body.touch #minimap{width:104px;height:104px}
@@ -828,6 +829,41 @@ body.touch #wBar{margin-top:5px;gap:2px}
 body.touch .wchip{min-width:26px;height:20px;padding:0 4px;font-size:9px}
 body.touch #auxBar{margin-top:3px;font-size:10px}
 body.touch #banner{top:calc(48px + var(--safe-t))}
+/* ================= BUILD 57 · 开场滚动播片 ================= */
+#opening{position:absolute;inset:0;z-index:58;background:#04090e;overflow:hidden;cursor:pointer;user-select:none;-webkit-tap-highlight-color:transparent}
+#opening.hidden{display:none!important}
+.opening-stage{position:absolute;inset:0;overflow:hidden;background:#04090e}
+#openingImg{position:absolute;top:0;left:0;width:100vw;height:auto;max-width:none;display:block;pointer-events:none;user-select:none;will-change:transform;transform:translate3d(0,0,0);filter:saturate(.94) contrast(1.04)}
+.opening-vignette{position:absolute;inset:0;z-index:2;pointer-events:none;background:linear-gradient(180deg,rgba(2,7,11,.84) 0%,rgba(2,7,11,.36) 9%,rgba(2,7,11,.04) 22%,rgba(2,7,11,0) 64%,rgba(2,6,10,.55) 86%,rgba(1,5,9,.95) 100%),linear-gradient(90deg,rgba(2,6,10,.32) 0%,rgba(2,6,10,0) 12%,rgba(2,6,10,0) 88%,rgba(2,6,10,.32) 100%)}
+.opening-dim{position:absolute;inset:0;z-index:3;background:#02060b;opacity:0;pointer-events:none;will-change:opacity}
+.opening-rain{position:absolute;inset:-24% -12%;z-index:4;pointer-events:none;opacity:.22;mix-blend-mode:screen;background-image:repeating-linear-gradient(101deg,transparent 0 38px,rgba(225,238,246,.26) 38px 39px,transparent 39px 74px),repeating-linear-gradient(101deg,transparent 0 71px,rgba(225,238,246,.12) 71px 72px,transparent 72px 123px);background-size:210px 300px,370px 480px;animation:openingRainA 1.15s linear infinite;will-change:transform}
+.opening-rain:before{content:"";position:absolute;inset:0;opacity:.55;background-image:repeating-linear-gradient(101deg,transparent 0 52px,rgba(230,241,248,.18) 52px 53px,transparent 53px 109px);background-size:310px 420px;animation:openingRainB 1.75s linear infinite}
+@keyframes openingRainA{from{transform:translate3d(0,-9%,0)}to{transform:translate3d(-2.5%,9%,0)}}
+@keyframes openingRainB{from{transform:translate3d(0,-13%,0)}to{transform:translate3d(-3%,13%,0)}}
+.opening-subs{position:absolute;left:50%;bottom:14%;transform:translateX(-50%);width:min(90vw,1120px);height:0;z-index:6;text-align:center;pointer-events:none}
+.opening-sub{position:absolute;left:0;right:0;bottom:0;margin:0;opacity:0;font-family:"Noto Serif SC","Source Han Serif SC","Songti SC","STSong","SimSun",serif;font-size:clamp(20px,2.25vw,32px);line-height:1.85;letter-spacing:.06em;font-weight:500;color:#E4DFD3;text-shadow:0 2px 10px rgba(0,0,0,.88),0 0 26px rgba(0,0,0,.55);will-change:opacity}
+.opening-sub .am{font-style:normal;color:#D98C34}
+.opening-title{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);z-index:7;display:flex;align-items:center;justify-content:center;gap:clamp(10px,1.6vw,24px);width:92vw;opacity:0;pointer-events:none;will-change:opacity}
+.opening-title .ot-cn{font-family:"Impact","Arial Black","Microsoft YaHei","PingFang SC",sans-serif;font-size:clamp(76px,11.8vw,178px);line-height:.9;font-weight:900;letter-spacing:.04em;color:#f1f3ee;text-shadow:0 8px 42px rgba(0,0,0,.8),0 0 80px rgba(0,0,0,.45);transform:scaleY(1.04);white-space:nowrap}
+.opening-title .ot-slash{width:clamp(13px,1.35vw,22px);height:clamp(64px,10vw,148px);background:linear-gradient(180deg,#E3A155,#C87A2B);clip-path:polygon(58% 0,100% 0,42% 100%,0 100%);flex:0 0 auto;box-shadow:0 0 26px rgba(217,140,52,.26)}
+.opening-title .ot-en{font-family:"Bahnschrift SemiCondensed","DIN Condensed","Arial Narrow",Impact,sans-serif;font-size:clamp(34px,5.2vw,78px);line-height:1;font-weight:800;letter-spacing:.03em;color:#D98C34;text-shadow:0 5px 26px rgba(0,0,0,.7);white-space:nowrap}
+.opening-skip-hint{position:absolute;right:clamp(16px,2.4vw,34px);top:clamp(14px,2vw,26px);z-index:9;font-size:11px;letter-spacing:2px;color:rgba(228,223,211,.56);text-shadow:0 1px 5px rgba(0,0,0,.9);pointer-events:none}
+@media (max-width:760px){
+  .opening-sub{font-size:clamp(16px,4.2vw,22px);line-height:1.75;letter-spacing:.03em}
+  .opening-subs{width:90vw;bottom:15%}
+  .opening-title .ot-cn{font-size:clamp(52px,15vw,92px)}
+  .opening-title .ot-en{font-size:clamp(22px,6.4vw,38px)}
+  .opening-title .ot-slash{height:clamp(42px,12vw,68px);width:clamp(8px,2.3vw,12px)}
+  .opening-skip-hint{font-size:10px;letter-spacing:1px}
+}
+@media (max-height:460px) and (orientation:landscape){
+  .opening-sub{font-size:clamp(15px,2.4vw,20px);line-height:1.65}
+  .opening-subs{bottom:13%}
+  .opening-title .ot-cn{font-size:clamp(48px,12vh,78px)}
+  .opening-title .ot-en{font-size:clamp(22px,5.4vh,36px)}
+  .opening-title .ot-slash{height:clamp(40px,11vh,64px)}
+  .opening-skip-hint{font-size:10px}
+}
 </style>
 <script>
 // 启动保护：模块加载失败时不再无声卡在加载页，给出可见提示并可点击刷新
@@ -838,7 +874,7 @@ body.touch #banner{top:calc(48px + var(--safe-t))}
   setTimeout(function(){ try{ var t=document.getElementById('loadText'); if(t && !window.__ready && t.textContent.indexOf('出错')<0){ t.textContent='加载较慢，请检查网络（点此刷新重试）'; t.style.cursor='pointer'; t.onclick=function(){ location.reload(); }; } }catch(e){} }, 20000);
 })();
 </script>
-<script type="importmap">{"imports":{"three":"./vendor/three.module.js","three/addons/":"./vendor/jsm/","app/world":"./src/world.js?v=56","app/weapons":"./src/weapons.js?v=56","app/player":"./src/player.js?v=56","app/enemies":"./src/enemies.js?v=56","app/audio":"./src/audio.js?v=56","app/settings":"./src/settings.js?v=56","addons/postprocessing/MaskPass.js":"./vendor/jsm/postprocessing/MaskPass.js","addons/postprocessing/Pass.js":"./vendor/jsm/postprocessing/Pass.js","addons/postprocessing/ShaderPass.js":"./vendor/jsm/postprocessing/ShaderPass.js","addons/shaders/CopyShader.js":"./vendor/jsm/shaders/CopyShader.js","addons/shaders/LuminosityHighPassShader.js":"./vendor/jsm/shaders/LuminosityHighPassShader.js","addons/shaders/OutputShader.js":"./vendor/jsm/shaders/OutputShader.js","addons/utils/BufferGeometryUtils.js":"./vendor/jsm/utils/BufferGeometryUtils.js","addons/utils/SkeletonUtils.js":"./vendor/jsm/utils/SkeletonUtils.js"}}</script>
+<script type="importmap">{"imports":{"three":"./vendor/three.module.js","three/addons/":"./vendor/jsm/","app/world":"./src/world.js?v=57","app/weapons":"./src/weapons.js?v=57","app/player":"./src/player.js?v=57","app/enemies":"./src/enemies.js?v=57","app/audio":"./src/audio.js?v=57","app/settings":"./src/settings.js?v=57","addons/postprocessing/MaskPass.js":"./vendor/jsm/postprocessing/MaskPass.js","addons/postprocessing/Pass.js":"./vendor/jsm/postprocessing/Pass.js","addons/postprocessing/ShaderPass.js":"./vendor/jsm/postprocessing/ShaderPass.js","addons/shaders/CopyShader.js":"./vendor/jsm/shaders/CopyShader.js","addons/shaders/LuminosityHighPassShader.js":"./vendor/jsm/shaders/LuminosityHighPassShader.js","addons/shaders/OutputShader.js":"./vendor/jsm/shaders/OutputShader.js","addons/utils/BufferGeometryUtils.js":"./vendor/jsm/utils/BufferGeometryUtils.js","addons/utils/SkeletonUtils.js":"./vendor/jsm/utils/SkeletonUtils.js"}}</script>
 </head>
 <body>
 <div id="app">
@@ -1113,7 +1149,7 @@ body.touch #banner{top:calc(48px + var(--safe-t))}
         <button class="menu-link" id="btnMenuSettings">设置</button>
         <button class="menu-link" id="btnMenuHelp">操作说明</button>
       </div>
-      <div class="menu-meta"><span>灯塔功率 <b>42%</b></span><span class="pipe"></span><span>ASH-04</span><span class="pipe"></span><span>BUILD 56</span></div>
+      <div class="menu-meta"><span>灯塔功率 <b>42%</b></span><span class="pipe"></span><span>ASH-04</span><span class="pipe"></span><span>BUILD 57</span></div>
     </div>
   </div>
 
@@ -1131,14 +1167,32 @@ body.touch #banner{top:calc(48px + var(--safe-t))}
         <div class="load-info"><span id="loadText">正在同步武装模块…</span><span id="loadPct"></span></div>
         <div id="loadTrack"><div id="loadBar"></div></div>
       </div>
-      <div class="load-ver"><span id="loadPctBig">0%</span><span id="loadVer">BUILD 56</span></div>
+      <div class="load-ver"><span id="loadPctBig">0%</span><span id="loadVer">BUILD 57</span></div>
     </div>
+  </div>
+
+  <!-- ================= 开场滚动播片（BUILD 57） ================= -->
+  <div id="opening" class="hidden" aria-hidden="true" role="dialog" aria-label="锈潮 RUSTTIDE 开场字幕">
+    <div class="opening-stage"><img id="openingImg" src="./assets/ui/opening_scroll.webp" alt="锈潮：海中巨塔、崩断的铁链、雾中旧神、潮汐大坝与附灵机甲、红白灯塔、守灯人与烬印"></div>
+    <div class="opening-vignette"></div>
+    <div class="opening-dim" id="openingDim"></div>
+    <div class="opening-rain"></div>
+    <div class="opening-subs" id="openingSubs">
+      <p class="opening-sub">十几年前，我们在灰烬港外立起<span class="am">【海中巨塔】</span>，向深海索取能源。</p>
+      <p class="opening-sub">钻头敲碎了最后的<span class="am">【封印】</span>——铁链寸断，冷雨再未停歇。</p>
+      <p class="opening-sub">没人看清雾里那道<span class="am">【身影】</span>……只知道她正对着全城低语。</p>
+      <p class="opening-sub"><span class="am">【锈潮】</span>漫过海岸，活人迷失，钢铁被低语附灵。</p>
+      <p class="opening-sub">只有那盏<span class="am">【长明灯】</span>还亮着，替堤坝后的人们守住最后一道光。</p>
+      <p class="opening-sub">我们在雨中燃起<span class="am">【烬印】</span>，以实弹为证——终结这场雨，看清雾里的真相。</p>
+    </div>
+    <div class="opening-title" id="openingTitle" aria-label="锈潮 / RUSTTIDE"><span class="ot-cn">锈潮</span><span class="ot-slash"></span><span class="ot-en">RUSTTIDE</span></div>
+    <div class="opening-skip-hint">点击任意处 · SPACE / ESC 跳过</div>
   </div>
 
   <div id="toast"></div>
   <div id="rotateHint"><div class="ico">▭</div><div>建议横屏游玩 · 获得完整视野与操作空间</div></div>
 </div>
-<script type="module" src="./src/main.js?v=56"></script>
+<script type="module" src="./src/main.js?v=57"></script>
   <!-- ================= 开发者模式 ================= -->
   <div id="devPanel" class="overlay hidden" style="z-index:60">
     <div class="ov-box dev-box">

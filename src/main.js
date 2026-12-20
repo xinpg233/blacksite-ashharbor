@@ -2522,7 +2522,7 @@ function bindSettingsUI() {
     try {
       const blob = new Blob([exportSettingsJson(settings, 55)], { type: 'application/json' });
       const d = new Date(), p = (n) => String(n).padStart(2, '0');
-      const name = `rusttide-profile-v56-${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}.json`;
+      const name = `rusttide-profile-v57-${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}.json`;
       const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name;
       document.body.appendChild(a); a.click(); a.remove();
       setTimeout(() => URL.revokeObjectURL(a.href), 4000);
@@ -3179,6 +3179,124 @@ function render(now) {
   }
 }
 
+// ============================================================
+//  BUILD 57 · 开场滚动播片（30s，可点击 / Space / Esc 跳过）
+// ============================================================
+const OPENING_DURATION = 30.0;
+const OPENING_SCROLL_END = 27.0;
+const OPENING_CUES = [[0.5, 4.5], [5.0, 9.0], [9.5, 14.0], [14.5, 18.5], [19.0, 23.0], [23.5, 27.0]];
+let openingActive = false, openingRaf = 0, openingElapsed = 0, openingLastTs = 0, openingSeekT = null, openingCleanup = null;
+
+function finishOpening() {
+  if (!openingActive) return;
+  openingActive = false;
+  if (openingRaf) { cancelAnimationFrame(openingRaf); openingRaf = 0; }
+  if (openingCleanup) { try { openingCleanup(); } catch (e) { } openingCleanup = null; }
+  const el = $('opening');
+  if (el) {
+    el.classList.add('hidden'); el.setAttribute('aria-hidden', 'true'); el.style.opacity = '1';
+    const img = $('openingImg'); if (img) img.style.transform = 'translate3d(0,0,0)';
+    const dim = $('openingDim'); if (dim) dim.style.opacity = '0';
+    const title = $('openingTitle'); if (title) title.style.opacity = '0';
+    el.querySelectorAll('.opening-sub').forEach(n => { n.style.opacity = '0'; });
+  }
+  openingSeekT = null; openingElapsed = 0; openingLastTs = 0;
+}
+
+function startOpening() {
+  const el = $('opening'); if (!el) return;
+  if (openingActive) finishOpening();
+  const img = $('openingImg'), dim = $('openingDim'), title = $('openingTitle');
+  if (!img || !dim || !title) return;
+  const subs = Array.from(el.querySelectorAll('.opening-sub'));
+  let scrollDist = 0;
+  const measure = () => {
+    const rectH = img.getBoundingClientRect().height || 0;
+    const nh = img.naturalHeight || 0, nw = img.naturalWidth || 0;
+    const ih = rectH > 1 ? rectH : (nh && nw ? window.innerWidth * (nh / nw) : window.innerWidth * 4);
+    scrollDist = Math.max(0, ih - window.innerHeight);
+  };
+  measure();
+  let resizeRaf = 0;
+  const onResize = () => { cancelAnimationFrame(resizeRaf); resizeRaf = requestAnimationFrame(measure); };
+  const apply = (t) => {
+    const scrollP = clamp(t / OPENING_SCROLL_END, 0, 1);
+    img.style.transform = `translate3d(0,${(-scrollDist * scrollP).toFixed(2)}px,0)`;
+    // 27.0s 起定格底部并微暗
+    const dimA = smoothstep(clamp((t - 27.0) / 1.1, 0, 1)) * 0.46;
+    dim.style.opacity = dimA.toFixed(3);
+    // 27.2s 淡入标题，29.0s 起平滑淡出
+    let titleA = 0;
+    if (t >= 27.2) {
+      if (t < 27.9) titleA = smoothstep(clamp((t - 27.2) / 0.7, 0, 1));
+      else if (t < 29.0) titleA = 1;
+      else if (t < 29.75) titleA = 1 - smoothstep(clamp((t - 29.0) / 0.75, 0, 1));
+    }
+    title.style.opacity = titleA.toFixed(3);
+    // 每句字幕：淡入 0.5s → 停留 → 淡出 0.5s
+    subs.forEach((node, i) => {
+      const cue = OPENING_CUES[i] || [0, 0];
+      let a = 0;
+      if (t > cue[0] && t < cue[1]) {
+        const fin = clamp((t - cue[0]) / 0.5, 0, 1);
+        const fout = clamp((cue[1] - t) / 0.5, 0, 1);
+        a = Math.min(fin, fout);
+      }
+      node.style.opacity = a.toFixed(3);
+    });
+    // 29.5s → 30.0s 平滑淡出，露出身后的主菜单
+    el.style.opacity = t > 29.5 ? (1 - smoothstep(clamp((t - 29.5) / 0.5, 0, 1))).toFixed(3) : '1';
+  };
+  const onKey = (e) => {
+    if (!openingActive) return;
+    if (e.code === 'Space' || e.code === 'Escape' || e.key === ' ' || e.key === 'Escape') {
+      e.preventDefault(); e.stopPropagation(); e.stopImmediatePropagation();
+      finishOpening();
+    }
+  };
+  const onClick = (e) => { if (!openingActive) return; e.preventDefault(); finishOpening(); };
+  const onLoad = () => measure();
+
+  openingActive = true; openingSeekT = null; openingElapsed = 0; openingLastTs = 0;
+  el.classList.remove('hidden'); el.setAttribute('aria-hidden', 'false'); el.style.opacity = '1';
+  apply(0);
+  el.addEventListener('click', onClick);
+  window.addEventListener('keydown', onKey, true);
+  window.addEventListener('resize', onResize);
+  if (!img.complete) img.addEventListener('load', onLoad, { once: true });
+  openingCleanup = () => {
+    el.removeEventListener('click', onClick);
+    window.removeEventListener('keydown', onKey, true);
+    window.removeEventListener('resize', onResize);
+    img.removeEventListener('load', onLoad);
+    cancelAnimationFrame(resizeRaf);
+  };
+  const tick = (now) => {
+    if (!openingActive) return;
+    // 按帧累计时长（单帧最多推进 0.25s），避免首帧编译卡顿时把开场时间直接跳过去
+    if (openingSeekT != null) {
+      openingElapsed = openingSeekT; openingLastTs = now;
+    } else if (!openingLastTs) {
+      openingLastTs = now;
+    } else {
+      openingElapsed += Math.min(Math.max((now - openingLastTs) / 1000, 0), 0.25);
+      openingLastTs = now;
+    }
+    const t = openingElapsed;
+    if (t >= OPENING_DURATION) { apply(OPENING_DURATION); finishOpening(); return; }
+    apply(t);
+    openingRaf = requestAnimationFrame(tick);
+  };
+  openingRaf = requestAnimationFrame(tick);
+  window.__opening = {
+    get active() { return openingActive; },
+    get time() { return openingSeekT != null ? openingSeekT : openingElapsed; },
+    seek(t) { if (!openingActive) return; openingSeekT = clamp(Number(t) || 0, 0, OPENING_DURATION); openingElapsed = openingSeekT; apply(openingSeekT); },
+    resume() { if (!openingActive) return; if (openingSeekT != null) { openingElapsed = openingSeekT; openingSeekT = null; } openingLastTs = 0; },
+    skip: finishOpening, finish: finishOpening,
+  };
+}
+
 async function boot() {
   try {
     const bar = $('loadBar'), txt = $('loadText'), pctBig = $('loadPctBig');
@@ -3230,13 +3348,14 @@ async function boot() {
     $('hud').classList.add('hidden');
     gotoMenu();
     if (params.get('autostart') === '1') { try { audio.unlock(); } catch (e) { } startGame(); }
+    else if (params.get('skipintro') !== '1') { startOpening(); }
     if (FREEZE) { try { stepGame(0.016, performance.now()); } catch (e) { console.error(e); } }
     window.__ready = true;
     // 调试 / 自动化接口
     window.__game = {
       get state() { return gameState; }, player, combat, settings, weapons, playerModel, enemies, world, camera, renderer, input, audio,
       startGame, openPause, closePause, chooseCard, addXP, switchWeapon, useSkill, upgradeItem, startReload, openLevelUp,
-      damagePlayer, spawnDmgText, applyQuality, openMenuSettings,
+      damagePlayer, spawnDmgText, applyQuality, openMenuSettings, startOpening, finishOpening,
       unlockAll() {
         for (const id of WEAPON_ORDER) if (!combat.owned[id]) { combat.owned[id] = true; combat.levels[id] = combat.levels[id] || 1; giveAmmoFull(id); }
         for (const k of SKILL_KEYS) { combat.skills[k].unlocked = true; combat.skills[k].lvl = combat.skills[k].lvl || 1; }

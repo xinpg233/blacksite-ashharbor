@@ -286,8 +286,8 @@ export class WeaponView {
       }
       if (/Polymer_Tan/i.test(nm)) {
         // 枪托/护木的聚合物件：深灰褐哑光尼龙，低金属度防天空反白
-        m.color.setRGB(0.075, 0.072, 0.060).multiply(oc); m.metalness = 0.08; m.roughness = 0.78;
-        m.envMapIntensity = 0.42; attachGunWear(m, 1.30); m.needsUpdate = true; return;
+        m.color.setRGB(0.022, 0.021, 0.017).multiply(oc); m.metalness = 0.06; m.roughness = 0.88;
+        m.envMapIntensity = 0.22; attachGunWear(m, 1.30); m.needsUpdate = true; return;
       }
       if (/Tactical_Olive/i.test(nm)) {
         m.color.setRGB(0.11, 0.13, 0.085).multiply(oc); m.metalness = 0.68; m.roughness = 0.54;

@@ -40,12 +40,12 @@ export const WEAPONS = {
   },
   aa12: {
     id: 'aa12', cn: 'AA-12 全自动霰弹枪', short: 'AA-12', cls: '霰弹枪 · 全自动', mode: 'auto',
-    file: 'm890_shotgun.glb', optic: null, sight: 'iron',
+    file: null, optic: null, sight: 'iron',
     unlockLv: 11,
     rpm: 280, dmg: 9, headMul: 1.45, pellets: 12, mag: 12, reserve: 60, reload: 2.6,
     hipSpread: 0.044, adsSpread: 0.024, moveSpread: 0.014, bloom: 0.003, maxBloom: 0.02,
     recoilPitch: 0.036, recoilYaw: 0.02, kick: 1.6, adsFov: 59, adsTime: 0.18,
-    hipPos: [0.185, -0.185, -0.40], hipRot: [0.015, 0.01, 0.0], adsEyeZ: -0.235, flashSize: 0.16,
+    hipPos: [0.185, -0.142, -0.545], hipRot: [0.016, 0.132, -0.075], adsEyeZ: -0.235, flashSize: 0.16,
     desc: '12 颗弹丸的弹匣供弹全自动霰弹枪，近距离压制尸群。',
   },
   vx47: {
@@ -327,6 +327,171 @@ function addOpticDetailParts(opticScene, root, id) {
   }
 }
 
+// ============================================================
+// BUILD 62 · AA-12 独立全自动霰弹枪模型（彻底取代与 M890 共用的泵动模型）
+//  · 方盒机匣 + 顶部拉机柄 + 大弹鼓直供 + 散热护筒 + 全自动霰弹枪枪口制退器 + 折托
+//  · 无侧挂弹壳架、无泵动护木、无管状弹仓，与 M890 一眼可分
+// ============================================================
+function buildAA12Model() {
+  const root = new THREE.Group(); root.name = 'AA12_Root';
+  // BUILD 62：程序化枪钢磨损贴图（细划痕 + 边缘露钢 + 雨渍），让程序化 AA-12 在冷光下有真实层次而不是一块死黑
+  const wearTex = (() => {
+    const c = document.createElement('canvas'); c.width = c.height = 256; const g = c.getContext('2d');
+    g.fillStyle = '#c9cfd2'; g.fillRect(0, 0, 256, 256);
+    let sd = 9137; const R = () => { sd = (sd * 1664525 + 1013904223) >>> 0; return sd / 4294967296; };
+    for (let i = 0; i < 160; i++) { g.strokeStyle = R() < 0.6 ? `rgba(40,44,48,${0.10 + R() * 0.20})` : `rgba(235,240,244,${0.14 + R() * 0.26})`; g.lineWidth = 0.6 + R() * 1.1; const x = R() * 256, y = R() * 256, l = 6 + R() * 38; g.beginPath(); g.moveTo(x, y); g.lineTo(x + l, y + (R() - 0.5) * 3); g.stroke(); }
+    for (let i = 0; i < 900; i++) { g.fillStyle = R() < 0.5 ? 'rgba(60,64,66,0.16)' : 'rgba(230,235,238,0.13)'; const s = 0.6 + R() * 1.6; g.fillRect(R() * 256, R() * 256, s, s); }
+    for (let i = 0; i < 14; i++) { const gr = g.createLinearGradient(0, R() * 256, 0, R() * 256 + 30); gr.addColorStop(0, 'rgba(30,26,22,0)'); gr.addColorStop(1, `rgba(30,26,22,${0.10 + R() * 0.12})`); g.fillStyle = gr; g.fillRect(R() * 256, 0, 2 + R() * 7, 256); }
+    const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(1.6, 1.6); t.anisotropy = 4; return t;
+  })();
+  // BUILD 62：材质自带明度层级且标记 aa12Own，避免被通用 GLB 调色规则（Satin_Steel×0.45 / attachGunWear）二次压黑
+  const matGun = new THREE.MeshStandardMaterial({ color: 0x474f56, map: wearTex, bumpMap: wearTex, bumpScale: 0.004, roughness: 0.56, metalness: 0.62, envMapIntensity: 0.85 }); matGun.name = 'AA12_Gunmetal';
+  const matSteel = new THREE.MeshStandardMaterial({ color: 0x7d868d, map: wearTex, bumpMap: wearTex, bumpScale: 0.002, roughness: 0.42, metalness: 0.80, envMapIntensity: 1.0 }); matSteel.name = 'AA12_Steel';
+  const matPoly = new THREE.MeshStandardMaterial({ color: 0x343b3e, map: wearTex, bumpMap: wearTex, bumpScale: 0.008, roughness: 0.82, metalness: 0.06, envMapIntensity: 0.52 }); matPoly.name = 'AA12_Polymer';
+  const matRubber = new THREE.MeshStandardMaterial({ color: 0x24282a, roughness: 0.90, metalness: 0.0, envMapIntensity: 0.40 }); matRubber.name = 'AA12_Grip';
+  const matDark = new THREE.MeshStandardMaterial({ color: 0x15191b, roughness: 0.74, metalness: 0.22, envMapIntensity: 0.36 }); matDark.name = 'AA12_Recess';
+  const matBrass = new THREE.MeshStandardMaterial({ color: 0x9c7a3c, roughness: 0.40, metalness: 0.82, envMapIntensity: 0.85 }); matBrass.name = 'AA12_Brass';
+  const matRed = new THREE.MeshStandardMaterial({ color: 0x7a2620, roughness: 0.58, metalness: 0.08, envMapIntensity: 0.45 }); matRed.name = 'AA12_HullRed';
+  for (const mm of [matGun, matSteel, matPoly, matRubber, matDark, matBrass, matRed]) { mm.userData.aa12Own = true; }
+  const add = (geo, mat, x, y, z, name, parent = root) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); if (name) m.name = name; parent.add(m); return m; };
+  const box = (w, h, d, mat, x, y, z, name, parent) => add(new THREE.BoxGeometry(w, h, d), mat, x, y, z, name, parent);
+  const cyl = (rt, rb, h, seg, mat, x, y, z, name, parent) => add(new THREE.CylinderGeometry(rt, rb, h, seg), mat, x, y, z, name, parent);
+  const rotZ = (m, a) => { m.rotation.z = a; return m; };
+  const rotX = (m, a) => { m.rotation.x = a; return m; };
+  const rotY = (m, a) => { m.rotation.y = a; return m; };
+
+  // ---- 1) 方盒机匣（AA-12 标志性的高厚矩形机匣） ----
+  box(0.064, 0.072, 0.46, matGun, 0, 0.050, 0.005, 'AA12_ReceiverBody');
+  box(0.068, 0.030, 0.44, matGun, 0, 0.088, 0.000, 'AA12_UpperReceiver');
+  // 机匣侧面冲压加强筋 / 分块
+  for (const sx of [-1, 1]) {
+    box(0.004, 0.010, 0.36, matSteel, sx * 0.0335, 0.072, -0.005, 'AA12_ReceiverRib');
+    box(0.004, 0.008, 0.30, matDark, sx * 0.0330, 0.038, 0.010, 'AA12_ReceiverPanelLine');
+    // 机匣销钉
+    for (const zz of [-0.14, -0.04, 0.10, 0.19]) {
+      const pin = cyl(0.0042, 0.0042, 0.006, 10, matSteel, sx * 0.0342, 0.060, zz, 'AA12_Pin'); pin.rotation.z = Math.PI / 2;
+    }
+  }
+  // 右侧抛壳窗（深色凹槽 + 抛壳挡块）
+  box(0.006, 0.024, 0.095, matDark, 0.0328, 0.067, -0.045, 'AA12_EjectionPort');
+  box(0.004, 0.019, 0.062, matSteel, 0.0350, 0.067, -0.045, 'AA12_BoltInPort');
+  box(0.006, 0.006, 0.105, matGun, 0.0370, 0.084, -0.045, 'AA12_EjectionDeflector');
+  add(new THREE.CylinderGeometry(0.0065, 0.0065, 0.005, 12), matSteel, 0.036, 0.067, -0.098, 'Eject_Socket').rotation.z = Math.PI / 2;
+  // 机匣顶部 picatinny 导轨（基座 + 齿块）
+  box(0.032, 0.010, 0.40, matGun, 0, 0.106, -0.005, 'AA12_TopRailBase');
+  for (let i = 0; i < 19; i++) box(0.036, 0.006, 0.011, matSteel, 0, 0.1135, -0.185 + i * 0.0205, 'AA12_RailTooth');
+  // 机匣前部散热护罩
+  box(0.070, 0.082, 0.015, matGun, 0, 0.052, -0.222, 'AA12_FrontTrunnion');
+  for (const sx of [-1, 1]) for (const yy of [0.032, 0.048, 0.064]) box(0.003, 0.007, 0.028, matDark, sx * 0.031, yy, -0.237, 'AA12_FrontVent');
+
+  // ---- 2) 顶部拉机柄（AA-12 独特的长行程顶置拉机柄，换弹/空仓时后拉） ----
+  const ch = new THREE.Group(); ch.name = 'AA12_ChargingHandle';
+  const chArm = box(0.014, 0.010, 0.090, matSteel, 0, 0.121, -0.010, 'AA12_ChargingArm', ch);
+  const chKnob = box(0.043, 0.013, 0.020, matDark, 0, 0.128, 0.030, 'AA12_ChargingKnob', ch);
+  box(0.016, 0.004, 0.016, matSteel, 0, 0.126, 0.030, 'AA12_ChargingLatch', ch);
+  root.add(ch);
+
+  // ---- 3) 枪管 / 散热护筒 / 大型霰弹制退器 ----
+  // 粗短散热护筒（多边形八边轮廓 + 环形散热槽）
+  add(new THREE.CylinderGeometry(0.026, 0.027, 0.235, 10), matGun, 0, 0.066, -0.355, 'AA12_BarrelShroud').rotation.x = Math.PI / 2;
+  for (let i = 0; i < 5; i++) {
+    const ring = add(new THREE.TorusGeometry(0.0268, 0.0030, 6, 14), matSteel, 0, 0.066, -0.270 - i * 0.042, 'AA12_ShroudRing'); ring.rotation.y = 0;
+    for (const sx of [-1, 1]) box(0.008, 0.008, 0.022, matDark, sx * 0.0225, 0.066, -0.288 - i * 0.042, 'AA12_ShroudPort');
+  }
+  add(new THREE.CylinderGeometry(0.0148, 0.0148, 0.16, 14), matSteel, 0, 0.066, -0.535, 'AA12_Barrel').rotation.x = Math.PI / 2;
+  // 大直径方齿霰弹制退器（三道泄气槽）
+  add(new THREE.CylinderGeometry(0.0295, 0.0305, 0.070, 10), matGun, 0, 0.066, -0.595, 'AA12_MuzzleBrake').rotation.x = Math.PI / 2;
+  for (let i = 0; i < 3; i++) {
+    const g = add(new THREE.TorusGeometry(0.0302, 0.0024, 6, 12), matSteel, 0, 0.066, -0.574 - i * 0.021, 'AA12_BrakePortRing');
+    for (const sx of [-1, 1]) box(0.004, 0.020, 0.009, matDark, sx * 0.0288, 0.066, -0.580 - i * 0.021, 'AA12_BrakeSlot');
+  }
+  add(new THREE.CylinderGeometry(0.0165, 0.0165, 0.004, 12), matDark, 0, 0.066, -0.632, 'AA12_Bore');
+  const muzzleSocket = new THREE.Object3D(); muzzleSocket.name = 'Muzzle_Socket'; muzzleSocket.position.set(0, 0.066, -0.638); root.add(muzzleSocket);
+
+  // ---- 4) AA-12 大弹鼓（盒式供弹塔 + 侧向圆鼓 + 卷簧盖 + 放射加强筋） ----
+  // BUILD 62：全部鼓体元素统一以 DY=-0.104 / DZ=-0.045 同心（上一轮鼓体 y=-0.112 与鼓面 y=-0.150 错位导致“浮空齿轮”）
+  const mag = new THREE.Group(); mag.name = 'P_Mag_AA12_Drum';
+  const DY = -0.104, DZ = -0.045;
+  // 供弹塔（机匣底部 0.014 → 弹鼓顶部 DY+0.098=-0.006，真正连成一体）
+  box(0.046, 0.082, 0.132, matPoly, 0, -0.020, DZ, 'AA12_FeedTower', mag);
+  box(0.054, 0.020, 0.118, matGun, 0, 0.008, DZ, 'AA12_FeedCollar', mag);
+  for (const sx of [-1, 1]) {
+    // 供弹塔侧面凹槽 + 锁扣
+    box(0.004, 0.040, 0.070, matDark, sx * 0.0238, -0.020, DZ, 'AA12_FeedSlot', mag);
+    box(0.006, 0.014, 0.022, matSteel, sx * 0.0255, -0.010, DZ + 0.045, 'AA12_FeedLatch', mag);
+  }
+  // 弹鼓主体：轴向沿 X（左右两侧可见大圆盘）
+  const drumBody = add(new THREE.CylinderGeometry(0.098, 0.098, 0.082, 30), matPoly, 0, DY, DZ, 'AA12_DrumBody', mag); drumBody.rotation.z = Math.PI / 2;
+  for (const sx of [-1, 1]) {
+    // 鼓侧外缘金属压圈 + 内凹圆盘（同心 DY,DZ）
+    const rim = add(new THREE.TorusGeometry(0.093, 0.0068, 8, 32), matGun, sx * 0.0418, DY, DZ, 'AA12_DrumRim', mag); rim.rotation.y = Math.PI / 2;
+    const face = add(new THREE.CylinderGeometry(0.086, 0.086, 0.005, 30), matGun, sx * 0.0425, DY, DZ, 'AA12_DrumFace', mag); face.rotation.z = Math.PI / 2;
+    const inset = add(new THREE.CylinderGeometry(0.068, 0.068, 0.004, 26), matPoly, sx * 0.0455, DY, DZ, 'AA12_DrumInset', mag); inset.rotation.z = Math.PI / 2;
+    // 放射加强筋（10 条，围绕同一圆心）
+    for (let i = 0; i < 10; i++) {
+      const a = i * Math.PI * 2 / 10;
+      const rib = box(0.005, 0.060, 0.010, matGun, sx * 0.0485, DY + Math.sin(a) * 0.041, DZ + Math.cos(a) * 0.041, 'AA12_DrumRib', mag);
+      rib.rotation.x = -a;
+    }
+    // 中央卷簧盖 + 旋钮 + 红色快拆点
+    const hub = add(new THREE.CylinderGeometry(0.028, 0.032, 0.014, 16), matSteel, sx * 0.054, DY, DZ, 'AA12_DrumHub', mag); hub.rotation.z = Math.PI / 2;
+    const cap = add(new THREE.CylinderGeometry(0.018, 0.020, 0.010, 14), matDark, sx * 0.063, DY, DZ, 'AA12_DrumWindingCap', mag); cap.rotation.z = Math.PI / 2;
+    box(0.007, 0.030, 0.008, matSteel, sx * 0.069, DY, DZ, 'AA12_DrumWindingKey', mag);
+    box(0.007, 0.008, 0.030, matSteel, sx * 0.069, DY, DZ, 'AA12_DrumWindingKey2', mag);
+    add(new THREE.CylinderGeometry(0.006, 0.006, 0.006, 10), matRed, sx * 0.052, DY - 0.062, DZ - 0.040, 'AA12_DrumLockDot', mag).rotation.z = Math.PI / 2;
+  }
+  // 弹鼓供弹口可见的一发霰弹（只在供弹塔前口，不做任何侧挂弹壳架）
+  const feedShell = add(new THREE.CylinderGeometry(0.0105, 0.0105, 0.040, 10), matRed, 0.0, -0.012, DZ - 0.078, 'AA12_FeedShell', mag);
+  feedShell.rotation.x = Math.PI / 2;
+  const feedBrass = add(new THREE.CylinderGeometry(0.0112, 0.0112, 0.013, 10), matBrass, 0.0, -0.012, DZ - 0.104, 'AA12_FeedShellBrass', mag);
+  feedBrass.rotation.x = Math.PI / 2;
+  // 弹鼓外侧挂环 + 背带环
+  for (const sx of [-1, 1]) add(new THREE.TorusGeometry(0.010, 0.0026, 6, 12), matSteel, sx * 0.048, DY + 0.086, DZ, 'AA12_DrumLug', mag).rotation.y = Math.PI / 2;
+  root.add(mag);
+
+  // ---- 5) 握把 / 扳机护圈 / 扳机 ----
+  const grip = box(0.040, 0.115, 0.052, matPoly, 0, -0.030, 0.108, 'AA12_Grip');
+  grip.rotation.x = -0.26;
+  box(0.044, 0.032, 0.060, matRubber, 0, 0.014, 0.095, 'AA12_GripNeck');
+  for (let i = 0; i < 4; i++) box(0.0415, 0.004, 0.050, matRubber, 0, -0.045 - i * 0.018, 0.108 + i * 0.005, 'AA12_GripGroove');
+  // 扳机护圈
+  box(0.012, 0.008, 0.090, matPoly, 0, -0.028, 0.036, 'AA12_TriggerGuardBottom');
+  box(0.012, 0.030, 0.008, matPoly, 0, -0.013, 0.080, 'AA12_TriggerGuardFront');
+  const trig = box(0.006, 0.030, 0.007, matSteel, 0, 0.000, 0.052, 'AA12_Trigger'); trig.rotation.x = 0.28;
+  // 握把底部带环
+  add(new THREE.TorusGeometry(0.012, 0.003, 6, 12), matSteel, 0, -0.092, 0.126, 'AA12_SlingLoop').rotation.y = Math.PI / 2;
+
+  // ---- 6) 固定聚合物枪托（厚托腮 + 减重镂空 + 橡胶托垫） ----
+  box(0.050, 0.070, 0.150, matPoly, 0, 0.072, 0.300, 'AA12_StockBody');
+  box(0.052, 0.026, 0.120, matPoly, 0, 0.116, 0.305, 'AA12_CheekRest');
+  box(0.036, 0.034, 0.105, matDark, 0, 0.062, 0.352, 'AA12_StockCutout');
+  box(0.056, 0.132, 0.018, matRubber, 0, 0.044, 0.416, 'AA12_ButtPad');
+  // 枪托下斜撑
+  const strut = box(0.030, 0.022, 0.155, matPoly, 0, 0.012, 0.300, 'AA12_StockStrut'); strut.rotation.x = 0.30;
+  box(0.044, 0.026, 0.070, matPoly, 0, 0.020, 0.248, 'AA12_StockJoint');
+  // 托底 QD 孔
+  add(new THREE.CylinderGeometry(0.008, 0.008, 0.058, 10), matSteel, 0, 0.025, 0.405, 'AA12_QD_Socket').rotation.z = Math.PI / 2;
+  // 枪托顶部小贴腮垫 / 品牌凹槽
+  box(0.030, 0.003, 0.045, matGun, 0, 0.131, 0.300, 'AA12_StockBadge');
+
+  // ---- 7) 机械瞄具（后觇孔护翼 + 前柱护翼） ----
+  box(0.036, 0.010, 0.030, matGun, 0, 0.122, 0.145, 'AA12_RearSightBase');
+  for (const sx of [-1, 1]) box(0.006, 0.032, 0.026, matGun, sx * 0.015, 0.140, 0.145, 'AA12_RearSightWing');
+  const peep = add(new THREE.TorusGeometry(0.0062, 0.0018, 6, 14), matSteel, 0, 0.145, 0.145, 'AA12_RearPeep');
+  box(0.036, 0.010, 0.028, matGun, 0, 0.102, -0.485, 'AA12_FrontSightBase');
+  for (const sx of [-1, 1]) box(0.005, 0.036, 0.022, matGun, sx * 0.013, 0.121, -0.485, 'AA12_FrontSightWing');
+  box(0.005, 0.030, 0.008, matSteel, 0, 0.122, -0.485, 'AA12_FrontPost');
+  const isg = new THREE.Object3D(); isg.name = 'IronSight_Target'; isg.position.set(0, 0.145, 0.145); root.add(isg);
+
+  // ---- 8) 战术插槽 ----
+  const rSocket = new THREE.Object3D(); rSocket.name = 'RightHand_Socket'; rSocket.position.set(0, -0.005, 0.095); root.add(rSocket);
+  const lSocket = new THREE.Object3D(); lSocket.name = 'LeftHand_Socket'; lSocket.position.set(0, -0.060, -0.250); root.add(lSocket);
+  const opticSocket = new THREE.Object3D(); opticSocket.name = 'Optic_Socket'; opticSocket.position.set(0, 0.118, -0.040); root.add(opticSocket);
+
+  root.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = false; o.frustumCulled = false; } });
+  return root;
+}
+
 export class WeaponView {
   constructor(renderer) {
     this.renderer = renderer;
@@ -334,11 +499,11 @@ export class WeaponView {
     this.camera = new THREE.PerspectiveCamera(50, 1, 0.01, 30);
     this.vmRoot = new THREE.Group(); this.scene.add(this.vmRoot);
     // BUILD 49：移除挂在枪上的 FP 假手；枪械只保留状态/后坐力/瞄准参数，由玩家角色模型的双臂真正握持。
-    this.hemi = new THREE.HemisphereLight(0xc9d1dc, 0x463a2e, 0.72); this.scene.add(this.hemi);
-    this.dl = new THREE.DirectionalLight(0xffe8cc, 2.05); this.dl.position.set(0.55, 1.1, 0.9); this.scene.add(this.dl);
-    this.rimL = new THREE.DirectionalLight(0xa9c4e6, 1.02); this.rimL.position.set(-0.9, 0.5, -0.7); this.scene.add(this.rimL);
-    this.bounce = new THREE.DirectionalLight(0xd59b64, 0.58); this.bounce.position.set(0.1, -0.8, 0.4); this.scene.add(this.bounce);
-    this.topFill = new THREE.DirectionalLight(0xdbe6ff, 0.46); this.topFill.position.set(-0.1, 1.2, -0.2); this.scene.add(this.topFill);
+    this.hemi = new THREE.HemisphereLight(0xb8c8d8, 0x3d454d, 1.02); this.scene.add(this.hemi);
+    this.dl = new THREE.DirectionalLight(0xd2def0, 1.38); this.dl.position.set(0.55, 1.1, 0.9); this.scene.add(this.dl);
+    this.rimL = new THREE.DirectionalLight(0x9cb8d6, 0.78); this.rimL.position.set(-0.9, 0.5, -0.7); this.scene.add(this.rimL);
+    this.bounce = new THREE.DirectionalLight(0x8894a0, 0.26); this.bounce.position.set(0.1, -0.8, 0.4); this.scene.add(this.bounce);
+    this.topFill = new THREE.DirectionalLight(0xc2d0e2, 0.34); this.topFill.position.set(-0.1, 1.2, -0.2); this.scene.add(this.topFill);
     this.smokes = [];
     const smokeTex = makeSmokeTexture();
     for (let i = 0; i < 7; i++) {
@@ -367,6 +532,7 @@ export class WeaponView {
     const dt = gunDetailTextures();
     const tuneGunMat = (m, wid = '') => {
       if (!m) return;
+      if (m.userData && m.userData.aa12Own) return; // AA-12 程序化枪模材质自带明度/粗糙度，不再二次压黑
       const nm = m.name || '';
       if (!m.isMeshStandardMaterial) {
         if (/Reticle|Glow|Dot/i.test(nm)) {
@@ -482,7 +648,14 @@ export class WeaponView {
     let done = 0; const total = WEAPON_ORDER.length + WEAPON_ORDER.filter(k => WEAPONS[k].optic).length;
     for (const id of WEAPON_ORDER) {
       const def = WEAPONS[id];
-      const [g, og] = await Promise.all([gl.loadAsync('./assets/models/weapons/' + def.file), def.optic ? gl.loadAsync('./assets/models/weapons/' + def.optic) : Promise.resolve(null)]);
+      let g, og;
+      if (id === 'aa12') {
+        g = { scene: buildAA12Model() };
+        og = def.optic ? await gl.loadAsync('./assets/models/weapons/' + def.optic) : null;
+      } else {
+        const res = await Promise.all([gl.loadAsync('./assets/models/weapons/' + def.file), def.optic ? gl.loadAsync('./assets/models/weapons/' + def.optic) : Promise.resolve(null)]);
+        g = res[0]; og = res[1];
+      }
       done += og ? 2 : 1; onProgress && onProgress(done / total);
       const root = g.scene;
       root.traverse(o => {
@@ -492,7 +665,7 @@ export class WeaponView {
         }
       });
       // BUILD 55：枪械细节补件（枪口制退器/补偿器、机匣销钉），提升近景建模密度与真实感
-      try { addGunDetailParts(root, id, def); } catch (err) { console.warn('gun detail parts failed', id, err); }
+      if (id !== 'aa12') { try { addGunDetailParts(root, id, def); } catch (err) { console.warn('gun detail parts failed', id, err); } }
       const pivot = new THREE.Group(); pivot.add(root); this.vmRoot.add(pivot);
       // 瞄具
       let opticScene = null;

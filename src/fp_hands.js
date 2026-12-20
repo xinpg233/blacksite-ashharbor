@@ -410,6 +410,239 @@ function makeFPCamoTex() {
   t.anisotropy = 4; t.needsUpdate = true; _fpCamoTex = t; return t;
 }
 
+// ============================================================
+// BUILD 62 · 第一人称高精度战术手臂（彻底替换“绿斑大黄瓜”等粗圆管）
+//  · 解剖轮廓：腕口束紧(r≈0.038) → 前臂肌腹微隆(r≈0.056) → 肘弯收束折皱 → 上臂/肘部宽厚(r≈0.070)
+//  · 真实布料：肘弯处多道压缩堆叠褶皱 + 袖口收紧褶皱 + 立体翻边袖口 + 魔术贴/腕带 + 低亮腕表
+//  · 材质：低饱和冷灰橄榄/暗炭灰作战服；织物 normal/bump + 褶皱 AO；roughness 0.87–0.90
+//  · 局部坐标与 fp_arms.glb 一致：手指 -Z，袖管 +Z（肘→肩向镜头方向），原点≈握持中心；严格等比 scale=1
+// ============================================================
+let _tacFabric = null;
+function makeTacticalFabricMaps() {
+  if (_tacFabric) return _tacFabric;
+  const S = 512;
+  const cc = document.createElement('canvas'); cc.width = cc.height = S; const cg = cc.getContext('2d');
+  const bc = document.createElement('canvas'); bc.width = bc.height = S; const bg = bc.getContext('2d');
+  const ac = document.createElement('canvas'); ac.width = ac.height = S; const ag = ac.getContext('2d');
+  const img = cg.createImageData(S, S), bimg = bg.createImageData(S, S), aimg = ag.createImageData(S, S);
+  const cd = img.data, bd = bimg.data, ad = aimg.data;
+  const T = Math.PI * 2;
+  const hash = (x, y) => { const v = Math.sin(x * 12.9898 + y * 78.233) * 43758.5453; return v - Math.floor(v); };
+  for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+    const u = x / S, v = y / S;
+    // 低对比水洗/雨渍大块斑驳（范围极窄，不再有高对比迷彩绿斑）
+    const n1 = Math.sin(T * (u * 2 + Math.sin(T * v) * 0.2) + 0.6) * Math.cos(T * v * 2 + 0.9);
+    const n2 = Math.sin(T * (u * 3 - v * 2) + 1.7) * Math.sin(T * (v * 3 + u) + 0.2);
+    const wash = n1 * 0.55 + n2 * 0.45;
+    // 斜纹布经纬 + 防撕裂格（BUILD 62：格距放大到 64px、加强筋 3px 宽，确保 1.1 次平铺下屏幕上仍清晰可读）
+    const warp = Math.sin(x * Math.PI * 0.30), weft = Math.sin(y * Math.PI * 0.30);
+    const twill = Math.sin((x + y) * Math.PI * 0.16) * 0.5 + 0.5;
+    const rip = (x % 64 < 3 || y % 64 < 3) ? 1 : ((x % 64 === 3 || y % 64 === 3) ? 0.45 : 0);
+    const fn = hash(x, y) - 0.5;
+    const fiber = ((x * 7 + y * 13) % 5 === 0 ? 1 : 0) * 0.25;
+    // 斜向垂坠布褶明暗带（2~3 道缓慢起伏的宽褶，从袖口斜跨到肘部）
+    const drape1 = Math.sin(T * (v * 1.45 - u * 0.55) + Math.sin(T * u * 2.0) * 0.9);
+    const drape2 = Math.sin(T * (v * 2.3 + u * 0.85) + 1.4 + Math.sin(T * v * 1.7) * 0.6);
+    const drape = Math.max(0, drape1) * 0.95 - Math.max(0, -drape1) * 0.72 + drape2 * 0.28;
+    // 冷灰橄榄 / 暗炭灰色谱（明度 38–104，低饱和）
+    const base = [84, 92, 84], dk = [47, 53, 49], lt = [128, 134, 120];
+    const i = (y * S + x) * 4;
+    for (let c = 0; c < 3; c++) {
+      let col = dk[c] + (base[c] - dk[c]) * (0.55 + 0.30 * wash);
+      col += (lt[c] - col) * Math.max(0, (twill - 0.62) * 0.62 + rip * 0.42);
+      col += drape * 20.0 + (warp * 4.2 + weft * 3.4) + fn * 11 + fiber * 3.4 + (c === 2 ? 2.0 : 0);
+      cd[i + c] = Math.max(0, Math.min(255, col));
+    }
+    cd[i + 3] = 255;
+    const bv = 120 + twill * 34 + warp * 24 + weft * 22 + rip * 62 + drape * 28 + fn * 32 + fiber * 26;
+    bd[i] = bd[i + 1] = bd[i + 2] = Math.max(0, Math.min(255, bv)); bd[i + 3] = 255;
+    // AO：织纹微阴影 + 褶谷 + 轻微雨渍暗块
+    const av = 238 - rip * 26 - Math.max(0, -drape) * 30 - Math.max(0, -wash) * 20 + fn * 10;
+    ad[i] = ad[i + 1] = ad[i + 2] = Math.max(0, Math.min(255, av)); ad[i + 3] = 255;
+  }
+  cg.putImageData(img, 0, 0); bg.putImageData(bimg, 0, 0); ag.putImageData(aimg, 0, 0);
+  const map = new THREE.CanvasTexture(cc), bump = new THREE.CanvasTexture(bc), ao = new THREE.CanvasTexture(ac);
+  for (const t of [map, bump, ao]) { t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 4; t.needsUpdate = true; }
+  map.colorSpace = THREE.SRGBColorSpace; bump.colorSpace = THREE.NoColorSpace; ao.colorSpace = THREE.NoColorSpace;
+  map.repeat.set(1.45, 1.32); bump.repeat.set(1.45, 1.32); ao.repeat.set(1.45, 1.32);
+  _tacFabric = { map, bump, ao }; return _tacFabric;
+}
+
+function _prep2(g) {
+  let r = g.index ? g.toNonIndexed() : g;
+  r.deleteAttribute('tangent');
+  if (!r.attributes.uv) { const n = r.attributes.position.count; r.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(n * 2), 2)); }
+  r.clearGroups(); return r;
+}
+
+function buildTacticalSleeve(side) {
+  const sgn = side === 'L' ? -1 : 1; // 袖管向后（+Z）略向身体外侧展开（左臂→-X，右臂→+X）
+  const Z0 = 0.046, Z1 = 0.472;
+  const grp = new THREE.Group(); grp.name = 'TacticalSleeve_' + side;
+  const parts = { fabric: [], cuff: [], strap: [], seam: [], rubber: [], watchBody: [], watchFace: [], watchStrap: [] };
+  const push = (k, g) => {
+    const q = _prep2(g);
+    // BUILD 62 修复：fabric 组混装带顶点色的主袖管与普通布褶几何，属性不一致会导致 mergeGeometries 返回 null（主袖管消失只剩腕口线圈）
+    if (k === 'fabric' && !q.attributes.color) {
+      const n = q.attributes.position.count; const col = new Float32Array(n * 3);
+      for (let i = 0; i < n; i++) { col[i * 3] = col[i * 3 + 1] = col[i * 3 + 2] = 0.90; }
+      q.setAttribute('color', new THREE.BufferAttribute(col, 3));
+    }
+    parts[k].push(q);
+  };
+
+  // —— 1) 解剖轮廓 + 立体布料褶皱主袖管（Lathe，局部轴向随后旋转到 +Z） ——
+  // 关键轮廓：腕口收紧 → 前臂肌腹隆起 → 肘弯收束 → 肘/上臂宽厚
+  // BUILD 62：整臂半径 ×0.78 收细（真实前臂/上臂比例，告别粗黄瓜管），并把轮廓重采样到 76 环以解析布料褶皱
+  const profile = [
+    [0.044, 0.0365], [0.058, 0.0390], [0.074, 0.0455], [0.088, 0.0412], // 翻边袖口鼓包 + 收紧
+    [0.104, 0.0505], [0.124, 0.0555], [0.150, 0.0585], [0.178, 0.0578], // 前臂肌腹(最宽处)
+    [0.208, 0.0542], [0.238, 0.0505], [0.264, 0.0482],                  // 向肘部收细
+    [0.282, 0.0535], [0.302, 0.0590], [0.326, 0.0645],                  // 肘关节/上臂膨大
+    [0.360, 0.0680], [0.400, 0.0710], [0.440, 0.0728], [0.468, 0.0690], [0.482, 0.0560], [0.488, 0.0240],
+  ].map(([z, r]) => [z, r * 0.78]);
+  const dense = [];
+  for (let k = 0; k < profile.length - 1; k++) {
+    const a = profile[Math.max(0, k - 1)], b = profile[k], c = profile[k + 1], d = profile[Math.min(profile.length - 1, k + 2)];
+    const steps = Math.max(2, Math.round((c[0] - b[0]) / 0.0062));
+    for (let j = 0; j < steps; j++) {
+      const t = j / steps, t2 = t * t, t3 = t2 * t;
+      const cr = (p0, p1, p2, p3) => 0.5 * ((2 * p1) + (-p0 + p2) * t + (2 * p0 - 5 * p1 + 4 * p2 - p3) * t2 + (-p0 + 3 * p1 - 3 * p2 + p3) * t3);
+      dense.push(new THREE.Vector2(Math.max(0.004, cr(a[1], b[1], c[1], d[1])), b[0] + (c[0] - b[0]) * t));
+    }
+  }
+  dense.push(new THREE.Vector2(profile[profile.length - 1][1], profile[profile.length - 1][0]));
+  const pts = dense;
+  const tube = new THREE.LatheGeometry(pts, 56, 0, Math.PI * 2);
+  tube.rotateX(Math.PI / 2); // +Y → +Z
+  {
+    const pa = tube.attributes.position; const uv = tube.attributes.uv;
+    const colors = new Float32Array(pa.count * 3);
+    for (let i = 0; i < pa.count; i++) {
+      let px = pa.getX(i), py = pa.getY(i), pz = pa.getZ(i);
+      const th = Math.atan2(py, px); const z = pz;
+      // 截面椭圆化：上下面略扁、左右略宽（真实前臂不是正圆）
+      px *= 1.10; py *= 0.88;
+      // 椭圆半径缩放
+      let rx = px, ry = py;
+      // ① 肘弯压缩堆叠褶皱（z 0.255–0.345，多道不等高、沿周向扭转的扇形褶）
+      const elbowMask = Math.exp(-Math.pow((z - 0.292) / 0.052, 2));
+      const foldE = Math.sin((z - 0.25) * 96.0 + 1.9 * Math.sin(th * 1.0 + 0.5) + 1.1 * Math.sin(th * 3.0)) * elbowMask;
+      // ② 袖口收紧堆叠小褶（z 0.066–0.140）
+      const cuffMask = Math.exp(-Math.pow((z - 0.100) / 0.036, 2));
+      const foldC = Math.sin((z - 0.06) * 128.0 + 1.5 * Math.sin(th * 2.0 + 0.8)) * cuffMask;
+      // ③ 前臂与上臂自然垂坠长褶（斜向扭转垂坠，形成可见的布料起伏而不是直筒）
+      const foldL = Math.sin(th * 2.0 + z * 30.0 + 0.6) * 0.62 + Math.sin(th * 3.0 - z * 24.0 + 2.1) * 0.38;
+      // ④ 上臂后段宽松堆叠（靠近镜头处更厚布料）
+      const upperMask = Math.min(1, Math.max(0, (z - 0.33) / 0.11));
+      const foldU = Math.sin(z * 78.0 + 2.3 * Math.sin(th * 2.0 + 0.4) + 0.8 * Math.sin(th * 4.0)) * upperMask * 0.78;
+      const k = 1 + 0.225 * foldE + 0.180 * foldC + 0.090 * foldL + 0.150 * foldU;
+      rx *= k; ry *= k;
+      // 前臂肌腹向掌心一侧微隆（握持时旋前圆肌鼓起）
+      ry += Math.sign(py) * 0.0030 * Math.exp(-Math.pow((z - 0.155) / 0.06, 2));
+      // 袖管整体沿长度向外侧偏移（左臂向左下、右臂向右下，形成自然斜伸）
+      const t = Math.max(0, (z - Z0) / (Z1 - Z0));
+      const offset = sgn * 0.036 * t * t;
+      pa.setX(i, rx + offset + sgn * 0.005 * t); pa.setY(i, ry); pa.setZ(i, z);
+      // 顶点色：褶皱凹谷压暗（AO 补充，不依赖 uv2）
+      const crease = Math.min(0, foldE) * 0.85 + Math.min(0, foldC) * 0.65 + Math.min(0, foldL) * 0.35 + Math.min(0, foldU) * 0.55;
+      const shade = Math.max(0.46, Math.min(1.12, 0.94 + crease * 1.15 - 0.10 * Math.max(0, (z - 0.40) / 0.08)));
+      colors[i * 3] = colors[i * 3 + 1] = colors[i * 3 + 2] = shade;
+    }
+    pa.needsUpdate = true; tube.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+    tube.computeVertexNormals();
+  }
+  push('fabric', tube);
+
+  // —— 2) 立体翻边袖口（双道卷边 + 织带收口，明显比手腕粗但紧贴前臂收束） ——
+  const ringAtZ = (z, r, thick, seg = 40, sx = 1.10, sy = 0.88) => {
+    const g = new THREE.TorusGeometry(r, thick, 9, seg); g.rotateX(Math.PI / 2); g.scale(sx, sy, 1); g.translate(sgn * 0.002, 0, z); return g;
+  };
+  push('cuff', ringAtZ(0.068, 0.0322, 0.0062));     // 主翻边袖口卷边（受雨处略湿）
+  push('cuff', ringAtZ(0.086, 0.0336, 0.0042));     // 第二道收口折边
+  push('seam', ringAtZ(0.079, 0.0352, 0.0014));     // 卷边缝线暗槽
+  push('seam', ringAtZ(0.098, 0.0338, 0.0012));
+  // 袖口上方收紧束带（魔术贴环带）
+  {
+    const band = new THREE.CylinderGeometry(0.0346, 0.0358, 0.022, 36, 1, true); band.scale(1.10, 0.88, 1); band.rotateX(Math.PI / 2); band.translate(sgn * 0.001, 0, 0.112); push('strap', band);
+    // 魔术贴搭扣（外侧，压扁贴在袖面，不发光）
+    const tab = slabGeo(0.026, 0.018, 0.006, 0.003, 0.002, sgn * 0.0375, 0.001, 0.112); push('strap', tab);
+    const tab2 = slabGeo(0.015, 0.005, 0.0026, 0.002, 0.001, sgn * 0.0405, -0.003, 0.112); push('rubber', tab2);
+  }
+  // 前臂外侧低轮廓护臂布片/加强缝线（贴合面料，不亮）
+  {
+    const panel = slabGeo(0.042, 0.074, 0.006, 0.008, 0.0022, sgn * 0.0385, -0.002, 0.180); push('strap', panel);
+    for (let k = 0; k < 3; k++) push('seam', slabGeo(0.034, 0.0030, 0.0026, 0.0014, 0.0007, sgn * 0.0418, -0.022 + k * 0.021, 0.180));
+  }
+  // 肘部耐磨加强区（深炭灰补强布 + 两道横向压线，表现真实关节补强片）
+  {
+    const pad = new THREE.SphereGeometry(0.0484, 20, 14); pad.scale(1.02, 0.78, 1.05); pad.translate(sgn * 0.019, 0.005, 0.312); push('rubber', pad);
+    for (const dz of [-0.026, 0.026]) { const st = new THREE.TorusGeometry(0.046, 0.0019, 6, 28); st.scale(1.04, 0.86, 1); st.rotateX(Math.PI / 2); st.translate(sgn * 0.018, 0.002, 0.312 + dz); push('seam', st); }
+  }
+  // 肘弯横向堆叠折痕的凸起布条（几何层次，不是贴图）
+  for (let k = 0; k < 3; k++) {
+    const zz = 0.272 + k * 0.024;
+    const rr = 0.0398 + k * 0.0027;
+    const fold = new THREE.TorusGeometry(rr, 0.0038 + k * 0.0007, 7, 30, Math.PI * 1.15); fold.rotateX(Math.PI / 2); fold.rotateZ(-0.55 + k * 0.12); fold.scale(1.10, 0.88, 1); fold.translate(sgn * 0.008, -0.001, zz); push('fabric', fold);
+  }
+  // 肩/上臂段布褶（靠近镜头边缘两圈较松的堆叠）
+  for (let k = 0; k < 2; k++) {
+    const zz = 0.392 + k * 0.042; const rr = 0.0554 + k * 0.0008;
+    const fold = new THREE.TorusGeometry(rr, 0.0042, 7, 32, Math.PI * 1.45); fold.rotateX(Math.PI / 2); fold.rotateZ(0.35 + k * 1.3); fold.scale(1.10, 0.88, 1); fold.translate(sgn * (0.025 + k * 0.004), 0.0, zz); push('fabric', fold);
+  }
+
+  // —— 3) 左腕低亮战术腕表（放在袖口束带外侧；表壳有轮廓、表盘压暗不反光） ——
+  if (side === 'L') {
+    const wx = sgn * 0.0395, wy = 0.015, wz = 0.104;
+    // 表带上下两段（绕过前臂）
+    for (const dz of [-0.021, 0.021]) { const sg = slabGeo(0.030, 0.013, 0.008, 0.004, 0.002, wx + sgn * 0.002, wy + 0.004, wz + dz); sg.rotateX(0.0); push('watchStrap', sg); }
+    // 表壳（八角/圆角金属壳 + 刻度齿圈）
+    const body = new THREE.CylinderGeometry(0.0205, 0.0215, 0.012, 10); body.rotateZ(Math.PI / 2); body.scale(1, 1, 1.1); body.translate(wx + sgn * 0.010, wy + 0.002, wz); push('watchBody', body);
+    const bezel = new THREE.TorusGeometry(0.0172, 0.0022, 6, 18); bezel.rotateY(Math.PI / 2); bezel.translate(wx + sgn * 0.0168, wy + 0.002, wz); push('watchBody', bezel);
+    for (let k = 0; k < 12; k++) { const a = k * Math.PI / 6; const mark = new THREE.BoxGeometry(0.0024, 0.0022, 0.0036); mark.translate(wx + sgn * 0.0176, wy + 0.002 + Math.cos(a) * 0.0145, wz + Math.sin(a) * 0.0145); mark.rotateX(a); push('watchBody', mark); }
+    const crown = new THREE.CylinderGeometry(0.0045, 0.0045, 0.007, 10); crown.rotateX(Math.PI / 2); crown.translate(wx + sgn * 0.011, wy + 0.002, wz - 0.023); push('watchBody', crown);
+    const face = new THREE.CircleGeometry(0.0152, 22); face.rotateY(sgn > 0 ? Math.PI / 2 : -Math.PI / 2); face.translate(wx + sgn * 0.0172, wy + 0.002, wz); push('watchFace', face);
+  }
+
+  const fm = makeTacticalFabricMaps();
+  const mats = {
+    fabric: new THREE.MeshStandardMaterial({ color: 0xffffff, map: fm.map, bumpMap: fm.bump, bumpScale: 0.055, aoMap: fm.ao, aoMapIntensity: 0.95, roughness: 0.89, metalness: 0.0, envMapIntensity: 0.48, vertexColors: true }),
+    cuff: new THREE.MeshStandardMaterial({ color: 0x3d4541, roughness: 0.86, metalness: 0.0, envMapIntensity: 0.42, bumpMap: fm.bump, bumpScale: 0.022, vertexColors: false }), // 袖口受雨暗色微湿（roughness 仅略降，不反塑料光）
+    strap: new THREE.MeshStandardMaterial({ color: 0x363b38, roughness: 0.92, metalness: 0.0, envMapIntensity: 0.42, bumpMap: fm.bump, bumpScale: 0.024 }),
+    seam: new THREE.MeshStandardMaterial({ color: 0x1e2220, roughness: 0.93, metalness: 0.0, envMapIntensity: 0.30 }),
+    rubber: new THREE.MeshStandardMaterial({ color: 0x222625, roughness: 0.82, metalness: 0.02, envMapIntensity: 0.40 }),
+    watchBody: new THREE.MeshStandardMaterial({ color: 0x3b4144, roughness: 0.56, metalness: 0.78, envMapIntensity: 0.72 }),
+    watchFace: new THREE.MeshStandardMaterial({ color: 0x0b0e10, roughness: 0.34, metalness: 0.25, envMapIntensity: 0.45, emissive: 0x2b2a21, emissiveIntensity: 0.16 }),
+    watchStrap: new THREE.MeshStandardMaterial({ color: 0x1c2021, roughness: 0.86, metalness: 0.02, envMapIntensity: 0.35 }),
+  };
+  for (const [k, list] of Object.entries(parts)) {
+    if (!list.length) continue;
+    const merged = BGU.mergeGeometries(list, false); if (!merged) continue;
+    merged.computeBoundingSphere();
+    const mesh = new THREE.Mesh(merged, mats[k]);
+    mesh.castShadow = false; mesh.receiveShadow = false; mesh.frustumCulled = false;
+    mesh.name = `TacSleeve_${side}_${k}`; mesh.layers.set(2);
+    grp.add(mesh);
+  }
+  return grp;
+}
+
+function installTacticalArms(root) {
+  let replaced = 0;
+  root.traverse(o => {
+    if (o.isMesh) {
+      const n = o.name || '';
+      // 旧低面数等粗圆管袖 + 旧腕表（位置会被新袖口盖住）→ 隐藏，由高精度袖管替代
+      if (/Merged_(Left|Right)_Arm_Root_Mat_Sleeve_Dark/i.test(n)) { o.visible = false; replaced++; }
+      if (/TacWatch/i.test(n)) { o.visible = false; }
+    }
+  });
+  const lr = root.getObjectByName('Left_Arm_Root'), rr = root.getObjectByName('Right_Arm_Root');
+  if (lr && !lr.getObjectByName('TacticalSleeve_L')) lr.add(buildTacticalSleeve('L'));
+  if (rr && !rr.getObjectByName('TacticalSleeve_R')) rr.add(buildTacticalSleeve('R'));
+  return replaced;
+}
+
 export function decorateFPArms(root) {
   if (!root) return root;
   const weave = makeWeaveBumpTex();
@@ -422,20 +655,20 @@ export function decorateFPArms(root) {
       const camo = makeFPCamoTex();
       m.map = camo; m.emissiveMap = camo;
       m.color.setRGB(0.82, 0.84, 0.76);
-      m.roughness = 0.87; m.metalness = 0.015; m.envMapIntensity = 0.84;
-      m.emissive = new THREE.Color(0x2c3226); m.emissiveIntensity = 0.19;
+      m.roughness = 0.90; m.metalness = 0.010; m.envMapIntensity = 0.52;
+      m.emissive = new THREE.Color(0x232a26); m.emissiveIntensity = 0.10;
       m.bumpMap = weave; m.bumpScale = 0.024;
       if (m.normalScale) m.normalScale.set(1.55, 1.55);
       m.userData._sleeveTexDark = true;
     } else if (/Glove_Fabric/i.test(n)) {
-      m.color.setRGB(0.74, 0.76, 0.70); m.roughness = 0.87; m.metalness = 0.01; m.envMapIntensity = 0.78;
-      m.emissive = new THREE.Color(0x1c211b); m.emissiveIntensity = 0.34;
-      m.bumpMap = weave; m.bumpScale = 0.012;
+      m.color.setRGB(0.36, 0.40, 0.38); m.roughness = 0.89; m.metalness = 0.01; m.envMapIntensity = 0.55;
+      m.emissive = new THREE.Color(0x101413); m.emissiveIntensity = 0.12;
+      m.bumpMap = weave; m.bumpScale = 0.018;
       if (m.normalScale) m.normalScale.set(1.25, 1.25);
     } else if (/Glove_Leather/i.test(n)) {
-      m.color.setRGB(0.62, 0.63, 0.58); m.roughness = 0.73; m.metalness = 0.04; m.envMapIntensity = 0.86;
+      m.color.setRGB(0.38, 0.41, 0.39); m.roughness = 0.70; m.metalness = 0.04; m.envMapIntensity = 0.72; m.bumpMap = weave; m.bumpScale = 0.010;
     } else if (/Grip_Rubber/i.test(n)) {
-      m.color.setRGB(0.48, 0.49, 0.48); m.roughness = 0.86; m.metalness = 0.01; m.envMapIntensity = 0.36;
+      m.color.setRGB(0.26, 0.29, 0.28); m.roughness = 0.88; m.metalness = 0.01; m.envMapIntensity = 0.32;
       m.bumpMap = weave; m.bumpScale = 0.008;
     } else if (/Carbon/i.test(n)) {
       // 黑色碳纤护腕 + 袖口黑腕带压暗，仅留很克制的织纹反光
@@ -458,5 +691,6 @@ export function decorateFPArms(root) {
     const mats = Array.isArray(o.material) ? o.material : [o.material];
     for (const m of mats) tune(m);
   });
+  try { installTacticalArms(root); } catch (e) { console.warn('tactical arms install failed', e); }
   return root;
 }

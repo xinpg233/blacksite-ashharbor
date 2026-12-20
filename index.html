@@ -29,7 +29,7 @@ canvas{display:block}
 #fx-vignette{position:absolute;inset:0;pointer-events:none;background:radial-gradient(ellipse at center,rgba(0,0,0,0) 58%,rgba(8,6,4,.42) 100%);z-index:2}
 #scopeShade{position:absolute;inset:0;pointer-events:none;opacity:0;transition:opacity .10s linear;z-index:3;background:radial-gradient(circle at 50% 50%,rgba(3,5,7,0) 0,rgba(3,5,7,0) calc(var(--sr,36vh) - 2px),rgba(3,5,7,.30) calc(var(--sr,36vh) + 2px),rgba(3,5,7,.68) calc(var(--sr,36vh) * 2.0))}
 #scopeShade.on{opacity:1}
-#scopeBlurRing{position:fixed;inset:0;z-index:3;pointer-events:none;opacity:0;transition:opacity .10s linear;backdrop-filter:blur(2.6px) saturate(.92);-webkit-backdrop-filter:blur(2.6px) saturate(.92);background:radial-gradient(circle at 50% 50%,rgba(2,5,8,0) 0 49vmin,rgba(2,5,8,.08) 56vmin,rgba(2,5,8,.34) 68vmin,rgba(1,3,5,.78) 88vmin,rgba(1,3,5,.94) 100%);-webkit-mask-image:radial-gradient(circle at 50% 50%,transparent 0 48vmin,#000 64vmin);mask-image:radial-gradient(circle at 50% 50%,transparent 0 48vmin,#000 64vmin)}
+#scopeBlurRing{--sr:290px;position:fixed;inset:0;z-index:3;pointer-events:none;opacity:0;transition:opacity .10s linear;backdrop-filter:blur(12px) brightness(.56) saturate(.68);-webkit-backdrop-filter:blur(12px) brightness(.56) saturate(.68);background:radial-gradient(circle at 50% 50%,rgba(2,5,8,0) 0 calc(var(--sr) - 2px),rgba(2,5,8,.12) calc(var(--sr) + 10px),rgba(1,3,5,.38) calc(var(--sr) + 70px),rgba(1,3,5,.72) 100%);-webkit-mask-image:radial-gradient(circle at 50% 50%,transparent 0 calc(var(--sr) - 1px),#000 calc(var(--sr) + 3px));mask-image:radial-gradient(circle at 50% 50%,transparent 0 calc(var(--sr) - 1px),#000 calc(var(--sr) + 3px))}
 #scopeBlurRing.on{opacity:1}
 #scopeReticleCv{position:fixed;inset:0;width:100vw;height:100vh;pointer-events:none;z-index:4;display:none}
 #fx-damage{position:absolute;inset:0;pointer-events:none;z-index:3;opacity:0;background:radial-gradient(ellipse at center,rgba(160,10,0,0) 42%,rgba(190,20,5,.72) 100%);transition:opacity .12s linear}
@@ -879,7 +879,7 @@ body.touch #banner{top:calc(48px + var(--safe-t))}
   setTimeout(function(){ try{ var t=document.getElementById('loadText'); if(t && !window.__ready && t.textContent.indexOf('出错')<0){ t.textContent='加载较慢，请检查网络（点此刷新重试）'; t.style.cursor='pointer'; t.onclick=function(){ location.reload(); }; } }catch(e){} }, 20000);
 })();
 </script>
-<script type="importmap">{"imports":{"three":"./vendor/three.module.js","three/addons/":"./vendor/jsm/","app/world":"./src/world.js?v=61","app/weapons":"./src/weapons.js?v=61","app/player":"./src/player.js?v=61","app/enemies":"./src/enemies.js?v=61","app/audio":"./src/audio.js?v=61","app/settings":"./src/settings.js?v=61","addons/postprocessing/MaskPass.js":"./vendor/jsm/postprocessing/MaskPass.js","addons/postprocessing/Pass.js":"./vendor/jsm/postprocessing/Pass.js","addons/postprocessing/ShaderPass.js":"./vendor/jsm/postprocessing/ShaderPass.js","addons/shaders/CopyShader.js":"./vendor/jsm/shaders/CopyShader.js","addons/shaders/LuminosityHighPassShader.js":"./vendor/jsm/shaders/LuminosityHighPassShader.js","addons/shaders/OutputShader.js":"./vendor/jsm/shaders/OutputShader.js","addons/utils/BufferGeometryUtils.js":"./vendor/jsm/utils/BufferGeometryUtils.js","addons/utils/SkeletonUtils.js":"./vendor/jsm/utils/SkeletonUtils.js"}}</script>
+<script type="importmap">{"imports":{"three":"./vendor/three.module.js","three/addons/":"./vendor/jsm/","app/world":"./src/world.js?v=62","app/weapons":"./src/weapons.js?v=62","app/player":"./src/player.js?v=62","app/enemies":"./src/enemies.js?v=62","app/audio":"./src/audio.js?v=62","app/settings":"./src/settings.js?v=62","addons/postprocessing/MaskPass.js":"./vendor/jsm/postprocessing/MaskPass.js","addons/postprocessing/Pass.js":"./vendor/jsm/postprocessing/Pass.js","addons/postprocessing/ShaderPass.js":"./vendor/jsm/postprocessing/ShaderPass.js","addons/shaders/CopyShader.js":"./vendor/jsm/shaders/CopyShader.js","addons/shaders/LuminosityHighPassShader.js":"./vendor/jsm/shaders/LuminosityHighPassShader.js","addons/shaders/OutputShader.js":"./vendor/jsm/shaders/OutputShader.js","addons/utils/BufferGeometryUtils.js":"./vendor/jsm/utils/BufferGeometryUtils.js","addons/utils/SkeletonUtils.js":"./vendor/jsm/utils/SkeletonUtils.js"}}</script>
 </head>
 <body>
 <div id="app">
@@ -1160,7 +1160,7 @@ body.touch #banner{top:calc(48px + var(--safe-t))}
         <button class="menu-link" id="btnMenuSettings">设置</button>
         <button class="menu-link" id="btnMenuHelp">操作说明</button>
       </div>
-      <div class="menu-meta"><span>灯塔功率 <b>42%</b></span><span class="pipe"></span><span>ASH-04</span><span class="pipe"></span><span>BUILD 61</span></div>
+      <div class="menu-meta"><span>灯塔功率 <b>42%</b></span><span class="pipe"></span><span>ASH-04</span><span class="pipe"></span><span>BUILD 62</span></div>
     </div>
   </div>
 
@@ -1178,7 +1178,7 @@ body.touch #banner{top:calc(48px + var(--safe-t))}
         <div class="load-info"><span id="loadText">正在同步武装模块…</span><span id="loadPct"></span></div>
         <div id="loadTrack"><div id="loadBar"></div></div>
       </div>
-      <div class="load-ver"><span id="loadPctBig">0%</span><span id="loadVer">BUILD 61</span></div>
+      <div class="load-ver"><span id="loadPctBig">0%</span><span id="loadVer">BUILD 62</span></div>
     </div>
   </div>
 
@@ -1203,7 +1203,7 @@ body.touch #banner{top:calc(48px + var(--safe-t))}
   <div id="toast"></div>
   <div id="rotateHint"><div class="ico">▭</div><div>建议横屏游玩 · 获得完整视野与操作空间</div></div>
 </div>
-<script type="module" src="./src/main.js?v=61"></script>
+<script type="module" src="./src/main.js?v=62"></script>
   <!-- ================= 开发者模式 ================= -->
   <div id="devPanel" class="overlay hidden" style="z-index:60">
     <div class="ov-box dev-box">

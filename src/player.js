@@ -8,7 +8,7 @@
 // ============================================================
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { buildFPGloves, buildFPSleeve, collapseOriginalHands, stripOriginalForearms, decorateFPArms } from './fp_hands.js?v=61';
+import { buildFPGloves, buildFPSleeve, collapseOriginalHands, stripOriginalForearms, decorateFPArms } from './fp_hands.js?v=62';
 
 const V3 = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -470,6 +470,12 @@ export class PlayerModel {
       if (/^(SMG_Bolt|SMG_CHArm|SMG_CHKnob|Merged_Charging_Handle|AA12_Charging|Charging_Handle|CHArm|CHKnob|Merged_Bolt_Carrier|Bolt_Body|Bolt_Handle|Slide_Body|Merged_Slide|Merged_Slide_)|^(P_Slide|K50_Slide)/i.test(n)) { rec(parts.bolt, o, 'bolt'); return; }
       if (/^Sniper_338/i.test(n)) rec(parts.brass, o, 'brass');
     });
+    // BUILD 62 修复：AA-12 程序化模型的弹鼓是 Group（P_Mag_AA12_Drum），其子网格名不以 P_Mag 开头；
+    // 必须把整个弹鼓组登记为换弹运动件，否则会被误判为"无弹匣"再叠一个 SyntheticDrumMag。
+    if (id === 'aa12' && !parts.mag.length) {
+      const dg = clone.getObjectByName('P_Mag_AA12_Drum');
+      if (dg) rec(parts.mag, dg, 'mag');
+    }
     // BUILD 61：不同枪械的独立换弹机械占位件
     const mkMat = (color, rough = 0.7, metal = 0.25) => new THREE.MeshStandardMaterial({ color, roughness: rough, metalness: metal, envMapIntensity: 0.55 });
     if (id === 'm890') {
@@ -481,7 +487,7 @@ export class PlayerModel {
       sg.position.set(0.0, -0.105, -0.105);
       sg.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = false; o.frustumCulled = false; } });
       clone.add(sg); rec(parts.shell, sg, 'shell');
-    } else if (id === 'aa12' || (!parts.mag.length && id !== 'm890')) {
+    } else if ((id === 'aa12' && !parts.mag.length) || (id !== 'aa12' && !parts.mag.length && id !== 'm890')) {
       // AA-12：厚重弹鼓/直弹匣占位；其余无模型弹匣枪（K-50/MP9）补盒式弹匣
       const mg = new THREE.Group(); mg.name = id === 'aa12' ? 'SyntheticDrumMag' : 'SyntheticReloadMag';
       const matPoly = mkMat(0x1d2022, 0.86, 0.08), matBrass = mkMat(0x9d7a36, 0.36, 0.9);

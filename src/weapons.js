@@ -276,8 +276,8 @@ export class WeaponView {
       // 高金属度 + 中低粗糙度 + 环境反射，叠加划痕/磨边/油泥，握把保留少量哑光聚合物手感。
       const neutral = new THREE.Color(0.98, 0.94, 0.87); // 压掉原贴图的亮蓝偏色，回到真实枪钢的微暖冷灰
       if (/Rubber|Grip/i.test(nm)) {
-        m.metalness = 0.10; m.roughness = 0.86; m.color.copy(oc).multiplyScalar(0.96).multiply(neutral);
-        m.envMapIntensity = 0.72; attachGunWear(m, 0.95); m.needsUpdate = true; return;
+        m.metalness = 0.10; m.roughness = 0.88; m.color.copy(oc).multiplyScalar(0.11).multiply(neutral);
+        m.envMapIntensity = 0.32; attachGunWear(m, 1.05); m.needsUpdate = true; return;
       }
       if (/Cerakote_FDE/i.test(nm)) {
         // 沙色 Cerakote 涂层：旧化暗卡其/橄榄褐哑光金属涂层，不再反亮光

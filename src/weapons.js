@@ -45,7 +45,7 @@ export const WEAPONS = {
     rpm: 280, dmg: 9, headMul: 1.45, pellets: 12, mag: 12, reserve: 60, reload: 2.6,
     hipSpread: 0.044, adsSpread: 0.024, moveSpread: 0.014, bloom: 0.003, maxBloom: 0.02,
     recoilPitch: 0.036, recoilYaw: 0.02, kick: 1.6, adsFov: 59, adsTime: 0.18,
-    hipPos: [0.185, -0.142, -0.545], hipRot: [0.016, 0.132, -0.075], adsEyeZ: -0.145, flashSize: 0.16,
+    hipPos: [0.185, -0.178, -0.455], hipRot: [0.013, 0.012, -0.010], adsEyeZ: -0.145, flashSize: 0.16,
     desc: '12 颗弹丸的弹匣供弹全自动霰弹枪，近距离压制尸群。',
   },
   vx47: {
@@ -402,6 +402,55 @@ function addGunDetailParts(root, id, def) {
 
 }
 // 瞄具细节：仅 AX-338 狙击镜添加贴筒调节旋钮与刻度环；全息/红点瞄具保持净空，不在窗口前加任何遮挡件
+// BUILD 67 1.4：VX-47 全息镜窗下半遮挡根治 —— GLB 外壳/内衬把镜窗下 1/3 用实体面封死（从上位射线可见 y>0.0266 全为实心），
+// 在加载期按出瞳窗口体积裁掉挡在镜窗内的 Gunmetal/Gunmetal_Dark 内外填充三角面，保留外框/侧壁，镜窗真正上下通透。
+function carveVX47HoloAperture(root) {
+  const meshes = [];
+  root.traverse(o => { if (o.isMesh && /Merged_Optic_Holo_Root_Mat_(Gunmetal|Gunmetal_Dark)$/.test(o.name || '')) meshes.push(o); });
+  for (const mesh of meshes) {
+    const geo = mesh.geometry; if (!geo || !geo.attributes || !geo.attributes.position) continue;
+    const src = geo.toNonIndexed ? geo.toNonIndexed() : geo;
+    const pos = src.attributes.position; const triCount = Math.floor(pos.count / 3);
+    if (!triCount) continue;
+    const keepTris = [];
+    const tri = [[0, 0, 0], [0, 0, 0], [0, 0, 0]];
+    const inApertureAll = (v) => (v[0] >= -0.0158 && v[0] <= 0.0158 && v[1] >= 0.0155 && v[1] <= 0.0455 && v[2] >= -0.05 && v[2] <= 0.035);
+    const inApertureCentroid = (cx, cy, cz) => (Math.abs(cx) < 0.0153 && cy > 0.0158 && cy < 0.044 && cz > -0.048 && cz < 0.034);
+    const inFrontLip = (v) => (Math.abs(v[0]) <= 0.0157 && v[1] >= 0.016 && v[1] <= 0.027 && v[2] <= -0.03);
+    for (let t = 0; t < triCount; t++) {
+      let cx = 0, cy = 0, cz = 0; let allA = true, allF = true;
+      for (let k = 0; k < 3; k++) {
+        const i = t * 3 + k; const x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i);
+        tri[k][0] = x; tri[k][1] = y; tri[k][2] = z; cx += x; cy += y; cz += z;
+        if (!inApertureAll(tri[k])) allA = false;
+        if (!inFrontLip(tri[k])) allF = false;
+      }
+      cx /= 3; cy /= 3; cz /= 3;
+      if (allA || inApertureCentroid(cx, cy, cz) || allF) continue;
+      keepTris.push(t);
+    }
+    if (!keepTris.length) continue;
+    const newPos = new Float32Array(keepTris.length * 9);
+    for (let ti = 0; ti < keepTris.length; ti++) for (let k = 0; k < 3; k++) {
+      const oi = keepTris[ti] * 3 + k;
+      newPos[ti * 9 + k * 3] = pos.getX(oi); newPos[ti * 9 + k * 3 + 1] = pos.getY(oi); newPos[ti * 9 + k * 3 + 2] = pos.getZ(oi);
+    }
+    const ng = new THREE.BufferGeometry();
+    ng.setAttribute('position', new THREE.BufferAttribute(newPos, 3));
+    if (src.attributes.uv) {
+      const suv = src.attributes.uv; const nuv = new Float32Array(keepTris.length * 6);
+      for (let ti = 0; ti < keepTris.length; ti++) for (let k = 0; k < 3; k++) { const oi = keepTris[ti] * 3 + k; nuv[ti * 6 + k * 2] = suv.getX(oi); nuv[ti * 6 + k * 2 + 1] = suv.getY(oi); }
+      ng.setAttribute('uv', new THREE.BufferAttribute(nuv, 2));
+    }
+    if (src.attributes.normal) {
+      const sn = src.attributes.normal; const nn = new Float32Array(keepTris.length * 9);
+      for (let ti = 0; ti < keepTris.length; ti++) for (let k = 0; k < 3; k++) { const oi = keepTris[ti] * 3 + k; nn[ti * 9 + k * 3] = sn.getX(oi); nn[ti * 9 + k * 3 + 1] = sn.getY(oi); nn[ti * 9 + k * 3 + 2] = sn.getZ(oi); }
+      ng.setAttribute('normal', new THREE.BufferAttribute(nn, 3));
+    } else ng.computeVertexNormals();
+    try { ng.computeBoundingSphere(); ng.computeBoundingBox(); } catch (e) { }
+    mesh.geometry = ng; if (src !== geo) try { src.dispose(); } catch (e) { }
+  }
+}
 function addOpticDetailParts(opticScene, root, id) {
   if (!opticScene || id !== 'ax338') return;
   opticScene.updateMatrixWorld(true);
@@ -862,6 +911,7 @@ export class WeaponView {
           }
         });
         try { addOpticDetailParts(opticScene, root, id); } catch (err) { console.warn('optic detail parts failed', id, err); }
+        if (id === 'vx47') { try { carveVX47HoloAperture(opticScene); } catch (err) { console.warn('vx47 aperture carve failed', err); } }
         const socket = root.getObjectByName('Optic_Socket');
         if (socket) {
           if (id === 'vx47') {

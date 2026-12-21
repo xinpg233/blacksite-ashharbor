@@ -117,6 +117,23 @@ export function raycastWorld(cols, ox, oy, oz, dx, dy, dz, maxDist) {
       continue;
     }
     // 将射线变换到有向盒局部空间（AABB 即旋转为 0 的 OBB）
+    if (c.type === 'obb3') {
+      const rx = ox - c.cx, ry0 = oy - c.cy, rz = oz - c.cz;
+      const lpx = rx * c.ux + ry0 * c.uy + rz * c.uz, lpy = rx * c.vx + ry0 * c.vy + rz * c.vz, lpz = rx * c.wx + ry0 * c.wy + rz * c.wz;
+      const ldx = dx * c.ux + dy * c.uy + dz * c.uz, ldy = dx * c.vx + dy * c.vy + dz * c.vz, ldz = dx * c.wx + dy * c.wy + dz * c.wz;
+      let tmin = 0, tmax = best, ok = true, axis = 0, face = 0;
+      const slab = (p, d, h, ax) => {
+        if (Math.abs(d) < 1e-8) return !(p < -h || p > h);
+        let t1 = (-h - p) / d, t2 = (h - p) / d, f = -1;
+        if (t1 > t2) { const t = t1; t1 = t2; t2 = t; f = 1; }
+        if (t1 > tmin) { tmin = t1; axis = ax; face = f; }
+        if (t2 < tmax) tmax = t2;
+        return tmin <= tmax;
+      };
+      if (!slab(lpx, ldx, c.hx, 1) || !slab(lpy, ldy, c.hy, 2) || !slab(lpz, ldz, c.hz, 3)) continue;
+      if (tmin > 0.0001 && tmin < best) best = tmin;
+      continue;
+    }
     let px = ox, py = oy, pz = oz, ddx = dx, ddz = dz;
     let hx, hz, x0, x1, z0, z1;
     if (c.type === 'obb') {
@@ -139,6 +156,91 @@ export function raycastWorld(cols, ox, oy, oz, dx, dy, dz, maxDist) {
     if (!ok) continue;
     if (tmin > 0.0001 && tmin < best) best = tmin;
   }
+  return best;
+}
+
+// BUILD 67：带真实命中面法线的世界射线（弹孔/受击贴花统一用真实法线正交贴合，不再用子弹反方向近似）
+export function raycastWorldHit(cols, ox, oy, oz, dx, dy, dz, maxDist, out) {
+  let best = maxDist, bestNx = 0, bestNy = 0, bestNz = 0, bestKind = null, bestIdx = -1;
+  const chk = (t, nx, ny, nz) => {
+    if (t > 0.0001 && t < best) { best = t; bestNx = nx; bestNy = ny; bestNz = nz; }
+  };
+  for (let i = 0; i < cols.length; i++) {
+    const c = cols[i];
+    if (c.raySkip) continue; // BUILD 67：已有细分代理的几何跳过粗盒，避免幻影立面抢命中
+    if (c.type === 'circle') {
+      let tmin = 0, tmax = best, ok = true, nx = 0, nz = 0;
+      const A = dx * dx + dz * dz;
+      if (A < 1e-10) { const cx = ox - c.cx, cz = oz - c.cz; if (cx * cx + cz * cz > c.r * c.r) ok = false; }
+      else {
+        const rx = ox - c.cx, rz = oz - c.cz, B = rx * dx + rz * dz, C = rx * rx + rz * rz - c.r * c.r;
+        const disc = B * B - A * C;
+        if (disc < 0) ok = false;
+        else { const sq = Math.sqrt(disc); const t1 = (-B - sq) / A, t2 = (-B + sq) / A; tmin = Math.max(tmin, t1); tmax = Math.min(tmax, t2); if (tmin > tmax) ok = false; }
+      }
+      if (!ok) continue;
+      let yt = null;
+      if (Math.abs(dy) < 1e-8) { if (oy < c.y0 || oy > c.y1) continue; }
+      else { let t1 = (c.y0 - oy) / dy, t2 = (c.y1 - oy) / dy; if (t1 > t2) { const t = t1; t1 = t2; t2 = t; } if (t1 > tmin) { tmin = t1; yt = 'y'; } else if (tmin === 0) { tmin = t1; } tmax = Math.min(tmax, t2); if (tmin > tmax) continue; }
+      if (tmin > 0.0001 && tmin < best) {
+        best = tmin; bestKind = 'circle'; bestIdx = i;
+        if (yt) { bestNx = 0; bestNy = dy > 0 ? -1 : 1; bestNz = 0; }
+        else { const hx2 = ox + dx * tmin - c.cx, hz2 = oz + dz * tmin - c.cz; const l = Math.hypot(hx2, hz2) || 1; bestNx = hx2 / l; bestNy = 0; bestNz = hz2 / l; }
+      }
+      continue;
+    }
+    if (c.type === 'obb3') {
+      const rx = ox - c.cx, ry0 = oy - c.cy, rz = oz - c.cz;
+      const lpx = rx * c.ux + ry0 * c.uy + rz * c.uz, lpy = rx * c.vx + ry0 * c.vy + rz * c.vz, lpz = rx * c.wx + ry0 * c.wy + rz * c.wz;
+      const ldx = dx * c.ux + dy * c.uy + dz * c.uz, ldy = dx * c.vx + dy * c.vy + dz * c.vz, ldz = dx * c.wx + dy * c.wy + dz * c.wz;
+      let tmin = 0, tmax = best, axis = 0, face = 0, ok = true;
+      const slab = (p, d, h, ax) => {
+        if (Math.abs(d) < 1e-8) return !(p < -h || p > h);
+        let t1 = (-h - p) / d, t2 = (h - p) / d, f = -1;
+        if (t1 > t2) { const t = t1; t1 = t2; t2 = t; f = 1; }
+        if (t1 > tmin) { tmin = t1; axis = ax; face = f; }
+        if (t2 < tmax) tmax = t2;
+        return tmin <= tmax;
+      };
+      if (!slab(lpx, ldx, c.hx, 1) || !slab(lpy, ldy, c.hy, 2) || !slab(lpz, ldz, c.hz, 3)) ok = false;
+      if (ok && tmin > 0.0001 && tmin < best) {
+        let nx = 0, ny = 0, nz = 0;
+        if (axis === 1) { nx = c.ux * face; ny = c.uy * face; nz = c.uz * face; }
+        else if (axis === 2) { nx = c.vx * face; ny = c.vy * face; nz = c.vz * face; }
+        else { nx = c.wx * face; ny = c.wy * face; nz = c.wz * face; }
+        if (nx * dx + ny * dy + nz * dz > 0) { nx = -nx; ny = -ny; nz = -nz; }
+        best = tmin; bestNx = nx; bestNy = ny; bestNz = nz; bestKind = 'obb3'; bestIdx = i;
+      }
+      continue;
+    }
+    let px = ox, py = oy, pz = oz, ddx = dx, ddz = dz;
+    let hx, hz, x0, x1, z0, z1, cs = 1, sn = 0, ocx = 0, ocz = 0;
+    if (c.type === 'obb') {
+      const rx = ox - c.cx, rz = oz - c.cz;
+      px = rx * c.cos - rz * c.sin; pz = rx * c.sin + rz * c.cos;
+      ddx = dx * c.cos - dz * c.sin; ddz = dx * c.sin + dz * c.cos;
+      hx = c.hx; hz = c.hz; x0 = -hx; x1 = hx; z0 = -hz; z1 = hz; cs = c.cos; sn = c.sin; ocx = c.cx; ocz = c.cz;
+    } else { x0 = c.x0; x1 = c.x1; z0 = c.z0; z1 = c.z1; }
+    let tmin = 0, tmax = best, ok = true; let axis = 0, face = 0;
+    if (Math.abs(ddx) < 1e-8) { if (px < x0 || px > x1) ok = false; }
+    else { let t1 = (x0 - px) / ddx, t2 = (x1 - px) / ddx; let f = -1; if (t1 > t2) { const t = t1; t1 = t2; t2 = t; f = 1; } if (t1 > tmin) { tmin = t1; axis = 1; face = f; } tmax = Math.min(tmax, t2); if (tmin > tmax) ok = false; }
+    if (!ok) continue;
+    if (Math.abs(dy) < 1e-8) { if (py < c.y0 || py > c.y1) ok = false; }
+    else { let t1 = (c.y0 - py) / dy, t2 = (c.y1 - py) / dy; let f = -1; if (t1 > t2) { const t = t1; t1 = t2; t2 = t; f = 1; } if (t1 > tmin) { tmin = t1; axis = 2; face = f; } tmax = Math.min(tmax, t2); if (tmin > tmax) ok = false; }
+    if (!ok) continue;
+    if (Math.abs(ddz) < 1e-8) { if (pz < z0 || pz > z1) ok = false; }
+    else { let t1 = (z0 - pz) / ddz, t2 = (z1 - pz) / ddz; let f = -1; if (t1 > t2) { const t = t1; t1 = t2; t2 = t; f = 1; } if (t1 > tmin) { tmin = t1; axis = 3; face = f; } tmax = Math.min(tmax, t2); if (tmin > tmax) ok = false; }
+    if (!ok) continue;
+    if (tmin > 0.0001 && tmin < best) {
+      let nx = 0, ny = 0, nz = 0;
+      if (axis === 1) { nx = face; } else if (axis === 2) { ny = face; } else if (axis === 3) { nz = face; }
+      if (c.type === 'obb') { const lx = nx, lz = nz; nx = lx * c.cos + lz * c.sin; nz = -lx * c.sin + lz * c.cos; }
+      // 保证法线始终朝向射线来源一侧
+      if (nx * dx + ny * dy + nz * dz > 0) { nx = -nx; ny = -ny; nz = -nz; }
+      best = tmin; bestNx = nx; bestNy = ny; bestNz = nz; bestKind = c.type; bestIdx = i;
+    }
+  }
+  if (out) { out.nx = bestNx; out.ny = bestNy; out.nz = bestNz; out.kind = bestKind; out.idx = bestIdx; }
   return best;
 }
 export function raySphere(ox, oy, oz, dx, dy, dz, cx, cy, cz, r) {

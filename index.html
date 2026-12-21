@@ -897,6 +897,62 @@ body.touch #banner{top:calc(48px + var(--safe-t))}
   .opening-title .ot-slash{height:clamp(40px,11vh,64px)}
   .opening-skip-hint{font-size:10px}
 }
+
+/* ---- BUILD 67：设置二级菜单顶部横向 Tabs + 双键位 / 开镜方式 UI ---- */
+#setTabs{display:none;margin:0;flex-wrap:nowrap;gap:2px;overflow-x:auto;overflow-y:hidden;white-space:nowrap;border-bottom:1px solid rgba(160,185,204,.18);flex:0 0 auto;scrollbar-width:thin;scrollbar-color:#31465a transparent;width:100%;-webkit-overflow-scrolling:touch}
+#setTabs::-webkit-scrollbar{height:4px}#setTabs::-webkit-scrollbar-thumb{background:#31465a}
+#pause.settings-view #setTabs{display:flex}
+#setTabs button{flex:0 0 auto;white-space:nowrap;border:none;background:none;text-align:center;color:#b7c6d1;font-size:14px;letter-spacing:1.4px;padding:10px 18px;border-bottom:2px solid transparent;border-radius:0;cursor:pointer;min-height:40px}
+#setTabs button:hover{color:#fff;background:rgba(255,255,255,.04)}
+#setTabs button.on{color:#ffb35a;border-bottom-color:#ff9a36;background:linear-gradient(180deg,rgba(255,154,54,.04),rgba(255,154,54,.12));font-weight:700}
+#pause.settings-view .settings-shell{display:flex!important;flex-direction:column;grid-template-columns:none!important;grid-template-rows:none!important}
+#pause.settings-view .settings-side{display:flex;flex-direction:row;align-items:center;gap:12px;padding:10px clamp(14px,2.4vw,30px);border-right:none;border-bottom:1px solid rgba(126,157,180,.22);box-shadow:0 4px 20px rgba(0,0,0,.22);overflow:visible;max-height:none;flex:0 0 auto}
+#pause.settings-view .settings-side:before{display:none}
+#pause.settings-view .side-head{margin:0;padding:0;border:none;flex:0 0 auto}
+#pause.settings-view #pauseTitle{font-size:22px;letter-spacing:3px;line-height:1.1;white-space:nowrap}
+#pause.settings-view #pauseTitle small{display:inline;margin:0 0 0 8px;font-size:9px;letter-spacing:2px}
+#pause.settings-view .pause-nav{flex-direction:row!important;align-items:center;justify-content:flex-end;gap:6px!important;margin-left:auto;min-width:0;overflow-x:auto;flex:1 1 auto;scrollbar-width:none}
+#pause.settings-view .pause-nav::-webkit-scrollbar{display:none}
+#pause.settings-view .pause-nav .btn{border:1px solid rgba(160,185,204,.22)!important;padding:6px 11px!important;min-height:32px!important;font-size:12px!important;letter-spacing:1px!important;text-align:center!important;justify-content:center!important;white-space:nowrap;flex:0 0 auto;border-radius:1px}
+#pause.settings-view .pause-nav .btn.active{border-color:rgba(255,154,54,.55)!important;background:rgba(255,154,54,.1)!important;color:#ffb45a!important}
+#pause.settings-view #navMain{margin:0!important;padding:6px 11px!important;border-bottom:1px solid rgba(160,185,204,.22)!important}
+#pause.settings-view #navArmory{margin:0!important;padding:6px 11px!important;border-top:1px solid rgba(160,185,204,.22)!important}
+#pause.settings-view #navDev{display:none!important}
+#pause.settings-view .side-foot{display:none}
+#pause.settings-view .settings-main{padding:0 clamp(14px,3vw,46px) 16px;flex:1 1 auto;min-height:0}
+#pause.settings-view .sys-topbar{padding:10px 0 9px;flex-wrap:wrap}
+#pause.settings-view .sys-content{padding-top:12px;max-width:none!important;width:100%}
+#pause.settings-view #setCols{display:block!important;width:100%!important}
+#pause.settings-view .set-tab{width:100%}
+#pause.settings-view .set-forms{max-width:none!important;width:100%!important}
+.keyrow .keyslots{display:flex;align-items:center;gap:4px;flex:0 0 auto}
+.keyrow .kcode{min-width:66px;max-width:96px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;user-select:none}
+.keyrow .kcode.ksecond{color:#c9d8e3;border-color:#3a4f61;min-width:48px}
+.keyrow .kcode.ksecond.listening{color:#fff;border-color:var(--amber)}
+.keyrow .kclear{width:16px;height:20px;display:inline-flex;align-items:center;justify-content:center;color:#7c91a2;font-size:12px;cursor:pointer;border:1px solid transparent}
+.keyrow .kclear:hover{color:#ff9a7a;border-color:rgba(255,120,90,.4);background:rgba(255,80,60,.08)}
+.adsmode-list{display:grid;grid-template-columns:1fr 1fr;gap:6px 12px;margin-bottom:6px}
+.adsmrow{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 9px;background:rgba(255,255,255,.03);border:1px solid rgba(160,185,204,.14)}
+.adsname{font-size:12px;color:#e2e8ed;letter-spacing:.8px;white-space:nowrap}
+.adsm-seg button{padding:4px 8px;font-size:11px;letter-spacing:.5px}
+@media (max-width:900px){
+  #pause.settings-view .settings-side{padding:8px 12px;gap:8px;max-height:none}
+  #pause.settings-view #pauseTitle{font-size:18px;letter-spacing:1.5px}
+  #pause.settings-view #pauseTitle small{display:none}
+  #pause.settings-view .pause-nav .btn{padding:5px 8px!important;font-size:11px!important;min-height:30px!important}
+  #setTabs button{padding:8px 13px;font-size:13px;min-height:36px}
+  #pause.settings-view .settings-main{padding:0 12px 12px}
+  .adsmode-list{grid-template-columns:1fr}
+  #keyList{grid-template-columns:1fr}
+  .keyrow{padding:5px 6px;gap:5px}
+  .keyrow .kname{font-size:11px}
+  .keyrow .kcode{min-width:52px;max-width:74px;font-size:10px;padding:2px 4px}
+  .keyrow .kcode.ksecond{min-width:40px}
+}
+
+/* BUILD 67：加载失败重试/降级按钮 */
+.load-retry{position:absolute;left:50%;bottom:118px;transform:translateX(-50%);z-index:4;display:none;align-items:center;justify-content:center;padding:9px 18px;border:1px solid rgba(255,176,80,.65);border-radius:3px;background:rgba(24,20,16,.88);color:#ffd7a1;font:600 13px/1.4 system-ui,sans-serif;letter-spacing:.06em;cursor:pointer;pointer-events:auto}
+.load-retry:hover{background:rgba(64,42,20,.92);color:#fff}
 </style>
 <script>
 // 启动保护：模块加载失败时不再无声卡在加载页，给出可见提示并可点击刷新
@@ -907,7 +963,7 @@ body.touch #banner{top:calc(48px + var(--safe-t))}
   setTimeout(function(){ try{ var t=document.getElementById('loadText'); if(t && !window.__ready && t.textContent.indexOf('出错')<0){ t.textContent='加载较慢，请检查网络（点此刷新重试）'; t.style.cursor='pointer'; t.onclick=function(){ location.reload(); }; } }catch(e){} }, 20000);
 })();
 </script>
-<script type="importmap">{"imports":{"three":"./vendor/three.module.js","three/addons/":"./vendor/jsm/","app/world":"./src/world.js?v=66","app/weapons":"./src/weapons.js?v=66","app/player":"./src/player.js?v=66","app/enemies":"./src/enemies.js?v=66","app/audio":"./src/audio.js?v=66","app/settings":"./src/settings.js?v=66","addons/postprocessing/MaskPass.js":"./vendor/jsm/postprocessing/MaskPass.js","addons/postprocessing/Pass.js":"./vendor/jsm/postprocessing/Pass.js","addons/postprocessing/ShaderPass.js":"./vendor/jsm/postprocessing/ShaderPass.js","addons/shaders/CopyShader.js":"./vendor/jsm/shaders/CopyShader.js","addons/shaders/LuminosityHighPassShader.js":"./vendor/jsm/shaders/LuminosityHighPassShader.js","addons/shaders/OutputShader.js":"./vendor/jsm/shaders/OutputShader.js","addons/utils/BufferGeometryUtils.js":"./vendor/jsm/utils/BufferGeometryUtils.js","addons/utils/SkeletonUtils.js":"./vendor/jsm/utils/SkeletonUtils.js"}}</script>
+<script type="importmap">{"imports":{"three":"./vendor/three.module.js","three/addons/":"./vendor/jsm/","app/world":"./src/world.js?v=67","app/weapons":"./src/weapons.js?v=67","app/player":"./src/player.js?v=67","app/enemies":"./src/enemies.js?v=67","app/audio":"./src/audio.js?v=67","app/settings":"./src/settings.js?v=67","addons/postprocessing/MaskPass.js":"./vendor/jsm/postprocessing/MaskPass.js","addons/postprocessing/Pass.js":"./vendor/jsm/postprocessing/Pass.js","addons/postprocessing/ShaderPass.js":"./vendor/jsm/postprocessing/ShaderPass.js","addons/shaders/CopyShader.js":"./vendor/jsm/shaders/CopyShader.js","addons/shaders/LuminosityHighPassShader.js":"./vendor/jsm/shaders/LuminosityHighPassShader.js","addons/shaders/OutputShader.js":"./vendor/jsm/shaders/OutputShader.js","addons/utils/BufferGeometryUtils.js":"./vendor/jsm/utils/BufferGeometryUtils.js","addons/utils/SkeletonUtils.js":"./vendor/jsm/utils/SkeletonUtils.js"}}</script>
 </head>
 <body>
 <div id="app">
@@ -1016,9 +1072,6 @@ body.touch #banner{top:calc(48px + var(--safe-t))}
         </div>
         <div class="pause-nav">
           <button class="btn side-back active" data-pane="main" id="navMain">← 返回主菜单</button>
-          <div class="seg side-tabs" id="setTabs">
-            <button data-stab="controls" class="on">操控</button><button data-stab="reticle">准星</button><button data-stab="keys">键位</button><button data-stab="touch">触控布局</button><button data-stab="video">画面</button><button data-stab="audio">声音</button>
-          </div>
           <button class="btn" data-pane="armory" id="navArmory">改装 / 强化</button>
           <button class="btn" data-pane="settings" id="navSettings">设置</button>
           <button class="btn" data-pane="help" id="navHelp">操作说明</button>
@@ -1029,6 +1082,9 @@ body.touch #banner{top:calc(48px + var(--safe-t))}
         <div class="side-foot">SYS_REV_ASH.04.12 // PROTOCOL</div>
       </aside>
       <main class="settings-main">
+        <div class="seg settings-tabs" id="setTabs">
+          <button data-stab="controls" class="on">操控</button><button data-stab="reticle">准星</button><button data-stab="keys">键位</button><button data-stab="touch">触控布局</button><button data-stab="video">画面</button><button data-stab="audio">声音</button>
+        </div>
         <div class="sys-topbar">
           <div class="cfg-state"><span class="cfg-dot" id="cfgDot"></span><span id="cfgStatus">本机档案 · 修改后自动保存</span></div>
           <div class="cfg-btns">
@@ -1096,7 +1152,11 @@ body.touch #banner{top:calc(48px + var(--safe-t))}
                   <div style="margin-top:10px"><button class="btn small" id="btnResetReticle">恢复默认准星</button></div>
                 </div>
                 <div class="set-tab hidden" id="stab-keys">
-                  <div class="hint" style="margin-bottom:8px">点击右侧按键框后按下新键盘按键或鼠标键即可重绑；<kbd>Esc</kbd> 取消。滚轮切换武器固定保留。</div>
+                  <div class="sect">每把武器 · 开镜方式</div>
+                  <div id="adsModeList" class="adsmode-list"></div>
+                  <div class="hint" style="margin:2px 0 10px">点击开镜：按一次开镜，再按一次收镜；长按开镜：按住瞄准、松开收镜。每把枪独立设置并自动保存。</div>
+                  <div class="sect">按键绑定（主键 / 副键）</div>
+                  <div class="hint" style="margin-bottom:8px">每个动作支持主键与副键两个绑定，任一按键均可触发；点击按键框后按下新键盘按键或鼠标键即可重绑，<kbd>Esc</kbd> 取消，点 × 清除。滚轮切换武器固定保留。</div>
                   <div id="keyList"></div>
                   <div style="margin-top:10px"><button class="btn small" id="btnResetKeys">恢复默认键位</button></div>
                 </div>
@@ -1198,7 +1258,7 @@ body.touch #banner{top:calc(48px + var(--safe-t))}
         <button class="menu-link" id="btnMenuSettings">设置</button>
         <button class="menu-link" id="btnMenuHelp">操作说明</button>
       </div>
-      <div class="menu-meta"><span>灯塔功率 <b>42%</b></span><span class="pipe"></span><span>ASH-04</span><span class="pipe"></span><span>BUILD 66</span></div>
+      <div class="menu-meta"><span>灯塔功率 <b>42%</b></span><span class="pipe"></span><span>ASH-04</span><span class="pipe"></span><span>BUILD 67</span></div>
     </div>
   </div>
 
@@ -1216,13 +1276,14 @@ body.touch #banner{top:calc(48px + var(--safe-t))}
         <div class="load-info"><span id="loadText">正在同步武装模块…</span><span id="loadPct"></span></div>
         <div id="loadTrack"><div id="loadBar"></div></div>
       </div>
-      <div class="load-ver"><span id="loadPctBig">0%</span><span id="loadVer">BUILD 66</span></div>
+      <div class="load-ver"><span id="loadPctBig">0%</span><span id="loadVer">BUILD 67</span></div>
     </div>
+    <button id="loadRetry" class="load-retry" style="display:none">加载失败 · 点击重试（自动降级低画质）</button>
   </div>
 
   <!-- ================= 开场滚动播片（BUILD 58） ================= -->
   <div id="opening" class="hidden" aria-hidden="true" role="dialog" aria-label="锈潮 RUSTTIDE 开场字幕">
-    <div class="opening-stage"><img id="openingImg" src="./assets/ui/opening_scroll.webp" alt="锈潮：海中巨塔、崩断的铁链、雾中旧神、潮汐大坝与附灵机甲、红白灯塔、守灯人与烬印"></div>
+    <div class="opening-stage"><img id="openingImg" decoding="async" fetchpriority="high" src="./assets/ui/opening_scroll.webp" alt="锈潮：海中巨塔、崩断的铁链、雾中旧神、潮汐大坝与附灵机甲、红白灯塔、守灯人与烬印"></div>
     <div class="opening-vignette"></div>
     <div class="opening-dim" id="openingDim"></div>
     <div class="opening-rain"></div>
@@ -1241,7 +1302,7 @@ body.touch #banner{top:calc(48px + var(--safe-t))}
   <div id="toast"></div>
   <div id="rotateHint"><div class="ico">▭</div><div>建议横屏游玩 · 获得完整视野与操作空间</div></div>
 </div>
-<script type="module" src="./src/main.js?v=66"></script>
+<script type="module" src="./src/main.js?v=67"></script>
   <!-- ================= 开发者模式 ================= -->
   <div id="devPanel" class="overlay hidden" style="z-index:60">
     <div class="ov-box dev-box">

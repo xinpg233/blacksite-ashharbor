@@ -79,11 +79,17 @@ export const DEFAULT_CROSSHAIR = {
   style: 'crossdot', color: '#f5f0e1', len: 8, gap: 6, th: 2, dot: 2, opacity: 92, outline: true, dynamic: true,
 };
 
+// BUILD 67：每把武器独立的开镜方式（点击 / 长按），默认长按，保持旧版行为
+export const ADS_WEAPONS = [
+  { id: 'k50', n: 'K-50' }, { id: 'mp9', n: 'MP-9' }, { id: 'm890', n: 'M890' }, { id: 'vx47', n: 'VX-47' }, { id: 'ax338', n: 'AX-338' }, { id: 'aa12', n: 'AA-12' },
+];
+export function defaultAdsModes() { const o = {}; for (const w of ADS_WEAPONS) o[w.id] = 'hold'; return o; }
+export function adsModeFor(settings, id) { return settings && settings.adsMode && settings.adsMode[id] === 'toggle' ? 'toggle' : 'hold'; }
 export const DEFAULT_SETTINGS = {
   sensMouse: 1.0, sensAds: 0.78, sensTouch: 1.0, invertY: false,
   gyro: false, gyroSens: 1.0,
   fov: 78, volume: 0.8, killVol: 1.0, gunVol: 1.0, enemyVol: 1.0, sfxVol: 1.0, stepVol: 1.0, ambVol: 1.0, uiVol: 1.0, quality: 'high', bloom: true, grain: true, shadow: true, scopeMode: 'pip', dof: true, dofStrength: 0.55,
-  keys: { ...DEFAULT_KEYS },
+  keys: { ...DEFAULT_KEYS }, keys2: Object.fromEntries(Object.keys(DEFAULT_KEYS).map(k => [k, ''])), adsMode: defaultAdsModes(),
   touch: { globalScale: 1.0, stickSize: 1.0, btns: defaultTouchBtns(), hud: defaultTouchHud() },
   crosshair: { ...DEFAULT_CROSSHAIR },
 };
@@ -116,13 +122,22 @@ export function normalizeSettings(raw) {
   if (['low', 'medium', 'high', 'cinematic'].includes(raw.quality)) s.quality = raw.quality;
   if (raw.keys && typeof raw.keys === 'object') {
     const used = new Set();
+    const raw2 = (raw.keys2 && typeof raw.keys2 === 'object') ? raw.keys2 : {};
     for (const a of ACTIONS) {
       // BUILD 55：旧版存档没有新增的辅助武器键（aux1），缺失时回落到默认键位，避免升级后按键为空
-      let code = typeof raw.keys[a.id] === 'string' ? raw.keys[a.id].trim().slice(0, 32) : (DEFAULT_KEYS[a.id] || '');
-      if (code && used.has(code)) code = '';
-      if (code) used.add(code);
-      s.keys[a.id] = code;
+      let c1 = typeof raw.keys[a.id] === 'string' ? raw.keys[a.id].trim().slice(0, 32) : (DEFAULT_KEYS[a.id] || '');
+      let c2 = typeof raw2[a.id] === 'string' ? raw2[a.id].trim().slice(0, 32) : '';
+      if (c1 && used.has(c1)) c1 = '';
+      if (c1) used.add(c1);
+      if (c2 && (used.has(c2) || c2 === c1)) c2 = '';
+      if (c2) used.add(c2);
+      if (!c1 && c2) { c1 = c2; c2 = ''; }
+      s.keys[a.id] = c1; s.keys2[a.id] = c2;
     }
+  }
+  // BUILD 67：每把枪独立开镜方式（旧存档缺省全部 hold，兼容旧版）
+  if (raw.adsMode && typeof raw.adsMode === 'object') {
+    for (const w of ADS_WEAPONS) { const v = raw.adsMode[w.id]; if (v === 'toggle' || v === 'hold') s.adsMode[w.id] = v; }
   }
   if (raw.crosshair && typeof raw.crosshair === 'object') {
     const sc = raw.crosshair, c = s.crosshair;
@@ -269,8 +284,19 @@ export function keyShort(code) {
   const l = keyLabel(code);
   return l.length > 5 ? l.slice(0, 4) : l;
 }
-// 绑定按键；若冲突则清除原占用动作
-export function bindAction(settings, action, code) {
-  for (const a of ACTIONS) { if (a.id !== action && settings.keys[a.id] === code) settings.keys[a.id] = ''; }
-  settings.keys[action] = code;
+// 绑定按键（slot=0 主键 / 1 副键）；若冲突则清除原占用动作的所有槽位
+export function bindAction(settings, action, code, slot = 0) {
+  if (!settings.keys2) settings.keys2 = Object.fromEntries(ACTIONS.map(a => [a.id, '']));
+  if (code) {
+    for (const a of ACTIONS) {
+      if (settings.keys[a.id] === code) settings.keys[a.id] = '';
+      if (settings.keys2[a.id] === code) settings.keys2[a.id] = '';
+    }
+  }
+  if (slot === 1) settings.keys2[action] = code || '';
+  else settings.keys[action] = code || '';
+}
+export function actionHasCode(settings, action, code) {
+  if (!code || !settings) return false;
+  return settings.keys[action] === code || (settings.keys2 && settings.keys2[action] === code);
 }

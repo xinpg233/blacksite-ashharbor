@@ -14,9 +14,9 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { buildWorld, WORLD, DISTRICTS } from 'app/world';
 import { WeaponView, WEAPONS, WEAPON_ORDER, weaponStats, weaponLevelDesc } from 'app/weapons';
 import { PlayerModel } from 'app/player';
-import { EnemySystem, ENEMY_TYPES, raycastWorld, raySphere, colliderOverlapCircle } from 'app/enemies';
+import { EnemySystem, ENEMY_TYPES, raycastWorld, raycastWorldHit, raySphere, colliderOverlapCircle } from 'app/enemies';
 import { GameAudio } from 'app/audio';
-import { ACTIONS, TOUCH_ACT, TOUCH_HUD, DEFAULT_SETTINGS, loadSettings, saveSettings, keyLabel, keyShort, bindAction, defaultTouchBtns, exportSettingsCode, exportSettingsJson, importSettingsText, getSettingsLoadInfo } from 'app/settings';
+import { ACTIONS, TOUCH_ACT, TOUCH_HUD, DEFAULT_SETTINGS, DEFAULT_KEYS, ADS_WEAPONS, loadSettings, saveSettings, keyLabel, keyShort, bindAction, actionHasCode, adsModeFor, defaultTouchBtns, exportSettingsCode, exportSettingsJson, importSettingsText, getSettingsLoadInfo } from 'app/settings';
 
 const $ = (id) => document.getElementById(id);
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -30,6 +30,10 @@ const fmt = (n) => n >= 1000 ? (n / 1000).toFixed(1) + 'k' : String(n);
 const params = new URLSearchParams(location.search);
 const IS_TOUCH = params.get('touch') === '1' || (window.matchMedia && matchMedia('(pointer:coarse)').matches) || (navigator.maxTouchPoints > 0 && 'ontouchstart' in window);
 if (IS_TOUCH) document.body.classList.add('touch');
+// BUILD 67：加载失败重试/降级标记（上一次启动失败 → 本次自动低画质+跳过高负载预热，保证一定能进游戏）
+let BOOT_RETRY = params.get('retry') === '1';
+try { if (sessionStorage.getItem('rt_boot_retry') === '1') BOOT_RETRY = true; } catch (e) { }
+// BUILD 67：settings 在下方 loadSettings() 后才初始化，重试降级在 settings 创建后应用（避免 TDZ）
 
 // ============================================================
 //  技能 / 里程碑 / 强化卡数据
@@ -81,6 +85,7 @@ const PERKS = [
 const IS_MOBILE_INIT = IS_TOUCH && window.innerWidth < 1200;
 const settings = loadSettings();
 if (params.get('quality')) settings.quality = params.get('quality');
+if (BOOT_RETRY && !params.get('quality')) settings.quality = 'low';
 if (!localStorage.getItem('blacksite_v3_settings_seeded')) {
   if (IS_MOBILE_INIT) settings.quality = 'medium';
   try { localStorage.setItem('blacksite_v3_settings_seeded', '1'); } catch (e) { }
@@ -424,6 +429,14 @@ let composer = null, bloomPass = null, gradePass = null, composerOn = true, base
 let ssaoPass = null, ssrPass = null, raysPass = null;
 const _sunProj = new THREE.Vector3(), _camDirTmp = new THREE.Vector3();
 const _camFwd = new THREE.Vector3(), _camRightV = new THREE.Vector3(), _camUpV = new THREE.Vector3(), _camPivotV = new THREE.Vector3(), _camDesiredV = new THREE.Vector3(), _camToV = new THREE.Vector3(), _shotDirV = new THREE.Vector3(), _shotMuzzleV = new THREE.Vector3(), _shotAimV = new THREE.Vector3(), _groundNormal = new THREE.Vector3(0, -1, 0);
+// BUILD 67：高频射击路径复用临时对象（零每发 Vector3/Map 分配） + 弹孔/地面粒子池临时量
+const _shOrigin = new THREE.Vector3(), _shCamDir = new THREE.Vector3(), _shCamRight = new THREE.Vector3(), _shCamUp = new THREE.Vector3();
+const _shAim = new THREE.Vector3(), _shDir0 = new THREE.Vector3(), _shDir = new THREE.Vector3(), _shEnd = new THREE.Vector3(), _shMuzzle = new THREE.Vector3(), _shPt = new THREE.Vector3(), _shNormal = new THREE.Vector3();
+const _shHit = { nx: 0, ny: 1, nz: 0, kind: null, idx: -1 };
+const _shColsRef = { list: null };
+const _shHits = new Map();
+const _unitZ = new THREE.Vector3(0, 0, 1), _holeSpinQ = new THREE.Quaternion();
+const _fxM = new THREE.Matrix4(), _fxQ = new THREE.Quaternion(), _fxE = new THREE.Euler(), _fxP = new THREE.Vector3(), _fxS = new THREE.Vector3(), _fxZeroM = new THREE.Matrix4().makeScale(0, 0, 0), _fxCol = new THREE.Color();
 
 // ============================================================
 // BUILD 61 · Dynamic DoF 人眼动态聚焦景深（接入 EffectComposer，读取 RT1 场景深度 + 屏幕中心准星 Raycast 实时调焦）
@@ -1095,19 +1108,24 @@ const input = {
 };
 
 function actionDown(act) {
-  const code = settings.keys[act];
-  if (code) {
+  const codes = [settings.keys[act], settings.keys2 && settings.keys2[act]];
+  for (const code of codes) {
+    if (!code) continue;
     if (code.startsWith('Mouse')) { if (input.mouseDown.has(+code.slice(5))) return true; }
     else if (input.down.has(code)) return true;
   }
   for (const a of input.touchHeld.values()) if (a === act) return true;
   return false;
 }
+function keyShortDual(act) {
+  const a = keyShort(settings.keys[act]), b = settings.keys2 && settings.keys2[act] ? keyShort(settings.keys2[act]) : '';
+  return b ? a + '/' + b : a;
+}
 function actionPressed(act) { return input.pressed.has(act); }
 function pressAction(act) { input.pressed.add(act); }
 
 // 键位代码 → 动作集合
-function actionsForCode(code) { const out = []; for (const a of ACTIONS) if (settings.keys[a.id] === code) out.push(a.id); return out; }
+function actionsForCode(code) { const out = []; for (const a of ACTIONS) if (actionHasCode(settings, a.id, code)) out.push(a.id); return out; }
 
 window.addEventListener('keydown', (e) => {
   if (rebind) return; // 由捕获阶段的重绑监听处理
@@ -1247,10 +1265,20 @@ window.addEventListener('mousedown', (e) => {
   e.preventDefault(); e.stopPropagation();
   finishRebind('Mouse' + e.button);
 }, true);
-function cancelRebind() { if (rebind) { rebind.el.classList.remove('listening'); rebind.el.textContent = keyLabel(settings.keys[rebind.action]); rebind = null; } }
+function slotKeyLabel(action, slot) { return keyLabel(slot === 1 ? (settings.keys2 && settings.keys2[action]) : settings.keys[action]); }
+function cancelRebind() { if (rebind) { rebind.el.classList.remove('listening'); rebind.el.textContent = slotKeyLabel(rebind.action, rebind.slot || 0); rebind = null; } }
 function finishRebind(code) {
   const r = rebind; if (!r) return; rebind = null; r.el.classList.remove('listening');
-  bindAction(settings, r.action, code);
+  // BUILD 67：按键冲突校验 —— 已被其他动作（主键或副键）占用的按键拒绝绑定并提示，不静默抢走其他动作的键位
+  let conflict = null;
+  if (code) for (const a of ACTIONS) { if (a.id === r.action) continue; if (actionHasCode(settings, a.id, code)) { conflict = a; break; } }
+  if (conflict) {
+    r.el.textContent = slotKeyLabel(r.action, r.slot || 0);
+    showToast(`按键冲突：${keyLabel(code)} 已被「${conflict.n}」占用，请先清除该绑定或换一个按键`);
+    audio.mech('deny');
+    return;
+  }
+  bindAction(settings, r.action, code, r.slot || 0);
   saveSettings(settings);
   buildKeyList();
   refreshWeaponBar();
@@ -1258,7 +1286,7 @@ function finishRebind(code) {
   renderTouchList();
   updateTouchButtons();
   audio.mech('ui');
-  showToast(`「${(ACTIONS.find(a => a.id === r.action) || {}).n}」已绑定为 ${keyLabel(code)}`);
+  showToast(`「${(ACTIONS.find(a => a.id === r.action) || {}).n}」${r.slot === 1 ? '副键' : '主键'}已绑定为 ${keyLabel(code)}`);
 }
 
 // ---- 触控：摇杆 & 视角 ----
@@ -1375,9 +1403,14 @@ function updatePlayerPhysics(dt) {
   const inMag = Math.hypot(mx, my); if (inMag > 1) { mx /= inMag; my /= inMag; }
 
   const fireDown = actionDown('fire');
-  // BUILD 59：AX-338 开火后强制短暂退镜，让拉栓/抛壳完整呈现在 1× 视图里，拉栓接近完成自动回镜
-  const boltBusy = !!(combat.boltAction && combat.boltAction.t < combat.boltAction.dur * 0.84);
-  const adsWant = actionDown('ads') && !combat.reload && !boltBusy && player.crouch < 0.6;
+  // BUILD 67：每把枪独立开镜方式（点击开镜 / 长按开镜，持久化到设置）；AX-338 射击后保持开镜（拉栓不再强制退镜）
+  const adsMode = adsModeFor(settings, combat.weaponId);
+  if (combat._adsMode !== adsMode || combat._adsWeapon !== combat.weaponId) {
+    combat._adsMode = adsMode; combat._adsWeapon = combat.weaponId; combat.adsToggle = false;
+  }
+  if (adsMode === 'toggle' && actionPressed('ads') && !combat.reload) combat.adsToggle = !combat.adsToggle;
+  const adsPressedHeld = adsMode === 'toggle' ? !!combat.adsToggle : actionDown('ads');
+  const adsWant = adsPressedHeld && !combat.reload && player.crouch < 0.6;
   const movingFwd = my > 0.35 || inMag > 0.6;
   combat.sprinting = actionDown('sprint') && movingFwd && !adsWant && !fireDown && player.crouch < 0.3 && player.onGround && !combat.reload && combat.equipLock <= 0;
   // 瞄准
@@ -1499,7 +1532,7 @@ function switchWeapon(id) {
   if (!combat.owned[id]) { showToast(`${WEAPONS[id].short} 尚未解锁（Lv.${WEAPONS[id].unlockLv} 解锁）`); audio.mech('deny'); return; }
   if (id === combat.weaponId) return;
   combat.weaponId = id; combat.reload = null; combat.equipLock = 0.30; combat.semiLatch = false; combat.bloom = 0;
-  combat.boltAction = null; if (playerModel && playerModel.cancelBolt) playerModel.cancelBolt();
+  combat.boltAction = null; combat.adsToggle = false; combat._adsWeapon = null; if (playerModel && playerModel.cancelBolt) playerModel.cancelBolt();
   weapons.setReloading(0);
   weapons.equip(id);
   audio.mech('equip');
@@ -1517,7 +1550,7 @@ function startReload() {
   if (a.mag >= cap) return; if (a.reserve <= 0) { showToast('备弹耗尽'); audio.mech('deny'); return; }
   const dur = Math.max(0.5, currentStats().reload * (1 - 0.12 * combat.perks.reload));
   const empty = a.mag <= 0;
-  combat.boltAction = null; if (playerModel && playerModel.cancelBolt) playerModel.cancelBolt();
+  combat.boltAction = null; combat.adsToggle = false; if (playerModel && playerModel.cancelBolt) playerModel.cancelBolt();
   if (id === 'm890') {
     // Remington 870 管状弹仓：逐发装填，每发有独立插入动作/音效，支持装填中途按开火打断；仅空仓最后泵动护木上膛
     const need = Math.min(cap - a.mag, a.reserve);
@@ -1551,7 +1584,10 @@ const RELOAD_CUES = {
 
 // ---- 视觉池：曳光 / 弹孔 / 闪光 / 材质命中粒子（BUILD 63 2.1：取消圆形火光球） ----
 const pTracers = [], pHoles = [], sparks = [], dustPool = [], chipPool = [], streakPool = [];
-let tracerI = 0, holeI = 0, sparkI = 0, dustI = 0, chipI = 0, streakI = 0;
+const groundDebrisPool = [], dustMotePool = [];
+let tracerI = 0, holeI = 0, sparkI = 0, dustI = 0, chipI = 0, streakI = 0, debrisI = 0, moteI = 0;
+let debrisMesh = null, moteMesh = null, debrisDirty = false, moteDirty = false;
+const DEBRIS_CAP = 96, MOTE_CAP = 108;
 function initFxPools() {
   // BUILD 65 1.1：曳光收敛为单股低亮冷灰细线（不再橙黄发光、霰弹不再一次铺 16 条拖尾复制出橙点串）
   for (let i = 0; i < 12; i++) {
@@ -1592,6 +1628,26 @@ function initFxPools() {
     const l = new THREE.Line(g, m); l.frustumCulled = false; l.visible = false; scene.add(l);
     streakPool.push({ line: l, t: 0, max: 0.2, v: new THREE.Vector3(), active: false, col: new THREE.Color(0xffd8a4) });
   }
+  // BUILD 67：地面受击定向碎屑/扬尘 3D 微粒（InstancedMesh 两次绘制；移除地面圆形软边光晕）
+  const dgeo = new THREE.TetrahedronGeometry(1, 0);
+  debrisMesh = new THREE.InstancedMesh(dgeo, new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: true }), DEBRIS_CAP);
+  debrisMesh.name = 'groundDebrisFx'; debrisMesh.frustumCulled = false; debrisMesh.count = DEBRIS_CAP;
+  debrisMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  for (let i = 0; i < DEBRIS_CAP; i++) { debrisMesh.setMatrixAt(i, _fxZeroM); groundDebrisPool.push({ active: false, t: 0, max: 0, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, size: 0.01, sp: 0, rx: 0, ry: 0, rz: 0, gy: -1 }); }
+  debrisMesh.instanceMatrix.needsUpdate = true; scene.add(debrisMesh);
+  const mgeo = new THREE.OctahedronGeometry(1, 0);
+  moteMesh = new THREE.InstancedMesh(mgeo, new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.18, depthWrite: false, toneMapped: true }), MOTE_CAP);
+  moteMesh.name = 'groundDustMoteFx'; moteMesh.frustumCulled = false; moteMesh.count = MOTE_CAP; moteMesh.renderOrder = 2;
+  moteMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  for (let i = 0; i < MOTE_CAP; i++) { moteMesh.setMatrixAt(i, _fxZeroM); dustMotePool.push({ active: false, t: 0, max: 0, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, size: 0.01, rx: 0, ry: 0, rz: 0 }); }
+  moteMesh.instanceMatrix.needsUpdate = true; scene.add(moteMesh);
+}
+function groundFxStats() {
+  let deb = 0, mot = 0, holes = 0;
+  for (const d of groundDebrisPool) if (d.active) deb++;
+  for (const m of dustMotePool) if (m.active) mot++;
+  for (const h of pHoles) if (h.mesh.visible) holes++;
+  return { debrisActive: deb, debrisCap: DEBRIS_CAP, moteActive: mot, moteCap: MOTE_CAP, holesVisible: holes, holePool: pHoles.length };
 }
 function spawnTracer(from, to, color = 0xc7d2d8) {
   const tr = pTracers[tracerI]; tracerI = (tracerI + 1) % pTracers.length;
@@ -1604,13 +1660,61 @@ function groundSurfaceY(x, z) {
   if (z < -24 || (z < 0 && x > 9)) return 0.060;
   return 0.056;
 }
-function spawnBulletHole(p, dir) {
+function spawnBulletHole(p, normal) {
+  // BUILD 67：按命中面真实世界法线正交对齐 + 沿法线外偏 0.008m（彻底修复贴片侧插/埋墙导致的扁长半月截面）
   const h = pHoles[holeI]; holeI = (holeI + 1) % pHoles.length;
-  h.mesh.position.copy(p).addScaledVector(dir, -0.012);
-  h.mesh.lookAt(p.clone().add(dir.clone().multiplyScalar(-2)));
-  h.mesh.rotateZ(Math.random() * 6.28);
-  const sc = rand(0.7, 1.35); h.mesh.scale.setScalar(sc);
+  h.mesh.position.copy(p).addScaledVector(normal, 0.008);
+  h.mesh.quaternion.setFromUnitVectors(_unitZ, normal);
+  _holeSpinQ.setFromAxisAngle(_unitZ, Math.random() * 6.2831853);
+  h.mesh.quaternion.multiply(_holeSpinQ);
+  const sc = rand(0.72, 1.28); h.mesh.scale.setScalar(sc);
   h.mesh.visible = true; h.life = 16;
+}
+// BUILD 67：地面/硬质路面独立定向溅射 —— 碎石/沥青细颗粒 + 低透明短促扬尘微粒 + 少量瞬态火星，无圆形 Sprite 软边光晕
+function spawnGroundImpact(pt, normal, dir, kind) {
+  const isGround = kind === 'ground';
+  const nDeb = isGround ? 8 + ((Math.random() * 3) | 0) : 5 + ((Math.random() * 3) | 0);
+  const nMot = isGround ? 7 + ((Math.random() * 3) | 0) : 6 + ((Math.random() * 2) | 0);
+  for (let k = 0; k < nDeb; k++) {
+    const d = groundDebrisPool[debrisI]; debrisI = (debrisI + 1) % DEBRIS_CAP;
+    d.active = true; d.max = d.t = rand(0.26, 0.48);
+    const jx = rand(-0.035, 0.035), jz = rand(-0.035, 0.035), jy = rand(0.0, 0.025);
+    d.x = pt.x + normal.x * 0.018 + jx; d.y = pt.y + normal.y * 0.018 + Math.max(0.004, jy); d.z = pt.z + normal.z * 0.018 + jz;
+    // 以法线为主向锥形外溅：地面向上并随机散开，硬墙沿法线反弹并受重力下坠
+    const nv = isGround ? rand(1.1, 2.9) : rand(0.65, 2.0);
+    d.vx = normal.x * nv + rand(-1.35, 1.35) + dir.x * rand(0.15, 0.75);
+    d.vy = normal.y * nv + (isGround ? 0 : rand(-0.5, 1.25)) + dir.y * rand(0.05, 0.35);
+    d.vz = normal.z * nv + rand(-1.35, 1.35) + dir.z * rand(0.15, 0.75);
+    if (isGround) d.vy = Math.max(0.85, d.vy);
+    d.size = isGround ? rand(0.0055, 0.0165) : rand(0.0032, 0.0088);
+    d.sp = rand(-16, 16); d.rx = Math.random() * 6.28; d.ry = Math.random() * 6.28; d.rz = Math.random() * 6.28;
+    d.gy = isGround ? pt.y : -1;
+    if (isGround) { const v = rand(0.12, 0.28); _fxCol.setRGB(v, v * 0.98, v * 0.94); }
+    else if (kind === 'concrete') { const v = rand(0.32, 0.50); _fxCol.setRGB(v, v, v * 0.96); }
+    else { const v = rand(0.26, 0.42); _fxCol.setRGB(v, v * 0.94, v * 0.86); }
+    debrisMesh.setColorAt(debrisI === 0 ? DEBRIS_CAP - 1 : debrisI - 1, _fxCol);
+    if (debrisMesh.instanceColor) debrisMesh.instanceColor.needsUpdate = true;
+  }
+  for (let k = 0; k < nMot; k++) {
+    const m = dustMotePool[moteI]; moteI = (moteI + 1) % MOTE_CAP;
+    m.active = true; m.max = m.t = rand(0.13, 0.30);
+    m.x = pt.x + normal.x * (0.02 + rand(0, 0.035)) + rand(-0.05, 0.05);
+    m.y = pt.y + normal.y * 0.02 + (isGround ? rand(0.02, 0.09) : rand(-0.03, 0.05));
+    m.z = pt.z + normal.z * (0.02 + rand(0, 0.035)) + rand(-0.05, 0.05);
+    const nv = isGround ? rand(0.35, 1.25) : rand(0.28, 0.95);
+    m.vx = normal.x * nv + rand(-0.45, 0.45) + dir.x * rand(0.08, 0.35);
+    m.vy = normal.y * nv + rand(0.05, 0.52) + (isGround ? 0 : rand(-0.1, 0.35));
+    m.vz = normal.z * nv + rand(-0.45, 0.45) + dir.z * rand(0.08, 0.35);
+    m.size = rand(0.0045, 0.0135) * (isGround ? 1 : 1.1);
+    m.rx = Math.random() * 6.28; m.ry = Math.random() * 6.28; m.rz = Math.random() * 6.28;
+    const v = isGround ? rand(0.30, 0.48) : (kind === 'concrete' ? rand(0.46, 0.66) : rand(0.42, 0.60));
+    _fxCol.setRGB(v, v * 0.985, v * 0.955);
+    moteMesh.setColorAt(moteI === 0 ? MOTE_CAP - 1 : moteI - 1, _fxCol);
+    if (moteMesh.instanceColor) moteMesh.instanceColor.needsUpdate = true;
+  }
+  // 硬质路面/混凝土偶发 1-2 根极短瞬态跳弹火星（沿用金属命中细线火星架构，克制不突变）
+  const spP = isGround ? 0.16 : 0.28;
+  if (Math.random() < spP) spawnStreaks(pt, normal, dir, 1 + (Math.random() < 0.35 ? 1 : 0), 0.035, 0.065);
 }
 function spawnSpark(p, sc = 1) {
   const s = sparks[sparkI]; sparkI = (sparkI + 1) % sparks.length;
@@ -1622,7 +1726,7 @@ function spawnDust(pt, normal, dir, n = 3, tint = 0xc9c9c2, scale = 1) {
     d.t = d.max = rand(0.22, 0.42);
     const nx = normal.x + rand(-0.55, 0.55), ny = Math.max(0.05, normal.y + rand(-0.15, 0.65)), nz = normal.z + rand(-0.55, 0.55);
     d.v.set(nx * rand(0.35, 1.0), ny * rand(0.35, 0.9), nz * rand(0.35, 1.0)).addScaledVector(dir, rand(0.15, 0.55));
-    d.sp.position.copy(pt).addScaledVector(normal, 0.035).add(new THREE.Vector3(rand(-0.05, 0.05), rand(0, 0.06), rand(-0.05, 0.05)));
+    d.sp.position.copy(pt).addScaledVector(normal, 0.035); d.sp.position.x += rand(-0.05, 0.05); d.sp.position.y += rand(0, 0.06); d.sp.position.z += rand(-0.05, 0.05);
     d.s0 = rand(0.10, 0.18) * scale; d.s1 = rand(0.42, 0.72) * scale; d.o = rand(0.22, 0.34) * (scale < 0.8 ? 0.75 : 1);
     d.sp.material.color.setHex(tint); d.sp.material.rotation = Math.random() * 6.28;
     d.sp.scale.setScalar(d.s0); d.sp.material.opacity = d.o; d.sp.visible = true;
@@ -1637,7 +1741,7 @@ function spawnStreaks(pt, normal, dir, n = 6, lifeMin = 0.10, lifeMax = 0.22) {
   for (let k = 0; k < n; k++) {
     const s = streakPool[streakI]; streakI = (streakI + 1) % streakPool.length;
     s.active = true; s.t = s.max = rand(lifeMin, lifeMax);
-    s.v.copy(rd).multiplyScalar(rand(2.8, 6.2)).add(new THREE.Vector3(rand(-1.8, 1.8), rand(-0.4, 2.0), rand(-1.8, 1.8)));
+    s.v.copy(rd).multiplyScalar(rand(2.8, 6.2)); s.v.x += rand(-1.8, 1.8); s.v.y += rand(-0.4, 2.0); s.v.z += rand(-1.8, 1.8);
     s.line.position.copy(pt).addScaledVector(normal, 0.025);
     s.col.setHex(rand(0, 1) < 0.75 ? 0xffdfae : 0xffb368); s.line.material.color.copy(s.col); s.line.material.opacity = 1;
     s.line.geometry.attributes.position.setXYZ(0, 0, 0, 0); s.line.geometry.attributes.position.setXYZ(1, -s.v.x * 0.018, -s.v.y * 0.018, -s.v.z * 0.018);
@@ -1666,10 +1770,8 @@ function spawnImpactFx(pt, normal, kind, dir) {
     if (Math.random() < 0.22) spawnStreaks(pt, normal, dir, 1, 0.045, 0.07);
     return;
   }
-  // ground / concrete：小股灰白粉尘 + 少量碎屑；偶发 1-2 根极细短促跳弹火星（<0.08s）
-  spawnDust(pt, normal, dir, kind === 'concrete' ? 4 : 3, kind === 'concrete' ? 0xd2d0c8 : 0xbdbdb6, kind === 'concrete' ? 1.05 : 0.95);
-  spawnChips(pt, normal, dir, 3 + Math.floor(Math.random() * 2));
-  if (Math.random() < 0.26) spawnStreaks(pt, normal, dir, 1 + (Math.random() < 0.4 ? 1 : 0), 0.045, 0.075);
+  // ground / concrete：BUILD 67 独立定向 3D 碎屑 + 低透明扬尘 + 偶发瞬态火星，彻底移除地面圆形软边扩散圈
+  spawnGroundImpact(pt, normal, dir, kind);
 }
 
 function tryShoot() {
@@ -1712,10 +1814,9 @@ function fireWeaponShot(def) {
   weapons.fire(st.kick);
   if (playerModel) playerModel.fire();
   audio.gun(id, 0.95);
-  // BUILD 59：AX-338 栓动循环 —— 开镜射击后短暂退镜，同步拉栓/抛壳/推回闭锁与镜头轻晃
+  // BUILD 67：AX-338 栓动循环 —— 射击后保持开镜（PIP / 经典均不强制退镜），同步拉栓/抛壳/推回闭锁与镜头轻晃
   if (def.mode === 'bolt') {
     combat.boltAction = { t: 0, dur: 0.82, sfxDone: false, pushDone: false };
-    combat.adsHeld = false;
     if (playerModel && playerModel.startBoltAction) playerModel.startBoltAction();
   }
   combat.equipLock = 0;
@@ -1738,12 +1839,11 @@ function fireWeaponShot(def) {
   if (!player.onGround) spread += 0.03;
   if (player.crouch > 0.5) spread *= 0.72;
 
-  // BUILD 49：第三人称准星射线从相机中心求出命中点，子弹从角色实际枪口射向该点；
-  // 同时补上地面解析求交——此前地面没有 collider，朝地面/泥地射击完全不出弹孔。
-  const camOrigin = camera.position.clone();
-  const camDir = new THREE.Vector3(0, 0, -1).applyQuaternion(camera.quaternion);
-  const camRight = new THREE.Vector3(1, 0, 0).applyQuaternion(camera.quaternion);
-  const camUp = new THREE.Vector3(0, 1, 0).applyQuaternion(camera.quaternion);
+  // BUILD 49/67：准星射线求命中点；子弹从实际枪口射向该点，墙/斜顶命中按真实碰撞面法线生成弹孔与粒子
+  const camOrigin = _shOrigin.copy(camera.position);
+  const camDir = _shCamDir.set(0, 0, -1).applyQuaternion(camera.quaternion);
+  const camRight = _shCamRight.set(1, 0, 0).applyQuaternion(camera.quaternion);
+  const camUp = _shCamUp.set(0, 1, 0).applyQuaternion(camera.quaternion);
   let aimDist = 90;
   const camWallT = raycastWorld(world.colliders, camOrigin.x, camOrigin.y, camOrigin.z, camDir.x, camDir.y, camDir.z, 160);
   if (camWallT < aimDist) aimDist = camWallT;
@@ -1751,25 +1851,25 @@ function fireWeaponShot(def) {
     const tg = (0.058 - camOrigin.y) / camDir.y;
     if (tg > 0.2 && tg < aimDist) aimDist = tg;
   }
-  const aimPoint = camOrigin.clone().addScaledVector(camDir, Math.max(0.5, aimDist));
+  const aimPoint = _shAim.copy(camOrigin).addScaledVector(camDir, Math.max(0.5, aimDist));
   let muzzlePos = null;
-  if (playerModel && playerModel.getMuzzleWorld) { try { muzzlePos = playerModel.getMuzzleWorld(_shotMuzzleV).clone(); } catch (e) { muzzlePos = null; } }
-  if (!muzzlePos) muzzlePos = camOrigin.clone().addScaledVector(camDir, 0.8).addScaledVector(camRight, 0.18 * (1 - 0.7 * weapons.adsBlend)).addScaledVector(camUp, -0.14 * (1 - 0.8 * weapons.adsBlend));
+  if (playerModel && playerModel.getMuzzleWorld) { try { muzzlePos = playerModel.getMuzzleWorld(_shotMuzzleV); } catch (e) { muzzlePos = null; } }
+  if (!muzzlePos) muzzlePos = _shMuzzle.copy(camOrigin).addScaledVector(camDir, 0.8).addScaledVector(camRight, 0.18 * (1 - 0.7 * weapons.adsBlend)).addScaledVector(camUp, -0.14 * (1 - 0.8 * weapons.adsBlend));
   const origin = muzzlePos;
-  const dir0 = aimPoint.clone().sub(origin);
+  const dir0 = _shDir0.copy(aimPoint).sub(origin);
   if (dir0.lengthSq() < 0.05) dir0.copy(camDir); else dir0.normalize();
   const right = camRight, up = camUp;
-  const adsB = weapons.adsBlend;
-  const muzzle = origin.clone();
-  const hits = new Map(); let hitWallAny = false;
+  let shotCols = _shColsRef.list;
+  if (!shotCols) { shotCols = _shColsRef.list = (world.fineColliders && world.fineColliders.length) ? world.colliders.concat(world.fineColliders) : world.colliders; }
+  const hits = _shHits; hits.clear(); let hitWallAny = false;
   const range = 160;
   const shotgun = st.pellets > 1;
   const tracerLimit = shotgun ? 0 : 1; // BUILD 65 1.1：霰弹不发橙黄曳光串；步枪/狙击每发最多 1 条冷灰细线
   const holeLimit = shotgun ? st.pellets : 2;
   for (let p = 0; p < st.pellets; p++) {
     const ang = Math.random() * Math.PI * 2, rad = Math.sqrt(Math.random()) * spread;
-    const dir = dir0.clone().addScaledVector(right, Math.cos(ang) * Math.tan(rad)).addScaledVector(up, Math.sin(ang) * Math.tan(rad)).normalize();
-    let wallT = raycastWorld(world.colliders, origin.x, origin.y, origin.z, dir.x, dir.y, dir.z, range);
+    const dir = _shDir.copy(dir0).addScaledVector(right, Math.cos(ang) * Math.tan(rad)).addScaledVector(up, Math.sin(ang) * Math.tan(rad)).normalize();
+    let wallT = raycastWorldHit(shotCols, origin.x, origin.y, origin.z, dir.x, dir.y, dir.z, range, _shHit);
     let groundT = Infinity;
     if (dir.y < -0.0005) {
       const gt = (0.058 - origin.y) / dir.y;
@@ -1777,7 +1877,7 @@ function fireWeaponShot(def) {
     }
     const eh = enemies.raycast(origin.x, origin.y, origin.z, dir.x, dir.y, dir.z, Math.min(wallT, range));
     const endT = eh ? eh.t : wallT;
-    if (p < tracerLimit) spawnTracer(muzzle, origin.clone().addScaledVector(dir, endT), 0xc7d2d8);
+    if (p < tracerLimit) { _shEnd.copy(origin).addScaledVector(dir, endT); spawnTracer(origin, _shEnd, 0xc7d2d8); }
     if (eh) {
       const isHead = eh.part === 'head';
       let dmg = st.dmg * (1 + 0.12 * combat.perks.dmg);
@@ -1790,10 +1890,15 @@ function fireWeaponShot(def) {
       hits.set(eh.enemy, prev);
     } else if (wallT < range) {
       const hitGround = groundT <= wallT + 0.001 && groundT < range;
-      const pt = origin.clone().addScaledVector(dir, wallT);
+      const pt = _shPt.copy(origin).addScaledVector(dir, wallT);
       if (hitGround) pt.y = groundSurfaceY(pt.x, pt.z) + 0.004;
       const wetHit = hitGround && world && world.waterBulletImpact ? world.waterBulletImpact(pt.x, pt.z, dir.x, dir.z, shotgun ? 0.8 : 1.0) : false;
-      const hitNormal = hitGround ? _groundNormal : dir.clone().negate();
+      const hitNormal = _shNormal;
+      if (hitGround) hitNormal.set(0, 1, 0);
+      else {
+        hitNormal.set(_shHit.nx, _shHit.ny, _shHit.nz);
+        if (hitNormal.lengthSq() < 0.01) hitNormal.copy(dir).negate();
+      }
       const fxKind = impactKindAt(pt, hitGround, wetHit);
       if (p < holeLimit && !wetHit) { spawnBulletHole(pt, hitNormal); if (p < 3) spawnImpactFx(pt, hitNormal, fxKind, dir); hitWallAny = true; }
       // 入水命中：纯冷灰蓝水花与波纹（world.waterBulletImpact），严禁火光/橙黄光晕
@@ -2289,7 +2394,7 @@ let luCurrentCards = [];
 function openLevelUp() {
   gameState = 'levelup';
   hideKillEmblem();
-  combat.adsHeld = false; input.mouseDown.clear();
+  combat.adsHeld = false; combat.adsToggle = false; input.mouseDown.clear();
   document.body.classList.remove('playing');
   if (document.pointerLockElement) { try { document.exitPointerLock(); } catch (e) { } }
   const lv = combat.pendingLevelUps[0] || combat.level;
@@ -2427,7 +2532,7 @@ function refreshWeaponBar() {
     const d = WEAPONS[id]; const chip = document.createElement('div');
     const owned = combat.owned[id], now = combat.weaponId === id;
     chip.className = 'wchip' + (now ? ' now' : '') + (owned ? '' : ' lock');
-    const keyTxt = keyShort(settings.keys['weapon' + (i + 1)]);
+    const keyTxt = keyShortDual('weapon' + (i + 1));
     chip.innerHTML = `<i>${keyTxt}</i>${owned ? d.short : '🔒' + d.unlockLv}`;
     chip.title = owned ? d.cn : `${d.cn} · Lv.${d.unlockLv} 解锁`;
     if (IS_TOUCH) chip.addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); switchWeapon(id); });
@@ -2438,7 +2543,7 @@ function refreshWeaponBar() {
 // BUILD 55：辅助武器栏（无人机改装成栏位武器：可像武器一样部署 / 收回，并受开发者模式直接控制）
 function refreshAuxBar() {
   const box = $('auxChips'); if (!box) return;
-  const d = combat.drone; const keyTxt = keyShort(settings.keys['aux1']);
+  const d = combat.drone; const keyTxt = keyShortDual('aux1');
   const on = d.unlocked && d.deployed !== false;
   box.innerHTML = `<div class="achip ${d.unlocked ? (on ? 'on' : 'off') : 'lock'}" id="auxDroneChip" title="辅助武器 · 攻击无人机（${keyTxt} 部署/收回）"><i>${keyTxt}</i>无人机 · ${d.unlocked ? (on ? '部署中' : '待命') : '未解锁'}${d.unlocked ? ' · Lv.' + d.lvl : ''}</div>`;
   const chip = $('auxDroneChip');
@@ -2458,7 +2563,7 @@ function toggleDroneDeploy(force) {
 }
 function refreshSkillKeys() {
   const kmap = { dash: 'skill1', pulse: 'skill2', focus: 'skill3', overload: 'skill4' };
-  document.querySelectorAll('.skill').forEach(el => { const k = el.dataset.skill; el.querySelector('.key').textContent = keyShort(settings.keys[kmap[k]]); });
+  document.querySelectorAll('.skill').forEach(el => { const k = el.dataset.skill; el.querySelector('.key').textContent = keyShortDual(kmap[k]); });
   refreshTouchCooldownKeys();
 }
 function refreshSkillBar(force) {
@@ -3071,19 +3176,49 @@ function renderTouchList() {
 // ============================================================
 //  设置界面绑定
 // ============================================================
+function buildAdsModeList() {
+  const box = $('adsModeList'); if (!box) return; box.innerHTML = '';
+  for (const w of ADS_WEAPONS) {
+    const row = document.createElement('div'); row.className = 'adsmrow';
+    row.innerHTML = `<span class="adsname">${w.n}</span><div class="seg adsm-seg"><button data-w="${w.id}" data-m="hold">长按开镜</button><button data-w="${w.id}" data-m="toggle">点击开镜</button></div>`;
+    const cur = adsModeFor(settings, w.id);
+    row.querySelectorAll('button').forEach(b => {
+      b.classList.toggle('on', b.dataset.m === cur);
+      b.addEventListener('click', () => {
+        settings.adsMode[w.id] = b.dataset.m === 'toggle' ? 'toggle' : 'hold';
+        if (combat.weaponId === w.id) { combat.adsToggle = false; combat._adsWeapon = null; }
+        saveSettings(settings); buildAdsModeList();
+        showToast(`${w.n} 开镜方式：${b.dataset.m === 'toggle' ? '点击开镜' : '长按开镜'}`); audio.mech('ui');
+      });
+    });
+    box.appendChild(row);
+  }
+}
 function buildKeyList() {
   const box = $('keyList'); if (!box) return; box.innerHTML = '';
   for (const a of ACTIONS) {
     const row = document.createElement('div'); row.className = 'keyrow';
-    row.innerHTML = `<span class="kname">${a.n}</span><span class="kcode" data-a="${a.id}">${keyLabel(settings.keys[a.id])}</span>`;
-    const kd = row.querySelector('.kcode');
-    kd.addEventListener('click', () => {
-      cancelRebind();
-      rebind = { action: a.id, el: kd }; kd.classList.add('listening'); kd.textContent = '按下新按键…';
-      audio.mech('ui');
+    row.innerHTML = `<span class="kname">${a.n}</span><span class="keyslots">`
+      + `<span class="kcode" data-a="${a.id}" data-slot="0" title="主键">${keyLabel(settings.keys[a.id])}</span>`
+      + `<span class="kcode ksecond" data-a="${a.id}" data-slot="1" title="副键（可选）">${keyLabel(settings.keys2 && settings.keys2[a.id])}</span>`
+      + `<span class="kclear" data-a="${a.id}" data-slot="0" title="清除主键">×</span><span class="kclear" data-a="${a.id}" data-slot="1" title="清除副键">×</span></span>`;
+    row.querySelectorAll('.kcode').forEach(kd => {
+      const slot = +kd.dataset.slot || 0;
+      kd.addEventListener('click', () => {
+        cancelRebind();
+        rebind = { action: a.id, el: kd, slot }; kd.classList.add('listening'); kd.textContent = slot === 1 ? '按下副键…' : '按下主键…';
+        audio.mech('ui');
+      });
     });
+    row.querySelectorAll('.kclear').forEach(bt => bt.addEventListener('click', (ev) => {
+      ev.stopPropagation(); cancelRebind();
+      const slot = +bt.dataset.slot || 0;
+      bindAction(settings, a.id, '', slot); saveSettings(settings); buildKeyList(); refreshWeaponBar(); refreshSkillKeys(); renderTouchList(); updateTouchButtons();
+      showToast(`「${a.n}」${slot === 1 ? '副键' : '主键'}已清除`); audio.mech('ui');
+    }));
     box.appendChild(row);
   }
+  buildAdsModeList();
 }
 function applyCrosshairStyle() {
   const c = settings.crosshair || DEFAULT_SETTINGS.crosshair;
@@ -3315,8 +3450,10 @@ function bindSettingsUI() {
   $('setChDynamic').addEventListener('change', (e) => { settings.crosshair.dynamic = e.target.checked; saveSettings(settings); syncSettingsUI(); });
   $('btnResetReticle').addEventListener('click', () => { settings.crosshair = { ...DEFAULT_SETTINGS.crosshair }; saveSettings(settings); syncSettingsUI(); showToast('准星已恢复默认'); audio.mech('ui'); });
   $('btnResetKeys').addEventListener('click', () => {
-    for (const a of ACTIONS) settings.keys[a.id] = DEFAULT_SETTINGS.keys[a.id];
-    saveSettings(settings); buildKeyList(); refreshWeaponBar(); refreshSkillKeys(); showToast('键位已恢复默认'); audio.mech('ui');
+    for (const a of ACTIONS) { settings.keys[a.id] = DEFAULT_SETTINGS.keys[a.id]; settings.keys2[a.id] = ''; }
+    for (const w of ADS_WEAPONS) settings.adsMode[w.id] = 'hold';
+    combat.adsToggle = false; combat._adsWeapon = null;
+    saveSettings(settings); buildKeyList(); refreshWeaponBar(); refreshSkillKeys(); showToast('键位与开镜方式已恢复默认'); audio.mech('ui');
   });
   $('btnResetTouch').addEventListener('click', () => {
     settings.touch.btns = defaultTouchBtns(); settings.touch.globalScale = 1; settings.touch.stickSize = 1;
@@ -3667,7 +3804,7 @@ function resetRun() {
   combat.perks = { ...saved.perks };
   combat.level = saved.level; combat.xp = saved.xp; combat.xpNeed = saved.xpNeed; combat.upgradePoints = saved.upgradePoints; combat.kills = saved.kills;
   combat.wave = 0; combat.waveState = 'prep'; combat.waveTimer = 2.4; combat.pendingLevelUps = [...saved.pendingLevelUps]; combat.roundKills = 0; hideKillEmblem();
-  combat.adsHeld = false; combat.sprinting = false; combat.scopeShown = false; combat.dryHandled = false; combat._dryAt = 0; combat._dryAt2 = 0;
+  combat.adsHeld = false; combat.adsToggle = false; combat._adsWeapon = null; combat.sprinting = false; combat.scopeShown = false; combat.dryHandled = false; combat._dryAt = 0; combat._dryAt2 = 0;
   combat.boltAction = null; if (playerModel && playerModel.cancelBolt) playerModel.cancelBolt();
   lookDelta.x = 0; lookDelta.y = 0; shake = 0; dmgFlash = 0; fovKick = 0; dmgDirT = 0;
   combat.clock = 0;
@@ -3678,6 +3815,7 @@ function resetRun() {
   enemies.reset(); ensureDrones();
   enemies.tracers.forEach(tr => { tr.t = 0; tr.line.visible = false; });
   pHoles.forEach(h => { h.mesh.visible = false; h.life = 0; });
+  if (playerModel && playerModel.resetDroppedMags) playerModel.resetDroppedMags();
   floats.forEach(f => f.el.remove()); floats.length = 0;
   $('killfeed').innerHTML = ''; $('banner').classList.remove('show'); bannerTimer = 0;
   hudCache.hp = undefined; hudCache.wId = undefined; hudCache.wBarNow = undefined;
@@ -3865,6 +4003,43 @@ function updatePlaying(dt) {
     d.sp.position.addScaledVector(d.v, dt); d.v.multiplyScalar(Math.max(0, 1 - 2.2 * dt)); d.v.y += 0.22 * dt;
     d.sp.scale.setScalar(lerp(d.s0, d.s1, 1 - k * k)); d.sp.material.opacity = d.o * Math.pow(k, 0.8);
     if (d.t <= 0) d.sp.visible = false;
+  }
+  // BUILD 67：定向地面碎屑 / 扬尘微粒更新（固定容量对象池，无运行时分配）
+  if (debrisMesh) {
+    let any = debrisDirty; debrisDirty = false;
+    for (let i = 0; i < DEBRIS_CAP; i++) {
+      const d = groundDebrisPool[i]; if (!d.active) continue; any = true;
+      d.t -= dt;
+      if (d.t <= 0) { d.active = false; debrisMesh.setMatrixAt(i, _fxZeroM); debrisMesh.instanceMatrix.needsUpdate = true; continue; }
+      d.vy -= 9.8 * dt; d.x += d.vx * dt; d.y += d.vy * dt; d.z += d.vz * dt;
+      if (d.gy >= 0 && d.y < d.gy + d.size * 0.5) {
+        d.y = d.gy + d.size * 0.5;
+        if (d.vy < 0) { d.vy = -d.vy * 0.28; d.vx *= 0.52; d.vz *= 0.52; d.sp *= 0.55; }
+        if (Math.abs(d.vy) < 0.32) { d.vy = 0; d.vx *= 0.6; d.vz *= 0.6; }
+      }
+      d.rx += d.sp * dt; d.rz += d.sp * 0.73 * dt;
+      const k = Math.max(0, d.t / d.max), sc = d.size * (k < 0.22 ? k / 0.22 : 1);
+      _fxE.set(d.rx, d.ry, d.rz); _fxQ.setFromEuler(_fxE);
+      _fxP.set(d.x, d.y, d.z); _fxS.set(sc, sc * 0.82, sc * 1.12);
+      _fxM.compose(_fxP, _fxQ, _fxS); debrisMesh.setMatrixAt(i, _fxM);
+    }
+    if (any) debrisMesh.instanceMatrix.needsUpdate = true;
+  }
+  if (moteMesh) {
+    let any = moteDirty; moteDirty = false;
+    for (let i = 0; i < MOTE_CAP; i++) {
+      const m = dustMotePool[i]; if (!m.active) continue; any = true;
+      m.t -= dt;
+      if (m.t <= 0) { m.active = false; moteMesh.setMatrixAt(i, _fxZeroM); moteMesh.instanceMatrix.needsUpdate = true; continue; }
+      const drag = Math.max(0, 1 - 2.6 * dt);
+      m.vx *= drag; m.vy = m.vy * drag + 0.06 * dt; m.vz *= drag;
+      m.x += m.vx * dt; m.y += m.vy * dt; m.z += m.vz * dt;
+      const k = Math.max(0, m.t / m.max), sc = m.size * (1 + (1 - k) * 0.95) * (k < 0.25 ? k / 0.25 : 1);
+      _fxE.set(m.rx + m.t * 3, m.ry, m.rz + m.t * 2); _fxQ.setFromEuler(_fxE);
+      _fxP.set(m.x, m.y, m.z); _fxS.set(sc, sc, sc);
+      _fxM.compose(_fxP, _fxQ, _fxS); moteMesh.setMatrixAt(i, _fxM);
+    }
+    if (any) moteMesh.instanceMatrix.needsUpdate = true;
   }
   for (const c of chipPool) if (c.active) {
     c.t -= dt; c.v.y -= 11.5 * dt;
@@ -4188,12 +4363,31 @@ function startOpening() {
 //  · 避免首次切枪、首次开无人机、首次 8× 开镜现场编译 shader / 首建材质
 // ============================================================
 async function prewarmPipeline(setLoad, audioReady) {
+  // BUILD 67：加载性能治理 ——
+  //  · 分帧让出主线程（每把枪之间 setTimeout 0），真实刷新进度条，避免长任务卡死/移动端看似无响应
+  //  · 预热阶段临时降分辨率渲染（只上传 VBO/贴图并编译管线，不改最终画质），移动端填充率开销降到 1/4~1/6
+  //  · 仅首把枪走完整后处理+直出路径完成全管线编译；其余枪用直出渲染上传各自材质/VBO，不再重复跑 5 次全屏后处理
+  const _yieldUI = () => new Promise(r => setTimeout(r, 0));
+  const _t0 = performance.now(); const _timing = { audio: 0, pool: 0, guns: 0, scope: 0, sweep: 0, total: 0 };
+  let _savePR = 1, _saveW = 1, _saveH = 1, _prewarmLowRes = false;
+  try {
+    _savePR = renderer.getPixelRatio(); const _sz = renderer.getSize(new THREE.Vector2()); _saveW = _sz.x; _saveH = _sz.y;
+    const _lowPR = Math.min(_savePR, IS_TOUCH ? 0.5 : 0.75);
+    if (_lowPR < _savePR - 1e-3) {
+      _prewarmLowRes = true;
+      renderer.setPixelRatio(_lowPR); renderer.setSize(_saveW, _saveH, false);
+      if (composer) { composer.setPixelRatio(_lowPR); composer.setSize(_saveW, _saveH); }
+    }
+  } catch (e) { }
   // 1) 音效：加载页内完成 fetch + decodeAudioData（AudioContext 可在无手势时先 suspended 解码）
   setLoad(0.90, '预加载枪声/换弹/拉栓音效并解码…');
   try { await audioReady; } catch (e) { }
   try { await audio.unlock(); } catch (e) { }
+  _timing.audio = Math.round(performance.now() - _t0); await _yieldUI();
   // 2) 无人机对象池 + 常驻探照灯（灯光常驻可保证全局 NUM_SPOT_LIGHTS 固定，隐藏/显示不触发重编译）
+  setLoad(0.915, '部署无人机与常驻照明…');
   try { ensureDronePool(); } catch (e) { console.warn('drone pool prewarm fail', e); }
+  _timing.pool = Math.round(performance.now() - _t0); await _yieldUI();
   scene.traverse(o => { if (o.isLight) o.layers.enable(2); });
   setLoad(0.935, '预热枪械/无人机/狙击镜着色器…');
   try { if (world && world.warmWave) world.warmWave(); } catch (e) { }
@@ -4220,11 +4414,15 @@ async function prewarmPipeline(setLoad, audioReady) {
   } catch (e) { }
   try { drawScopeReticle(window.innerHeight * 0.62); if (scopeReticleCv) scopeReticleCv.style.display = 'none'; } catch (e) { }
   let programs0 = 0; try { programs0 = renderer.info.programs ? renderer.info.programs.length : 0; } catch (e) { }
+  let _prewarmFirstGun = true;
   const renderPaths = () => {
-    try { renderer.compile(scene, camera); } catch (e) { }
-    try { renderer.compile(scene, vmCam); } catch (e) { }
-    try { render(performance.now()); } catch (e) { console.warn('prewarm render fail', e); }
-    // 直出屏幕路径（低画质/开镜叠加用的 null render target 编码+色调映射变体）
+    const full = _prewarmFirstGun; _prewarmFirstGun = false;
+    if (full) {
+      try { renderer.compile(scene, camera); } catch (e) { }
+      try { renderer.compile(scene, vmCam); } catch (e) { }
+      try { render(performance.now()); } catch (e) { console.warn('prewarm render fail', e); }
+    }
+    // 直出屏幕路径（低画质/开镜叠加用的 null render target 编码+色调映射变体）；其余枪仅此一遍即可上传 VBO/贴图/材质程序
     try {
       camera.layers.enable(2);
       renderer.setRenderTarget(null); renderer.autoClear = true; renderer.clear();
@@ -4252,7 +4450,9 @@ async function prewarmPipeline(setLoad, audioReady) {
   window.__prewarmFoliage = _foli.length; window.__prewarmFoliageList = _foli;
   let first = true;
   try {
-    for (const id of WEAPON_ORDER) {
+    const _gunList = WEAPON_ORDER.slice();
+    for (let gi = 0; gi < _gunList.length; gi++) {
+      const id = _gunList[gi];
       try {
         weapons.scoped = false; weapons.adsBlend = 0; weapons.reloadAmt = 0; weapons.recoil = 0; weapons.recoilRot = 0; weapons.equipT = 1;
         weapons.equip(id);
@@ -4268,8 +4468,12 @@ async function prewarmPipeline(setLoad, audioReady) {
         }
         renderPaths();
       } catch (e) { console.warn('gun prewarm fail', id, e); }
+      // 真实进度：逐把枪刷新并让出主线程，进度条/耗时可见且页面不假死
+      setLoad(0.935 + 0.035 * (gi + 1) / _gunList.length, `预热武器渲染管线 ${gi + 1}/${_gunList.length} · ${(WEAPONS[id] && (WEAPONS[id].short || WEAPONS[id].cn)) || id}`);
+      await _yieldUI();
     }
   } catch (e) { }
+  _timing.guns = Math.round(performance.now() - _t0); await _yieldUI();
   for (const [o, v, vv] of restoreCull) { try { o.frustumCulled = v; if (vv !== undefined) o.visible = vv; } catch (e) { } }
   try { playerModel.flashT = 0; playerModel.flashGroup.visible = false; playerModel.flashLight.intensity = 0; } catch (e) { }
   for (const fn of restoreFx) { try { fn(); } catch (e) { } }
@@ -4291,6 +4495,7 @@ async function prewarmPipeline(setLoad, audioReady) {
     camera.updateMatrixWorld(true); camera.matrixWorldInverse.copy(camera.matrixWorld).invert();
   } catch (e) { console.warn('world sweep prewarm fail', e); }
   // 6) 狙击镜完整真实路径预热：AX338 在开镜姿态下走 updateScopeView → composer 主画面 → vmCam(layer2) → scopeCam(scopeRT) → 镜片叠加层
+  setLoad(0.972, '预热狙击镜与镜内渲染通道…'); await _yieldUI();
   try {
     weapons.scoped = false; weapons.adsBlend = 0;
     weapons.equip('ax338');
@@ -4307,8 +4512,8 @@ async function prewarmPipeline(setLoad, audioReady) {
     gameState = 'playing';
     // updateScopeView 需要 weapons.update 同帧的 scoped 状态；直接注入并完整 render
     try { render(performance.now()); } catch (e) { console.warn('scope prewarm render fail', e); }
-    // 再跑一次确保镜片叠加材质/纹理已完成上传编译（第二次应瞬开）
-    try { render(performance.now()); } catch (e) { }
+    // 桌面端再跑一次确保镜片叠加材质/纹理已完成上传编译；移动端省去重复全屏渲染
+    if (!IS_TOUCH) { try { render(performance.now()); } catch (e) { } }
     scene.background = _tb;
     gameState = prevState;
     weapons.scoped = false; weapons.adsBlend = 0;
@@ -4316,6 +4521,8 @@ async function prewarmPipeline(setLoad, audioReady) {
   } catch (e) { console.warn('scope prewarm fail', e); gameState = prevState; scene.background = prevBg; }
   try { if (scopeReticleCv) scopeReticleCv.style.display = 'none'; } catch (e) { }
   try { renderer.compile(scopeOverlayScene, scopeOverlayCam); } catch (e) { }
+  _timing.scope = Math.round(performance.now() - _t0); await _yieldUI();
+  setLoad(0.978, '场景广角扫视预热…');
   // 7) 还原加载前状态：全部枪隐藏、无人机池隐藏+灯熄灭、回菜单
   try {
     playerModel._prewarmAll = false;
@@ -4328,14 +4535,23 @@ async function prewarmPipeline(setLoad, audioReady) {
   camera.layers.enable(2); renderer.setRenderTarget(null); renderer.autoClear = true; scene.background = prevBg; gameState = prevState;
   player.x = savePos.x; player.y = savePos.y; player.z = savePos.z; player.yaw = savePos.yaw; player.pitch = savePos.pitch;
   window.__prewarmPrograms = { before: programs0, after: renderer.info.programs ? renderer.info.programs.length : 0 };
-  setLoad(0.985, '预热完成 · 校准渲染管线…');
+  _timing.sweep = Math.round(performance.now() - _t0);
+  if (_prewarmLowRes) {
+    try { renderer.setPixelRatio(_savePR); if (composer) composer.setPixelRatio(_savePR); renderer.setSize(window.innerWidth, window.innerHeight, false); if (composer) composer.setSize(window.innerWidth, window.innerHeight); resize(); } catch (e) { }
+  }
+  _timing.total = Math.round(performance.now() - _t0); window.__prewarmTiming = _timing;
+  setLoad(0.985, `预热完成 · 校准渲染管线…（${(_timing.total / 1000).toFixed(1)}s）`);
   await new Promise(r => setTimeout(r, 20));
 }
 
 async function boot() {
+  const _bootT0 = performance.now(); let _curStageText = '正在同步武装模块…', _loadTick = 0;
+  const bar = $('loadBar'), txt = $('loadText'), pctBig = $('loadPctBig');
+  const _setLoadCore = (p, s) => { const pct = Math.round(clamp(p, 0, 1) * 100); if (bar) bar.style.width = pct + '%'; if (pctBig) pctBig.textContent = pct + '%'; if (s) _curStageText = s; if (txt) txt.textContent = _curStageText; };
+  // 真实进度计时器：每 0.5s 把当前阶段+已耗时写到进度文字，长阶段也能看见页面仍在工作
+  _loadTick = setInterval(() => { if (txt) txt.textContent = `${_curStageText} · ${((performance.now() - _bootT0) / 1000).toFixed(1)}s`; }, 500);
   try {
-    const bar = $('loadBar'), txt = $('loadText'), pctBig = $('loadPctBig');
-    const setLoad = (p, s) => { const pct = Math.round(clamp(p, 0, 1) * 100); bar.style.width = pct + '%'; if (pctBig) pctBig.textContent = pct + '%'; if (s) txt.textContent = s; };
+    const setLoad = _setLoadCore;
     setLoad(0.02, '正在同步武装模块…');
     applyAudioSettings();
     // 移动端 / 桌面端：首次 pointerdown / touchstart / keydown 解锁 WebAudio
@@ -4375,19 +4591,36 @@ async function boot() {
     bindSettingsUI(); syncSettingsUI();
     applyQuality();
     resize();
-    // BUILD 59：加载页内完成音效预解码 + 无人机池/全枪/狙击镜着色器预热，消除首次切枪/开无人机/开镜卡顿
-    await prewarmPipeline(setLoad, audioReady);
+    // BUILD 59/67：加载页内完成音效预解码 + 无人机池/全枪/狙击镜着色器预热；失败自动降级不阻塞进入游戏
+    let _prewarnDegraded = false;
+    if (BOOT_RETRY) {
+      setLoad(0.95, '快速启动模式 · 跳过重复预热…');
+      window.__bootDegraded = 'retry-fastboot';
+    } else {
+      try { await prewarmPipeline(setLoad, audioReady); }
+      catch (e) {
+        console.warn('prewarm degraded', e); _prewarnDegraded = true; window.__bootDegraded = 'prewarm-failed:' + (e && e.message || e);
+        try { playerModel.root.visible = false; weapons.unEquip(); } catch (x) { }
+        try { settings.quality = 'low'; applyQuality(); resize(); } catch (x) { }
+        setLoad(0.97, '性能预热已跳过 · 低负载模式…');
+        await new Promise(r => setTimeout(r, 0));
+      }
+    }
+    if (audioReady) { try { await Promise.race([audioReady, new Promise(r => setTimeout(r, 1200))]); } catch (e) { } }
     // 初始 UI 状态
     $('hud').classList.add('hidden');
     await new Promise(r => setTimeout(r, 60));
     setLoad(1, '部署完成');
+    clearInterval(_loadTick);
+    window.__loadTiming = { totalMs: Math.round(performance.now() - _bootT0), degraded: window.__bootDegraded || null, prewarm: window.__prewarmTiming || null };
+    try { sessionStorage.removeItem('rt_boot_retry'); } catch (e) { }
     $('loading').classList.add('hidden');
     $('hud').classList.add('hidden');
     gotoMenu();
     if (params.get('autostart') === '1') { try { audio.unlock(); } catch (e) { } startGame(); }
     else if (params.get('skipintro') !== '1') { startOpening(); }
     if (FREEZE) { try { stepGame(0.016, performance.now()); } catch (e) { console.error(e); } }
-    window.__build = 'BUILD 66'; window.__renderDebug = { viewmodelLayer: 2, worldLayer: 0, depthClearBetween: true, viewmodelPostProcessed: false, viewmodelPostProcessedNote: 'viewmodel overlay after DoF/SSAO/SSR/grade (always sharp, never clips on walls)' };
+    window.__build = 'BUILD 67'; window.__renderDebug = { viewmodelLayer: 2, worldLayer: 0, depthClearBetween: true, viewmodelPostProcessed: false, viewmodelPostProcessedNote: 'viewmodel overlay after DoF/SSAO/SSR/grade (always sharp, never clips on walls)', build67: true };
     window.__ready = true;
     // 调试 / 自动化接口
     window.__game = {
@@ -4412,13 +4645,27 @@ async function boot() {
       get devColliderOn() { return devColliderOn; },
       setDevCollider(v) { devColliderOn = !!v; try { world.setColliderDebug(devColliderOn); } catch (e) { } const dc = $('devCollider'); if (dc) { dc.textContent = '显示碰撞体线框：' + (devColliderOn ? '开' : '关'); dc.classList.toggle('on', devColliderOn); } },
       setDofStrong(k) { DOF_STRONG_OVERRIDE = Math.max(0, Math.min(3, +k || 0)); dofApplyUniforms(); },
-      spawnImpactFx, impactKindAt, spawnDust, spawnChips, spawnStreaks, spawnSpark,
+      spawnImpactFx, impactKindAt, spawnDust, spawnChips, spawnStreaks, spawnSpark, spawnBulletHole, spawnGroundImpact, groundFxStats,
       get touchDebug() { return { editing: editingLayout, sel: layoutSel ? { ...layoutSel } : null, hud: settings.touch.hud, btns: settings.touch.btns }; },
+      get build67() { return { loadTiming: window.__loadTiming, prewarm: window.__prewarmTiming, bootDegraded: window.__bootDegraded || null, adsMode: { ...settings.adsMode }, keys2: { ...settings.keys2 }, magDrop: playerModel.getMagDropDebug ? playerModel.getMagDropDebug() : null, groundFx: typeof groundFxStats === 'function' ? groundFxStats() : null }; },
     };
   } catch (err) {
     console.error(err);
-    $('loadText').textContent = '加载失败：' + (err && err.message ? err.message : err);
+    clearInterval(_loadTick);
+    const msg = '加载失败：' + (err && err.message ? err.message : err);
+    if ($('loadText')) $('loadText').textContent = msg + '（已准备重试/降级）';
+    const rb = $('loadRetry');
+    if (rb) {
+      rb.style.display = 'inline-flex';
+      rb.onclick = () => {
+        try { sessionStorage.setItem('rt_boot_retry', '1'); } catch (e) { }
+        try { const u = new URL(location.href); u.searchParams.set('retry', '1'); if (!u.searchParams.get('quality')) u.searchParams.set('quality', 'low'); location.href = u.toString(); }
+        catch (e) { location.reload(); }
+      };
+    }
     window.__ready = true; window.__bootError = String(err && err.stack || err);
+    window.__bootTimingError = Math.round(performance.now() - _bootT0);
+    window.__bootRetry = () => { if (rb) rb.click(); };
   }
 }
 

@@ -599,7 +599,8 @@ function buildTacticalSleeve(side) {
     // 表壳（八角/圆角金属壳 + 刻度齿圈）
     const body = new THREE.CylinderGeometry(0.0205, 0.0215, 0.012, 10); body.rotateZ(Math.PI / 2); body.scale(1, 1, 1.1); body.translate(wx + sgn * 0.010, wy + 0.002, wz); push('watchBody', body);
     const bezel = new THREE.TorusGeometry(0.0172, 0.0022, 6, 18); bezel.rotateY(Math.PI / 2); bezel.translate(wx + sgn * 0.0168, wy + 0.002, wz); push('watchBody', bezel);
-    for (let k = 0; k < 12; k++) { const a = k * Math.PI / 6; const mark = new THREE.BoxGeometry(0.0024, 0.0022, 0.0036); mark.translate(wx + sgn * 0.0176, wy + 0.002 + Math.cos(a) * 0.0145, wz + Math.sin(a) * 0.0145); mark.rotateX(a); push('watchBody', mark); }
+    // BUILD 67：刻度先绕自身中心旋转再平移到表圈（原写法先 translate 再 rotateX 会绕世界原点公转，甩出 4 颗悬浮黑方块）
+    for (let k = 0; k < 12; k++) { const a = k * Math.PI / 6; const mark = new THREE.BoxGeometry(0.0024, 0.0022, 0.0036); mark.rotateX(a); mark.translate(wx + sgn * 0.0176, wy + 0.002 + Math.cos(a) * 0.0145, wz + Math.sin(a) * 0.0145); push('watchBody', mark); }
     const crown = new THREE.CylinderGeometry(0.0045, 0.0045, 0.007, 10); crown.rotateX(Math.PI / 2); crown.translate(wx + sgn * 0.011, wy + 0.002, wz - 0.023); push('watchBody', crown);
     const face = new THREE.CircleGeometry(0.0152, 22); face.rotateY(sgn > 0 ? Math.PI / 2 : -Math.PI / 2); face.translate(wx + sgn * 0.0172, wy + 0.002, wz); push('watchFace', face);
   }

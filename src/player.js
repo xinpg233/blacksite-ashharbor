@@ -16,22 +16,28 @@ const lerp = (a, b, t) => a + (b - a) * t;
 const sm01 = (t) => { t = clamp(t, 0, 1); return t * t * (3 - 2 * t); };
 const Y_AXIS = V3(0, 1, 0);
 const _v = V3(), _v2 = V3(), _v3 = V3(), _v4 = V3(), _q = new THREE.Quaternion(), _q2 = new THREE.Quaternion();
+// BUILD 67：热路径复用临时对象（避免每帧 10+ 个 Vector3/Euler/Quaternion 分配触发 GC 抖动）
+const _armHandC = V3(0, -0.014, -0.024), _armLP = V3(), _armRP = V3(), _armOff = V3(), _armDrum = V3(), _armKnob = V3();
+const _armLE = new THREE.Euler(), _armRE = new THREE.Euler(), _eulTmp = new THREE.Euler(), _eulTmp2 = new THREE.Euler();
 
 // BUILD 65 P0 1.1：真实 3D 多瓣星形/锥形枪口火焰体（纯几何 + 体积着色器，彻底取消平面贴图/Sprite）
-function makeFlameGeo(petals = 8, rings = 10, segs = 48, phase = 0) {
+function makeFlameGeo(petals = 6, rings = 10, segs = 48, phase = 0) {
+  // BUILD 67：尖锐细长多股瞬态火舌（收窄瓣宽、瓣间深谷、长尖收束；不再是粗胖三角/莲花锥）
   const pos = [], idx = [];
   for (let i = 0; i <= rings; i++) {
     const t = i / rings;
     for (let j = 0; j < segs; j++) {
       const th = (j / segs) * Math.PI * 2;
-      const lobe = Math.pow(Math.abs(Math.cos(petals * th * 0.5 + phase)), 0.82);
+      const raw = Math.abs(Math.cos(petals * th * 0.5 + phase));
+      const lobe = Math.pow(raw, 2.35); // 瓣间压低，主瓣尖锐
       if (i === rings) {
-        // 末端沿花瓣瓣尖收束成不等长火舌
-        const z = -(1 + 0.55 * lobe);
+        const z = -(0.92 + 0.42 * lobe);
         pos.push(0, 0, z);
       } else {
-        const R = (0.82 * Math.pow(1 - t, 0.58) + 0.03) * (0.48 + 0.62 * lobe);
-        const z = -t * (0.88 + 0.16 * lobe);
+        // 根部先略收口，中前段快速收尖；半径仅作细火舌，避免圆锥感
+        const prof = Math.pow(1 - t, 0.72) * (0.34 + 0.66 * Math.sin(Math.PI * Math.min(1, t * 2.1)));
+        const R = (0.78 * prof + 0.015) * (0.10 + 0.90 * lobe);
+        const z = -t * (0.80 + 0.26 * lobe);
         pos.push(Math.cos(th) * R, Math.sin(th) * R, z);
       }
     }
@@ -57,12 +63,12 @@ function makeFlameMat(hot = 1.0) {
         float t = clamp(-vP.z, 0.0, 1.6);
         float ndv = abs(dot(normalize(vN), normalize(vV)));
         float n = hash(vec2(floor(atan(vP.y, vP.x) * 5.0), floor(t * 14.0)));
-        vec3 hotC = vec3(1.0, 0.88, 0.66); vec3 midC = vec3(1.0, 0.50, 0.13); vec3 tipC = vec3(0.60, 0.14, 0.02);
-        vec3 col = mix(hotC, midC, smoothstep(0.05, 0.55, t)); col = mix(col, tipC, smoothstep(0.55, 1.35, t));
-        float core = pow(ndv, 0.55);
-        float alpha = smoothstep(1.42, 0.08, t) * (0.42 + 0.58 * core) * (0.72 + 0.28 * n);
-        alpha *= smoothstep(0.02, 0.15, t + 0.10) * uOpacity;
-        gl_FragColor = vec4(col * (0.72 + 0.45 * uHot * core), clamp(alpha, 0.0, 1.0));
+        vec3 hotC = vec3(1.0, 0.95, 0.84); vec3 midC = vec3(1.0, 0.67, 0.34); vec3 tipC = vec3(0.86, 0.28, 0.07);
+        vec3 col = mix(hotC, midC, smoothstep(0.06, 0.52, t)); col = mix(col, tipC, smoothstep(0.52, 1.28, t));
+        float core = pow(ndv, 0.62);
+        float alpha = smoothstep(1.32, 0.07, t) * (0.32 + 0.68 * core) * (0.68 + 0.32 * n);
+        alpha *= smoothstep(0.015, 0.12, t + 0.08) * uOpacity;
+        gl_FragColor = vec4(col * (0.66 + 0.38 * uHot * core), clamp(alpha * 0.90, 0.0, 1.0));
       }`
   });
 }
@@ -184,25 +190,25 @@ export class PlayerModel {
       const m = new THREE.Mesh(geo, mat); m.scale.set(sx, sy, sz); m.position.set(x, y, z);
       m.frustumCulled = false; m.renderOrder = 8; this.flashGroup.add(m); return m;
     };
-    // 几何体半径≈1、轴向长度≈1.5；flashGroup 统一缩放≈0.09–0.15 → 最终半径 4–9cm、长度 15–30cm 的真实体积火焰
+    // BUILD 67：按口径收紧的尖锐瞬态 3D 火舌（几何体轴向≈1.2、半径≈0.8；flashGroup 0.055–0.10 → 实际长 4–9cm、半径 1.5–3.5cm）
     const mainMat = makeFlameMat(1.0); this._flashMats.push(mainMat);
-    this._flashMain = mk(makeFlameGeo(8, 10, 48, 0.0), mainMat, 0.72, 0.72, 1.42, 0, 0, -0.06);
-    const coreMat = makeFlameMat(1.55); this._flashMats.push(coreMat);
-    this._flashCoreMesh = mk(makeFlameGeo(5, 7, 32, 0.7), coreMat, 0.42, 0.42, 0.98, 0, 0, -0.02);
-    // 制退器/散热槽侧向小焰：沿 ±X / ±Y 排气方向喷出，位置贴装于枪口后方的制退器区域
+    this._flashMain = mk(makeFlameGeo(6, 9, 36, 0.0), mainMat, 0.62, 0.62, 0.90, 0, 0, -0.025);
+    const coreMat = makeFlameMat(1.65); this._flashMats.push(coreMat);
+    this._flashCoreMesh = mk(makeFlameGeo(4, 7, 28, 0.6), coreMat, 0.34, 0.34, 0.58, 0, 0, -0.015);
+    // 制退器两侧仅保留极短侧向小火舌（对称两股，避免四向大瓣变成十字/橙点串）
     this._flashPorts = [];
-    const portGeo = makeFlameGeo(6, 7, 30, 0.4); const negZ = new THREE.Vector3(0, 0, -1);
-    const dirs = [[1, 0.22, -0.42], [-1, 0.22, -0.42], [0.18, 1, -0.38], [-0.18, -1, -0.38]];
+    const portGeo = makeFlameGeo(4, 5, 20, 0.35); const negZ = new THREE.Vector3(0, 0, -1);
+    const dirs = [[1, 0.12, -0.45], [-1, 0.12, -0.45]];
     for (let i = 0; i < dirs.length; i++) {
-      const pm = makeFlameMat(0.92); this._flashMats.push(pm);
+      const pm = makeFlameMat(0.85); this._flashMats.push(pm);
       const d = new THREE.Vector3(...dirs[i]).normalize();
-      const m = mk(portGeo, pm, 0.34, 0.34, 0.78, d.x * 0.16, d.y * 0.16, 0.20 + (i > 1 ? 0.06 : 0));
+      const m = mk(portGeo, pm, 0.17, 0.17, 0.30, d.x * 0.10, 0.006, 0.03);
       m.quaternion.setFromUnitVectors(negZ, d); this._flashPorts.push(m);
     }
-    // 3D 炽芯球体（遮挡在火焰根部的立体亮核）
-    const coreBallMat = new THREE.MeshBasicMaterial({ color: 0xffd49a, transparent: true, opacity: 0.55, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: true, fog: false });
+    // 极小 3D 炽芯亮核（只照亮火焰根部，不再是圆球光斑）
+    const coreBallMat = new THREE.MeshBasicMaterial({ color: 0xffe2b8, transparent: true, opacity: 0.34, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: true, fog: false });
     this._flashBallMat = coreBallMat;
-    const ball = new THREE.Mesh(new THREE.SphereGeometry(0.24, 14, 10), coreBallMat); ball.scale.z = 1.35; ball.position.z = -0.08; ball.renderOrder = 8; ball.frustumCulled = false;
+    const ball = new THREE.Mesh(new THREE.SphereGeometry(0.24, 10, 8), coreBallMat); ball.scale.set(0.46, 0.46, 0.72); ball.position.z = -0.035; ball.renderOrder = 8; ball.frustumCulled = false;
     this.flashGroup.add(ball); this._flashBall = ball;
     this.flashLight = new THREE.PointLight(0xffb05c, 0, 3.0, 2.0); this.flashLight.castShadow = false;
     this.root.add(this.flashGroup, this.flashLight);
@@ -727,15 +733,16 @@ export class PlayerModel {
   fire() {
     const g = this.guns[this.activeGunId]; if (!g) return;
     // BUILD 65 P0 1.1：仅 2 帧（0.036s）的 3D 火焰体：随机滚转主瓣/侧瓣，短促动态点光只照亮枪身与手部
-    this.flashT = 0.036;
+    this.flashT = 0.028;
     this.flashGroup.visible = true;
     this._flashMain.rotation.z = Math.random() * Math.PI * 2;
     this._flashCoreMesh.rotation.z = Math.random() * Math.PI * 2;
-    for (const pm of this._flashPorts) pm.rotateZ((Math.random() - 0.5) * 0.9);
+    for (const pm of this._flashPorts) pm.rotateZ((Math.random() - 0.5) * 0.7);
     const adsK = clamp((this._adsNow || 0), 0, 1);
-    this.flashGroup.scale.setScalar((g.def.flashSize || 0.11) * 0.90 * (0.88 + Math.random() * 0.22) * (1 - 0.40 * adsK));
-    this.flashLight.intensity = 4.6;
-    this._flashBallMat.opacity = 0.55;
+    // 按武器口径 flashSize 收紧到真实瞬态比例（MP-9 约 6cm，长枪 8–10cm，开镜进一步收小）
+    this.flashGroup.scale.setScalar((g.def.flashSize || 0.10) * 0.64 * (0.84 + Math.random() * 0.22) * (1 - 0.38 * adsK));
+    this.flashLight.intensity = 2.6;
+    this._flashBallMat.opacity = 0.34;
     // 枪口余烟：开镜时完全不生成枪口主烟；仅腰射/移动时生成极淡短促 3D 灰烟丝（≤0.125）
     try {
       if (g.muzzle && this._smokePool) {
@@ -960,10 +967,10 @@ export class PlayerModel {
       // AA-12 开膛待击 + 大弹鼓：明显重量惯性下沉，垂直拔出/顶入；空仓无挂机钮，需拉顶部拉机柄挂住枪机
       if (reload < 0.12) { out.handOut = 0.15; }
       else if (reload < 0.38) { const k = sm01(seg(0.12, 0.38)); out.magDrop = k * 1.05; out.handOut = k; out.handY = -k * 0.115; out.handZ = k * 0.015; }
-      else if (reload < 0.52) { out.magDrop = 1.05; out.magVis = true; out.handOut = 1; out.handY = -0.120; out.handZ = 0.015; } // BUILD 64：弹鼓拔出后仍握在左手，不再凭空消失
-      else if (reload < 0.78) { const k = sm01(seg(0.52, 0.78)); out.magDrop = (1 - k) * 1.05; out.handOut = 1 - k; out.handY = -0.120 * (1 - k); out.handZ = 0.015 * (1 - k); }
-      else if (reload < 0.86) { const k = seg(0.78, 0.86); out.magDrop = 0.04 * Math.sin(k * Math.PI); out.handY = 0.010 * Math.sin(k * Math.PI); }
-      else if (empty) { out.rack = sm01(seg(0.86, 0.96)); } // 拉到位后挂住枪机保持不回位
+      else if (reload < 0.54) { out.magDrop = 1.05; out.magVis = false; out.handOut = 1; out.handY = -0.120; out.handZ = 0.015; } // BUILD 67：旧弹鼓抽出后松手丢落地面，再取新弹鼓
+      else if (reload < 0.80) { const k = sm01(seg(0.54, 0.80)); out.magDrop = (1 - k) * 1.05; out.handOut = 1 - k; out.handY = -0.120 * (1 - k); out.handZ = 0.015 * (1 - k); }
+      else if (reload < 0.88) { const k = seg(0.80, 0.88); out.magDrop = 0.04 * Math.sin(k * Math.PI); out.handY = 0.010 * Math.sin(k * Math.PI); }
+      else if (empty) { out.rack = sm01(seg(0.88, 0.98)); } // 拉到位后挂住枪机保持不回位
       return out;
     }
     return out;
@@ -979,6 +986,13 @@ export class PlayerModel {
     const mech = this._reloadMechanic(id, reload, rstate);
     this._lastMech = mech; this._lastReload = reload;
     const empty = !!(rstate && rstate.empty);
+    // BUILD 67：抽出的旧弹匣/弹鼓到达松手点即丢落地面（真实重力/翻滚/微弹/限量池与定时回收）；随后新弹匣由隐藏状态推入锁紧
+    if (rstate && reload > 0.15 && !mech.magVis && P.mag.length && /^(k50|mp9|vx47|ax338|aa12)$/.test(id) && !rstate._magDropped) {
+      rstate._magDropped = true;
+      if (rstate.kind !== 'shell' && P.mag[0]) { rstate._magDropPending = true; rstate._magDropPart = P.mag; }
+    }
+    // AA-12 换弹时左手在旧鼓丢落/取新鼓阶段不要抓空气：magVis=false 后手部回撤到枪身左下待取位
+    if (id === 'aa12' && !mech.magVis && reload > 0.38 && reload < 0.54) { mech.handOut = 1; mech.handY = -0.155; mech.handZ = 0.035; }
 
     // 弹匣/弹鼓：每把枪不同的拔出方向、倾斜、拍底与延迟节奏
     for (const p of P.mag) {
@@ -987,7 +1001,7 @@ export class PlayerModel {
       const dropDist = id === 'aa12' ? 0.135 : (drum ? 0.21 : (synth ? (id === 'k50' ? 0.088 : 0.16) : 0.20));
       p.o.position.y = p.base.y - mech.magDrop * dropDist;
       if (id !== 'mp9' && id !== 'aa12') p.o.position.z = p.base.z + mech.magDrop * (drum ? 0.0 : (id === 'ax338' ? 0.020 : 0.028));
-      _q.setFromEuler(new THREE.Euler(mech.magTilt * (id === 'ax338' ? 0.55 : 0.8), 0, drum ? 0 : mech.magTilt * 0.30));
+      _eulTmp.set(mech.magTilt * (id === 'ax338' ? 0.55 : 0.8), 0, drum ? 0 : mech.magTilt * 0.30); _q.setFromEuler(_eulTmp);
       p.o.quaternion.copy(p.baseQ).multiply(_q);
       p.o.visible = mech.magVis;
     }
@@ -997,7 +1011,7 @@ export class PlayerModel {
       if (mech.shellVis) {
         const inK = mech.shellK;
         p.o.position.set(p.base.x + 0.012 * (1 - inK), p.base.y - 0.092 * (1 - inK), p.base.z + 0.042 * (1 - inK));
-        _q.setFromEuler(new THREE.Euler(-0.42 * (1 - inK), 0, 0.16 * (1 - inK)));
+        _eulTmp.set(-0.42 * (1 - inK), 0, 0.16 * (1 - inK)); _q.setFromEuler(_eulTmp);
         p.o.quaternion.copy(p.baseQ).multiply(_q);
       }
     }
@@ -1041,12 +1055,11 @@ export class PlayerModel {
       this.armsModel.rotation.set(0, 0, 0);
       this.armsModel.scale.setScalar(1.0);
       const at = ARM_TUNE[id] || ARM_TUNE.vx47;
-      const swingK = lerp(1, 0.72, ads);
-      const handC = new THREE.Vector3(0, -0.014, -0.024);
+      const handC = _armHandC;
       if (this.armsLeft) {
         this.armsLeft.scale.setScalar(1.0);
-        const le = new THREE.Euler(at.lx + mech.handOut * 0.05, at.ly + mech.handOut * 0.14, at.lz - mech.handOut * 0.10);
-        const lp = (g.ls ? g.ls.position.clone() : new THREE.Vector3(-0.02, -0.02, -0.26));
+        const le = _armLE.set(at.lx + mech.handOut * 0.05, at.ly + mech.handOut * 0.14, at.lz - mech.handOut * 0.10);
+        const lp = g.ls ? _armLP.copy(g.ls.position) : _armLP.set(-0.02, -0.02, -0.26);
         // 换弹：左手离开护木去退/插弹匣或塞霰弹
         lp.x += mech.handX + mech.handOut * 0.025;
         lp.y += mech.handY;
@@ -1054,25 +1067,25 @@ export class PlayerModel {
         // BUILD 64 1.4：AA-12 换弹左手真正离开护木，绕到枪身左侧抓住大弹鼓侧缘，随弹鼓整体下移抽出/顶入
         if (id === 'aa12' && reload > 0.07 && reload < 0.88) {
           const grab = clamp(mech.handOut, 0, 1);
-          const drumTarget = new THREE.Vector3(-0.078, -0.060 - mech.magDrop * 0.132, -0.085 + mech.magTilt * 1.2);
-          lp.lerp(drumTarget, grab);
+          _armDrum.set(-0.078, -0.060 - mech.magDrop * 0.132, -0.085 + mech.magTilt * 1.2);
+          lp.lerp(_armDrum, grab);
           lp.x -= grab * 0.018; lp.z -= grab * 0.012;
           le.set(at.lx + grab * 0.34, at.ly + grab * 0.12, at.lz - grab * 0.34);
         }
-        const off = handC.clone().applyEuler(le);
+        const off = _armOff.copy(handC).applyEuler(le);
         this.armsLeft.position.copy(lp).sub(off);
         this.armsLeft.rotation.copy(le);
         // keep merged sleeve attached to glove — rotate whole arm via armsLeft instead
       }
       if (this.armsRight) {
         this.armsRight.scale.setScalar(1.0);
-        const re = new THREE.Euler(at.rx, at.ry, at.rz);
-        const rp = (g.rs ? g.rs.position.clone() : new THREE.Vector3(0.0, -0.07, 0.06));
+        const re = _armRE.set(at.rx, at.ry, at.rz);
+        const rp = g.rs ? _armRP.copy(g.rs.position) : _armRP.set(0.0, -0.07, 0.06);
         if (id === 'aa12' && empty && reload > 0.835) {
           // AA-12 空仓换弹末段：右手离开握把，抓住顶部拉机柄向后拉到挂机位（贴住 knob 实际位置）
           const reach = sm01(clamp((reload - 0.835) / 0.05, 0, 1));
-          const knobT = new THREE.Vector3(0.012, 0.150, 0.030 + rackTotal * 0.064);
-          rp.lerp(knobT, reach * 0.94);
+          _armKnob.set(0.012, 0.150, 0.030 + rackTotal * 0.064);
+          rp.lerp(_armKnob, reach * 0.94);
           re.set(at.rx - reach * 0.14, at.ry - reach * 0.18, at.rz + reach * 0.12);
         } else if (id === 'ax338' && (boltPull > 0.01 || boltLift > 0.01 || mech.emptyBoltPull > 0.01 || mech.emptyBoltLift > 0.01 || equipRack > 0.01 || equipLift > 0.01)) {
           // BUILD 66 1.5：AX-338 拉栓/切枪检视——右手离开握把按到右侧栓柄球头，随提栓/后拉/前推/下压全程联动
@@ -1081,8 +1094,8 @@ export class PlayerModel {
           const kn = g.root.getObjectByName('Sniper_BoltKnob');
           if (kn) {
             g.root.updateMatrixWorld(true);
-            const kp = g.root.worldToLocal(kn.getWorldPosition(V3()));
-            rp.lerp(kp, grab * 0.94);
+            _armKnob.copy(kn.getWorldPosition(_armKnob)); g.root.worldToLocal(_armKnob);
+            rp.lerp(_armKnob, grab * 0.94);
           } else { rp.x += -0.020 * bl; rp.y += 0.095 * lf + 0.020 * bl; rp.z += 0.085 * bl; }
           re.set(at.rx - grab * 0.38, at.ry - grab * 0.52 + lf * 18 * 0.01, at.rz + grab * 0.48);
         } else if (rackTotal > 0.01) {
@@ -1091,12 +1104,106 @@ export class PlayerModel {
           rp.y += rackTotal * (id === 'aa12' ? 0.072 : 0.020);
           rp.z += rackTotal * (id === 'aa12' ? 0.060 : 0.045);
         }
-        const off = handC.clone().applyEuler(re);
+        const off = _armOff.copy(handC).applyEuler(re);
         this.armsRight.position.copy(rp).sub(off);
         this.armsRight.rotation.copy(re);
         // keep merged sleeve attached to glove — rotate whole arm via armsRight instead
       }
     }
+  }
+
+  // ---- BUILD 67：弹匣/弹鼓真实丢弃落地（对象池 3 槽/枪，限量回收；世界空间 layer0 不随视角移动） ----
+  _getMagDropsGroup() {
+    if (!this.magDropsGroup) {
+      this.magDropsGroup = new THREE.Group(); this.magDropsGroup.name = 'DroppedMags';
+      const p = this.root.parent || this.root; p.add(this.magDropsGroup);
+    }
+    return this.magDropsGroup;
+  }
+  _ensureMagDropPool(id, parts) {
+    if (!this._magDropPool) { this._magDropPool = {}; this._magDropIdx = {}; }
+    if (this._magDropPool[id]) return;
+    const grp = this._getMagDropsGroup(); const pool = [];
+    const arr = Array.isArray(parts) ? parts : [parts];
+    const ref = arr[0]; if (!ref || !ref.o) return;
+    ref.o.updateWorldMatrix(true, false);
+    const rwp = new THREE.Vector3(), rwq = new THREE.Quaternion(), rws = new THREE.Vector3();
+    ref.o.matrixWorld.decompose(rwp, rwq, rws);
+    const invQ = rwq.clone().invert();
+    for (let i = 0; i < 3; i++) {
+      // BUILD 67：把整只旧弹匣/弹鼓的部组件（匣体+底板+托弹/弹鼓）按安装相对位姿合成为独立掉落组，
+      // 不再只 clone 第一块 P_MagBase 导致掉落物只剩小底板
+      const c = new THREE.Group(); c.name = 'DroppedMag_' + id; c.visible = false; c.matrixAutoUpdate = true;
+      for (const part of arr) {
+        if (!part || !part.o) continue;
+        part.o.updateWorldMatrix(true, false);
+        const wp = new THREE.Vector3(), wq = new THREE.Quaternion(), ws = new THREE.Vector3();
+        part.o.matrixWorld.decompose(wp, wq, ws);
+        const cl = part.o.clone(true); cl.visible = true; cl.matrixAutoUpdate = true;
+        cl.position.copy(wp.sub(rwp).applyQuaternion(invQ));
+        cl.quaternion.copy(invQ).multiply(wq);
+        cl.scale.copy(ws);
+        cl.traverse(o => { o.layers.set(0); o.visible = true; if (o.isMesh) { o.frustumCulled = false; o.castShadow = false; o.receiveShadow = false; } });
+        c.add(cl);
+      }
+      // 记录合成组首帧的世界位姿基准（相对弹匣参考点），供后续换弹姿态变化时重新贴齐
+      c.userData.refName = ref.o.name || '';
+      grp.add(c);
+      pool.push({ mesh: c, active: false, t: 0, life: 6.0, vx: 0, vy: 0, vz: 0, wx: 0, wy: 0, wz: 0, gy: 0.07, baseS: [1, 1, 1] });
+    }
+    this._magDropPool[id] = pool; this._magDropIdx[id] = 0;
+  }
+  _spawnDroppedMag(id, partOrParts) {
+    const parts = Array.isArray(partOrParts) ? partOrParts : [partOrParts];
+    const ref = parts[0]; if (!ref || !ref.o) return;
+    this._ensureMagDropPool(id, parts);
+    const pool = this._magDropPool[id]; if (!pool) return; const idx = this._magDropIdx[id] || 0; this._magDropIdx[id] = (idx + 1) % pool.length;
+    const slot = pool[idx];
+    // 用当前帧弹匣参考件的世界位姿（gun root 已按本帧换弹姿态摆放）作为丢弃起点
+    ref.o.updateWorldMatrix(true, false);
+    const wp = _v, wq = _q, ws = _v2;
+    ref.o.matrixWorld.decompose(wp, wq, ws);
+    slot.mesh.position.copy(wp); slot.mesh.quaternion.copy(wq); slot.mesh.scale.set(1, 1, 1);
+    slot.baseS[0] = 1; slot.baseS[1] = 1; slot.baseS[2] = 1;
+    const yaw = this.root.rotation.y || 0;
+    const fx = -Math.sin(yaw), fz = -Math.cos(yaw), rx = Math.cos(yaw), rz = -Math.sin(yaw);
+    const fw = 0.45 + Math.random() * 0.55, rw = (Math.random() - 0.45) * 0.42;
+    slot.vx = fx * fw + rx * rw; slot.vy = 0.10 + Math.random() * 0.28; slot.vz = fz * fw + rz * rw;
+    slot.wx = (Math.random() - 0.5) * 13.0; slot.wy = (Math.random() - 0.5) * 9.0; slot.wz = (Math.random() - 0.5) * 13.0;
+    slot.gy = (this._dropGroundY != null ? this._dropGroundY : 0.07) + 0.035; slot.t = 0; slot.life = 6.0; slot.active = true;
+    slot.mesh.visible = true;
+  }
+  _updateDroppedMags(dt) {
+    if (!this._magDropPool) return;
+    for (const id in this._magDropPool) for (const s of this._magDropPool[id]) {
+      if (!s.active) continue;
+      s.t += dt;
+      if (s.t >= s.life) { s.active = false; s.mesh.visible = false; continue; }
+      s.vy -= 12.5 * dt;
+      s.mesh.position.x += s.vx * dt; s.mesh.position.y += s.vy * dt; s.mesh.position.z += s.vz * dt;
+      if (s.mesh.position.y <= s.gy) {
+        s.mesh.position.y = s.gy;
+        if (s.vy < 0) { s.vy = -s.vy * 0.26; s.vx *= 0.52; s.vz *= 0.52; s.wx *= 0.48; s.wy *= 0.48; s.wz *= 0.48; }
+        if (Math.abs(s.vy) < 0.24) { s.vy = 0; s.vx *= 0.62; s.vz *= 0.62; s.wx *= 0.55; s.wy *= 0.55; s.wz *= 0.55; }
+      }
+      _q2.setFromEuler(_v3.set(s.wx * dt, s.wy * dt, s.wz * dt));
+      s.mesh.quaternion.multiply(_q2);
+      const rem = s.life - s.t, k = rem < 0.45 ? Math.max(0.001, rem / 0.45) : 1;
+      s.mesh.scale.set(s.baseS[0] * k, s.baseS[1] * k, s.baseS[2] * k);
+    }
+  }
+  resetDroppedMags() {
+    if (!this._magDropPool) return;
+    for (const id in this._magDropPool) for (const s of this._magDropPool[id]) { s.active = false; s.mesh.visible = false; }
+  }
+  getMagDropDebug() {
+    const out = { active: 0, total: 0, items: [] };
+    if (!this._magDropPool) return out;
+    for (const id in this._magDropPool) for (const s of this._magDropPool[id]) {
+      out.total++;
+      if (s.active) { out.active++; out.items.push({ id, t: +s.t.toFixed(2), pos: s.mesh.position.toArray().map(v => +v.toFixed(2)), gy: +s.gy.toFixed(2), scale: +s.mesh.scale.x.toFixed(2) }); }
+    }
+    return out;
   }
 
   update(dt, player, weapons, visible = true, alive = true, opts = {}) {
@@ -1240,7 +1347,7 @@ export class PlayerModel {
     const hipRoll = def.hipRot[2] - this._lookSwayX * 0.6 - sprint * 0.28 + rp.roll * rpk - this._strafeRoll + boltAmt * 0.12 + (def.mode === 'bolt' ? boltAmt * 0.20 : 0) + equipAction * 0.115;
 
     // ADS 位姿：把 adsLocal 瞄具中心精确对齐到相机中心（考虑摆动/后坐）
-    const adsEuler = new THREE.Euler(this._lookSwayY * 0.55 + rRotX * 0.4, this._lookSwayX * 0.50 + rRotY, 0, 'YXZ');
+    const adsEuler = _eulTmp2.set(this._lookSwayY * 0.55 + rRotX * 0.4, this._lookSwayX * 0.50 + rRotY, 0, 'YXZ');
     this._tmpQ.setFromEuler(adsEuler);
     _v2.copy(g.adsLocal).applyQuaternion(this._tmpQ);
     const adsOff = def.sight === 'scope' ? 0.075 : (def.id === 'vx47' ? 0.105 : def.id === 'aa12' ? 0.045 : def.id === 'm890' ? 0.060 : 0.050); // BUILD 65：VX-47 增加人眼出瞳距，前部导轨不再投影进全息窗下半；霰弹枪按幽灵环近眼距调校
@@ -1262,6 +1369,14 @@ export class PlayerModel {
       g.root.position.set(px, py, pz);
       g.root.rotation.set(rx, ry, rz, 'YXZ');
     }
+    // BUILD 67：在枪身姿态已更新后把旧弹匣丢到世界空间地面；并推进已落地弹匣的微重力/翻滚
+    this._dropGroundY = player.y != null ? player.y + 0.065 : 0.065;
+    if (rstate && rstate._magDropPending) {
+      const part = rstate._magDropPart || (P.mag && P.mag[0]);
+      if (part) { this.root.updateMatrixWorld(true); this._spawnDroppedMag(this.activeGunId, part); }
+      rstate._magDropPending = false;
+    }
+    this._updateDroppedMags(dt);
 
     if (fp) {
       // 枪挂点放到相机眼位，跟随视角俯仰/侧倾；枪模自身再做腰射/ADS/后坐/换弹动作
@@ -1339,12 +1454,12 @@ export class PlayerModel {
     // 枪口焰衰减
     if (this.flashT > 0) {
       this.flashT -= dt;
-      const fk = Math.max(0, this.flashT / 0.036);
+      const fk = Math.max(0, this.flashT / 0.028);
       if (this.flashT <= 0) { this.flashGroup.visible = false; this.flashLight.intensity = 0; }
       else {
-        this.flashLight.intensity = fk * 4.6;
-        for (const fm of this._flashMats) fm.uniforms.uOpacity.value = 0.25 + 0.75 * fk;
-        this._flashBallMat.opacity = 0.55 * fk;
+        this.flashLight.intensity = fk * 2.6;
+        for (const fm of this._flashMats) fm.uniforms.uOpacity.value = 0.22 + 0.78 * fk;
+        this._flashBallMat.opacity = 0.34 * fk;
       }
     }
   }

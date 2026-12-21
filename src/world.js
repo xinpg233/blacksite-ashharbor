@@ -781,7 +781,7 @@ export async function buildWorld(renderer, scene, opts = {}) {
   const detailNames = ['fern_02','weed_plant_02','shrub_03','nettle_plant','exterior_aircon_unit','trashbag','old_tyre','planter_box_01'];
   onProgress({ stage: 'sky', p: 0.04 });
   const hdrPromise = new RGBELoader().loadAsync('./assets/hdri/sky.hdr');
-  const skyTexPromise = new THREE.TextureLoader().loadAsync('./assets/tex/sky_overcast.jpg?v=66');
+  const skyTexPromise = new THREE.TextureLoader().loadAsync('./assets/tex/sky_overcast.jpg?v=67.5');
   const hdTex = opts.hdTex ?? !isMobile;
   const texPromise = loadTexMaps(renderer, (p) => onProgress({ stage: 'textures', p: 0.06 + p * 0.28 }), hdTex);
   const protoPromise = (async () => {

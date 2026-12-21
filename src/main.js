@@ -1536,6 +1536,9 @@ function switchWeapon(id) {
   weapons.setReloading(0);
   weapons.equip(id);
   audio.mech('equip');
+  // BUILD 67.5：切枪中段补一记干脆的真实拉栓/拉机柄/泵动机械音，与 Equip 动作脉冲同拍
+  const _rackSfx = ({ k50: 'slidePistol', mp9: 'rackFast', vx47: 'rackFast', m890: 'rackShotgun', aa12: 'rackFast', ax338: 'rackSniperShort' })[id] || 'rackFast';
+  setTimeout(() => { if (combat.weaponId === id && gameState === 'playing') { audio.mech(_rackSfx); shake = Math.min(0.5, shake + 0.028); } }, 95);
   refreshWeaponBar(); updateWeaponHUD(true);
   saveProgress();
 }
@@ -1574,12 +1577,13 @@ function finishReload() {
   audio.mech('reloadDone'); updateWeaponHUD(true);
 }
 // 每把枪的时间轴音效卡点（与 player.js 的独立机械动画严格对齐）；req:'empty' 仅空仓时触发
+// BUILD 67.5：换弹时间轴全部改用 CC0 现实机械实录（抽匣金属释放 / 插匣锁紧 / 拉栓复进），与 snapOut/snapPush 爆发式动作严格对齐
 const RELOAD_CUES = {
-  k50:   [{ p: 0.14, sfx: 'magOut' }, { p: 0.57, sfx: 'magIn' }, { p: 0.69, sfx: 'tap' }, { p: 0.82, sfx: 'slide', req: 'empty', shake: 0.035 }],
-  mp9:   [{ p: 0.12, sfx: 'magOut' }, { p: 0.56, sfx: 'magIn' }, { p: 0.69, sfx: 'tap' }, { p: 0.84, sfx: 'charge', req: 'empty', shake: 0.04 }],
-  vx47:  [{ p: 0.15, sfx: 'magOut' }, { p: 0.62, sfx: 'magIn', shake: 0.025 }, { p: 0.73, sfx: 'tap' }, { p: 0.84, sfx: 'charge', req: 'empty', shake: 0.04 }],
-  ax338: [{ p: 0.15, sfx: 'drumOut' }, { p: 0.62, sfx: 'heavyLock', shake: 0.03 }, { p: 0.73, sfx: 'tap' }, { p: 0.78, sfx: 'boltLift', shake: 0.025 }, { p: 0.86, sfx: 'bolt', shake: 0.085 }, { p: 0.94, sfx: 'heavyLock', shake: 0.045 }],
-  aa12:  [{ p: 0.14, sfx: 'drumOut', shake: 0.035 }, { p: 0.64, sfx: 'heavyLock', shake: 0.05 }, { p: 0.80, sfx: 'magLock', shake: 0.065 }, { p: 0.89, sfx: 'charge', req: 'empty', shake: 0.045 }],
+  k50:   [{ p: 0.13, sfx: 'magOutPistol', shake: 0.025 }, { p: 0.53, sfx: 'magInPistol', shake: 0.035 }, { p: 0.69, sfx: 'tap', shake: 0.015 }, { p: 0.82, sfx: 'slidePistol', req: 'empty', shake: 0.065 }],
+  mp9:   [{ p: 0.11, sfx: 'magOutPistol', shake: 0.03 }, { p: 0.53, sfx: 'magInPistol', shake: 0.04 }, { p: 0.69, sfx: 'tap', shake: 0.015 }, { p: 0.84, sfx: 'rackFast', req: 'empty', shake: 0.065 }],
+  vx47:  [{ p: 0.14, sfx: 'magOutRifle', shake: 0.03 }, { p: 0.57, sfx: 'magInRifle', shake: 0.045 }, { p: 0.73, sfx: 'tap', shake: 0.02 }, { p: 0.84, sfx: 'rackFast', req: 'empty', shake: 0.07 }],
+  ax338: [{ p: 0.14, sfx: 'magOutSniper', shake: 0.03 }, { p: 0.62, sfx: 'magInSniper', shake: 0.045 }, { p: 0.73, sfx: 'tap', shake: 0.02 }, { p: 0.77, sfx: 'boltLift', shake: 0.03 }, { p: 0.84, sfx: 'bolt', shake: 0.09 }, { p: 0.91, sfx: 'boltClose', shake: 0.065 }],
+  aa12:  [{ p: 0.13, sfx: 'drumOut', shake: 0.045 }, { p: 0.67, sfx: 'drumIn', shake: 0.04 }, { p: 0.81, sfx: 'magLock', shake: 0.07 }, { p: 0.89, sfx: 'rackFast', req: 'empty', shake: 0.065 }],
 };
 
 // ---- 视觉池：曳光 / 弹孔 / 闪光 / 材质命中粒子（BUILD 63 2.1：取消圆形火光球） ----
@@ -1816,7 +1820,7 @@ function fireWeaponShot(def) {
   audio.gun(id, 0.95);
   // BUILD 67：AX-338 栓动循环 —— 射击后保持开镜（PIP / 经典均不强制退镜），同步拉栓/抛壳/推回闭锁与镜头轻晃
   if (def.mode === 'bolt') {
-    combat.boltAction = { t: 0, dur: 0.82, sfxDone: false, pushDone: false };
+    combat.boltAction = { t: 0, dur: 0.82, liftDone: false, sfxDone: false, pushDone: false, closeDone: false };
     if (playerModel && playerModel.startBoltAction) playerModel.startBoltAction();
   }
   combat.equipLock = 0;
@@ -1973,8 +1977,11 @@ function handleCombatInputs(dt) {
   // AX-338 拉栓时序（与 playerModel 的 0.82s 拉栓动画一致）：后拉到底 0.30s 拉栓音 + 镜头轻晃，0.55s 推回闭锁轻震
   if (combat.boltAction) {
     const b = combat.boltAction; b.t += dt;
-    if (!b.sfxDone && b.t >= 0.30) { b.sfxDone = true; audio.mech('bolt'); shake = Math.min(0.5, shake + 0.10); fovKick -= 0.5; }
-    if (!b.pushDone && b.t >= 0.58) { b.pushDone = true; shake = Math.min(0.5, shake + 0.055); }
+    // BUILD 67.5：AX-338 开火后拉栓三段真实卡点（提栓解锁 0.10s → 后拉抛壳 0.34s → 前推闭锁 0.68s）
+    if (!b.liftDone && b.t >= 0.10) { b.liftDone = true; audio.mech('boltLift'); shake = Math.min(0.5, shake + 0.035); fovKick -= 0.20; }
+    if (!b.sfxDone && b.t >= 0.34) { b.sfxDone = true; audio.mech('bolt'); shake = Math.min(0.5, shake + 0.095); fovKick -= 0.5; }
+    if (!b.pushDone && b.t >= 0.58) { b.pushDone = true; }
+    if (!b.closeDone && b.t >= 0.68) { b.closeDone = true; audio.mech('boltClose'); shake = Math.min(0.5, shake + 0.07); fovKick += 0.22; }
     if (b.t >= b.dur) combat.boltAction = null;
   }
   // 散布/后坐力回收
@@ -4383,6 +4390,8 @@ async function prewarmPipeline(setLoad, audioReady) {
   setLoad(0.90, '预加载枪声/换弹/拉栓音效并解码…');
   try { await audioReady; } catch (e) { }
   try { await audio.unlock(); } catch (e) { }
+  // BUILD 67.5：全部换弹/拉栓 CC0 实录已在 unlock() 内随 samples 预解码；再做一次静音节点预热并记录供验收探针读取
+  try { if (audio.prewarmMech) audio.prewarmMech(); } catch (e) { console.warn('mech audio prewarm fail', e); }
   _timing.audio = Math.round(performance.now() - _t0); await _yieldUI();
   // 2) 无人机对象池 + 常驻探照灯（灯光常驻可保证全局 NUM_SPOT_LIGHTS 固定，隐藏/显示不触发重编译）
   setLoad(0.915, '部署无人机与常驻照明…');
@@ -4449,10 +4458,12 @@ async function prewarmPipeline(setLoad, audioReady) {
   } catch (e) { }
   window.__prewarmFoliage = _foli.length; window.__prewarmFoliageList = _foli;
   let first = true;
+  const _prewarmMags = { built: [], rendered: [], failed: [] };
   try {
     const _gunList = WEAPON_ORDER.slice();
     for (let gi = 0; gi < _gunList.length; gi++) {
       const id = _gunList[gi];
+      let _dm = false;
       try {
         weapons.scoped = false; weapons.adsBlend = 0; weapons.reloadAmt = 0; weapons.recoil = 0; weapons.recoilRot = 0; weapons.equipT = 1;
         weapons.equip(id);
@@ -4466,14 +4477,29 @@ async function prewarmPipeline(setLoad, audioReady) {
           try { playerModel.flashT = 0.05; playerModel.flashGroup.visible = true; playerModel.flashLight.intensity = 2.35; } catch (e) { }
           first = false;
         }
-        renderPaths();
-      } catch (e) { console.warn('gun prewarm fail', id, e); }
+        // BUILD 67.5：把五把弹匣/弹鼓武器的 DroppedMags 对象池预建，并把克隆弹匣摆在世界层镜头前走完整 render() 路径：
+        // 世界层（composer 后处理分支）+ viewmodel 分支一次编译完成，彻底消除首次换弹现场的同步 clone/编译冻结。
+        if (/^(k50|mp9|vx47|ax338|aa12)$/.test(id)) {
+          _dm = !!(playerModel.prewarmDroppedMags && playerModel.prewarmDroppedMags(id));
+          if (_dm) _prewarmMags.built.push(id);
+        }
+        if (_dm) {
+          const _wasFirst = _prewarmFirstGun; _prewarmFirstGun = false;
+          if (_wasFirst) { try { renderer.compile(scene, camera); } catch (e) { } try { renderer.compile(scene, vmCam); } catch (e) { } }
+          try { render(performance.now()); } catch (e) { console.warn('prewarm mag render fail', id, e); }
+          _prewarmMags.rendered.push(id); playerModel.prewarmDroppedMagsHide(id);
+        } else {
+          renderPaths();
+        }
+      } catch (e) { if (_dm) _prewarmMags.failed.push(id); console.warn('gun prewarm fail', id, e); if (playerModel.prewarmDroppedMagsHide) { try { playerModel.prewarmDroppedMagsHide(id); } catch (x) { } } }
       // 真实进度：逐把枪刷新并让出主线程，进度条/耗时可见且页面不假死
       setLoad(0.935 + 0.035 * (gi + 1) / _gunList.length, `预热武器渲染管线 ${gi + 1}/${_gunList.length} · ${(WEAPONS[id] && (WEAPONS[id].short || WEAPONS[id].cn)) || id}`);
       await _yieldUI();
     }
   } catch (e) { }
-  _timing.guns = Math.round(performance.now() - _t0); await _yieldUI();
+  _timing.guns = Math.round(performance.now() - _t0); _timing.mags = _prewarmMags.rendered.length;
+  window.__prewarmMags = _prewarmMags;
+  await _yieldUI();
   for (const [o, v, vv] of restoreCull) { try { o.frustumCulled = v; if (vv !== undefined) o.visible = vv; } catch (e) { } }
   try { playerModel.flashT = 0; playerModel.flashGroup.visible = false; playerModel.flashLight.intensity = 0; } catch (e) { }
   for (const fn of restoreFx) { try { fn(); } catch (e) { } }
@@ -4541,7 +4567,7 @@ async function prewarmPipeline(setLoad, audioReady) {
   }
   _timing.total = Math.round(performance.now() - _t0); window.__prewarmTiming = _timing;
   setLoad(0.985, `预热完成 · 校准渲染管线…（${(_timing.total / 1000).toFixed(1)}s）`);
-  await new Promise(r => setTimeout(r, 20));
+  await _yieldUI();
 }
 
 async function boot() {
@@ -4581,7 +4607,7 @@ async function boot() {
     await enemies.load((p) => setLoad(0.84 + p * 0.1, '生成敌对单位…'));
     enemies.preload(scene);
     scene.traverse(o => { if (o.isLight) o.layers.enable(2); }); // BUILD 55：狙击开镜 viewmodel 叠加通道（layer 2）也要吃到场景灯光
-    try { renderer.compile(scene, camera); } catch (err) { }
+    // BUILD 67.5：移除此处与 prewarmPipeline 首枪 renderer.compile(scene, camera) 重复的同步全场景编译（首屏约省一轮全量 shader 编译）
     setLoad(0.95, '校准渲染管线…');
     enemies.onPlayerHit = (dmg, e) => damagePlayer(dmg, e);
     enemies.onEnemyShoot = (e) => audio.enemyAttack(e);
@@ -4606,10 +4632,11 @@ async function boot() {
         await new Promise(r => setTimeout(r, 0));
       }
     }
-    if (audioReady) { try { await Promise.race([audioReady, new Promise(r => setTimeout(r, 1200))]); } catch (e) { } }
-    // 初始 UI 状态
+    // BUILD 67.5：正常路径已在 prewarmPipeline 内 await audioReady + 预解码；仅在快速重试降级路径等待音频，且上限从 1200ms 降到 300ms
+    if (audioReady && BOOT_RETRY) { try { await Promise.race([audioReady, new Promise(r => setTimeout(r, 300))]); } catch (e) { } }
+    // 初始 UI 状态（取消原 60ms 固定等待，仅保留一帧让出）
     $('hud').classList.add('hidden');
-    await new Promise(r => setTimeout(r, 60));
+    await new Promise(r => setTimeout(r, 0));
     setLoad(1, '部署完成');
     clearInterval(_loadTick);
     window.__loadTiming = { totalMs: Math.round(performance.now() - _bootT0), degraded: window.__bootDegraded || null, prewarm: window.__prewarmTiming || null };
@@ -4620,7 +4647,7 @@ async function boot() {
     if (params.get('autostart') === '1') { try { audio.unlock(); } catch (e) { } startGame(); }
     else if (params.get('skipintro') !== '1') { startOpening(); }
     if (FREEZE) { try { stepGame(0.016, performance.now()); } catch (e) { console.error(e); } }
-    window.__build = 'BUILD 67'; window.__renderDebug = { viewmodelLayer: 2, worldLayer: 0, depthClearBetween: true, viewmodelPostProcessed: false, viewmodelPostProcessedNote: 'viewmodel overlay after DoF/SSAO/SSR/grade (always sharp, never clips on walls)', build67: true };
+    window.__build = 'BUILD 67.5'; window.__renderDebug = { viewmodelLayer: 2, worldLayer: 0, depthClearBetween: true, viewmodelPostProcessed: false, viewmodelPostProcessedNote: 'viewmodel overlay after DoF/SSAO/SSR/grade (always sharp, never clips on walls)', build67: true, build675: true };
     window.__ready = true;
     // 调试 / 自动化接口
     window.__game = {
@@ -4647,7 +4674,7 @@ async function boot() {
       setDofStrong(k) { DOF_STRONG_OVERRIDE = Math.max(0, Math.min(3, +k || 0)); dofApplyUniforms(); },
       spawnImpactFx, impactKindAt, spawnDust, spawnChips, spawnStreaks, spawnSpark, spawnBulletHole, spawnGroundImpact, groundFxStats,
       get touchDebug() { return { editing: editingLayout, sel: layoutSel ? { ...layoutSel } : null, hud: settings.touch.hud, btns: settings.touch.btns }; },
-      get build67() { return { loadTiming: window.__loadTiming, prewarm: window.__prewarmTiming, bootDegraded: window.__bootDegraded || null, adsMode: { ...settings.adsMode }, keys2: { ...settings.keys2 }, magDrop: playerModel.getMagDropDebug ? playerModel.getMagDropDebug() : null, groundFx: typeof groundFxStats === 'function' ? groundFxStats() : null }; },
+      get build67() { return { loadTiming: window.__loadTiming, prewarm: window.__prewarmTiming, bootDegraded: window.__bootDegraded || null, adsMode: { ...settings.adsMode }, keys2: { ...settings.keys2 }, magDrop: playerModel.getMagDropDebug ? playerModel.getMagDropDebug() : null, groundFx: typeof groundFxStats === 'function' ? groundFxStats() : null, prewarmMags: window.__prewarmMags || null, audioPrewarm: window.__audioPrewarm || null, audioVer: audio.audioVer, audioReady: !!audio.ready, mechBuffers: audio.buffers ? Object.keys(audio.buffers).filter(k => /^mech_/.test(k)).length : 0 }; },
     };
   } catch (err) {
     console.error(err);

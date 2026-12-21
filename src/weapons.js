@@ -405,31 +405,41 @@ function addGunDetailParts(root, id, def) {
 // BUILD 67 1.4：VX-47 全息镜窗下半遮挡根治 —— GLB 外壳/内衬把镜窗下 1/3 用实体面封死（从上位射线可见 y>0.0266 全为实心），
 // 在加载期按出瞳窗口体积裁掉挡在镜窗内的 Gunmetal/Gunmetal_Dark 内外填充三角面，保留外框/侧壁，镜窗真正上下通透。
 function carveVX47HoloAperture(root) {
+  // BUILD 67.5：扩大裁切体积到镜窗玻璃下沿以下（y≥0.010）与内框侧壁 x±0.0176，并覆盖全部不透明子网格，
+  // 清掉 BUILD 67 残留的镜窗底部 U 形内衬/前唇（Gunmetal + Gunmetal_Dark 等），保留外框 x≥0.0195 的壳体厚度。
   const meshes = [];
-  root.traverse(o => { if (o.isMesh && /Merged_Optic_Holo_Root_Mat_(Gunmetal|Gunmetal_Dark)$/.test(o.name || '')) meshes.push(o); });
+  root.traverse(o => {
+    if (!o.isMesh || !o.geometry || !o.material) return;
+    const nm = o.name || '';
+    if (/Glass|Reticle/i.test(nm) || o.material.transparent) return;
+    meshes.push(o);
+  });
+  const AX = 0.0180, AY0 = 0.0100, AY1 = 0.0460, AZ0 = -0.0500, AZ1 = 0.0350;
+  const CX = 0.0176, CY0 = 0.0105, CY1 = 0.0455, CZ0 = -0.0495, CZ1 = 0.0340;
   for (const mesh of meshes) {
     const geo = mesh.geometry; if (!geo || !geo.attributes || !geo.attributes.position) continue;
-    const src = geo.toNonIndexed ? geo.toNonIndexed() : geo;
+    const src = geo.index ? (geo.toNonIndexed ? geo.toNonIndexed() : geo) : geo;
     const pos = src.attributes.position; const triCount = Math.floor(pos.count / 3);
     if (!triCount) continue;
     const keepTris = [];
-    const tri = [[0, 0, 0], [0, 0, 0], [0, 0, 0]];
-    const inApertureAll = (v) => (v[0] >= -0.0158 && v[0] <= 0.0158 && v[1] >= 0.0155 && v[1] <= 0.0455 && v[2] >= -0.05 && v[2] <= 0.035);
-    const inApertureCentroid = (cx, cy, cz) => (Math.abs(cx) < 0.0153 && cy > 0.0158 && cy < 0.044 && cz > -0.048 && cz < 0.034);
-    const inFrontLip = (v) => (Math.abs(v[0]) <= 0.0157 && v[1] >= 0.016 && v[1] <= 0.027 && v[2] <= -0.03);
+    const inApertureAll = (x, y, z) => (x >= -AX && x <= AX && y >= AY0 && y <= AY1 && z >= AZ0 && z <= AZ1);
+    const inApertureCentroid = (x, y, z) => (Math.abs(x) <= CX && y >= CY0 && y <= CY1 && z >= CZ0 && z <= CZ1);
+    const inFrontLip = (x, y, z) => (Math.abs(x) <= AX && y >= 0.010 && y <= 0.030 && z <= -0.03);
+    let removed = 0;
     for (let t = 0; t < triCount; t++) {
       let cx = 0, cy = 0, cz = 0; let allA = true, allF = true;
       for (let k = 0; k < 3; k++) {
         const i = t * 3 + k; const x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i);
-        tri[k][0] = x; tri[k][1] = y; tri[k][2] = z; cx += x; cy += y; cz += z;
-        if (!inApertureAll(tri[k])) allA = false;
-        if (!inFrontLip(tri[k])) allF = false;
+        cx += x; cy += y; cz += z;
+        if (!inApertureAll(x, y, z)) allA = false;
+        if (!inFrontLip(x, y, z)) allF = false;
       }
       cx /= 3; cy /= 3; cz /= 3;
-      if (allA || inApertureCentroid(cx, cy, cz) || allF) continue;
+      if (allA || allF || inApertureCentroid(cx, cy, cz)) { removed++; continue; }
       keepTris.push(t);
     }
-    if (!keepTris.length) continue;
+    if (!removed) continue;
+    if (!keepTris.length) { mesh.visible = false; continue; }
     const newPos = new Float32Array(keepTris.length * 9);
     for (let ti = 0; ti < keepTris.length; ti++) for (let k = 0; k < 3; k++) {
       const oi = keepTris[ti] * 3 + k;
@@ -448,7 +458,8 @@ function carveVX47HoloAperture(root) {
       ng.setAttribute('normal', new THREE.BufferAttribute(nn, 3));
     } else ng.computeVertexNormals();
     try { ng.computeBoundingSphere(); ng.computeBoundingBox(); } catch (e) { }
-    mesh.geometry = ng; if (src !== geo) try { src.dispose(); } catch (e) { }
+    mesh.geometry = ng;
+    if (src !== geo) try { src.dispose(); } catch (e) { }
   }
 }
 function addOpticDetailParts(opticScene, root, id) {
@@ -927,7 +938,7 @@ export class WeaponView {
           socket.add(opticScene);
         }
         const buisR = root.getObjectByName('BUIS_Rear'); if (buisR) buisR.visible = false;
-        const buisF = root.getObjectByName('BUIS_Front'); if (buisF) buisF.rotation.x = Math.PI * 0.48;
+        const buisF = root.getObjectByName('BUIS_Front'); if (buisF) { if (id === 'vx47') buisF.visible = false; else buisF.rotation.x = Math.PI * 0.48; }
       }
       // BUILD 65 1.1：旧 WeaponView 火光/烟贴片全部移除（第一人称 3D 火焰体由 player.js 渲染；旧 rig 仅留空组兼容接口）
       const flashGroup = new THREE.Group(); flashGroup.visible = false;

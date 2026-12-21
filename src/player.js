@@ -8,12 +8,15 @@
 // ============================================================
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { buildFPGloves, buildFPSleeve, collapseOriginalHands, stripOriginalForearms, decorateFPArms } from './fp_hands.js?v=66';
+import { buildFPGloves, buildFPSleeve, collapseOriginalHands, stripOriginalForearms, decorateFPArms } from './fp_hands.js?v=67.5';
 
 const V3 = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const lerp = (a, b, t) => a + (b - a) * t;
 const sm01 = (t) => { t = clamp(t, 0, 1); return t * t * (3 - 2 * t); };
+// BUILD 67.5：换弹抽匣/插匣的爆发式缓动（快起、到位急停，配合锁紧回弹与音效卡点，去掉线性/慢启动的塑料漂浮感）
+const snapOut = (t) => { t = clamp(t, 0, 1); return 1 - Math.pow(1 - t, 3.0); };
+const snapPush = (t) => { t = clamp(t, 0, 1); return 1 - Math.pow(1 - t, 2.2); };
 const Y_AXIS = V3(0, 1, 0);
 const _v = V3(), _v2 = V3(), _v3 = V3(), _v4 = V3(), _q = new THREE.Quaternion(), _q2 = new THREE.Quaternion();
 // BUILD 67：热路径复用临时对象（避免每帧 10+ 个 Vector3/Euler/Quaternion 分配触发 GC 抖动）
@@ -917,9 +920,9 @@ export class PlayerModel {
     }
     if (id === 'k50') {
       if (reload < 0.10) { out.handOut = 0.2; }
-      else if (reload < 0.30) { const k = sm01(seg(0.10, 0.30)); out.magDrop = k * 0.86; out.magTilt = k * 0.10; out.handOut = k; out.handY = -k * 0.055; out.handZ = k * 0.020; }
+      else if (reload < 0.30) { const k = snapOut(seg(0.10, 0.30)); out.magDrop = k * 0.86; out.magTilt = k * 0.10; out.handOut = k; out.handY = -k * 0.055; out.handZ = k * 0.020; }
       else if (reload < 0.46) { out.magDrop = 0.86; out.magTilt = 0.10; out.magVis = false; out.handOut = 1; out.handY = -0.065; out.handZ = 0.020; }
-      else if (reload < 0.66) { const k = sm01(seg(0.46, 0.66)); out.magDrop = (1 - k) * 0.86; out.magTilt = (1 - k) * 0.10; out.handOut = 1 - k; out.handY = -0.065 * (1 - k); out.handZ = 0.020 * (1 - k); }
+      else if (reload < 0.66) { const k = snapPush(seg(0.46, 0.66)); out.magDrop = (1 - k) * 0.86; out.magTilt = (1 - k) * 0.10; out.handOut = 1 - k; out.handY = -0.065 * (1 - k); out.handZ = 0.020 * (1 - k); }
       else if (reload < 0.76) { const k = seg(0.66, 0.76); out.magDrop = -0.045 * Math.sin(k * Math.PI); out.handY = -0.012 * Math.sin(k * Math.PI); }
       else if (empty) { out.slideK = Math.sin(seg(0.76, 0.96) * Math.PI); }
       return out;
@@ -927,18 +930,18 @@ export class PlayerModel {
     if (id === 'mp9') {
       // B&T MP9：弹匣插在垂直手枪握把内，沿握把轴线直拔直插，不前后翻转；拍底确认卡死
       if (reload < 0.08) { out.handOut = 0.2; }
-      else if (reload < 0.30) { const k = sm01(seg(0.08, 0.30)); out.magDrop = k; out.handOut = k; out.handY = -k * 0.115; }
+      else if (reload < 0.30) { const k = snapOut(seg(0.08, 0.30)); out.magDrop = k; out.handOut = k; out.handY = -k * 0.115; }
       else if (reload < 0.44) { out.magDrop = 1; out.magVis = false; out.handOut = 1; out.handY = -0.115; }
-      else if (reload < 0.66) { const k = sm01(seg(0.44, 0.66)); out.magDrop = 1 - k; out.handOut = 1 - k; out.handY = -0.115 * (1 - k); }
+      else if (reload < 0.66) { const k = snapPush(seg(0.44, 0.66)); out.magDrop = 1 - k; out.handOut = 1 - k; out.handY = -0.115 * (1 - k); }
       else if (reload < 0.76) { const k = seg(0.66, 0.76); out.magDrop = -0.035 * Math.sin(k * Math.PI); out.handY = -0.010 * Math.sin(k * Math.PI); }
       else if (empty) { out.rack = Math.sin(seg(0.76, 0.98) * Math.PI); }
       return out;
     }
     if (id === 'vx47') {
       if (reload < 0.10) { out.handOut = 0.15; }
-      else if (reload < 0.34) { const k = sm01(seg(0.10, 0.34)); out.magDrop = k * 1.06; out.magTilt = k * 0.16; out.handOut = k; out.handY = -k * 0.070; out.handZ = k * 0.035; }
+      else if (reload < 0.34) { const k = snapOut(seg(0.10, 0.34)); out.magDrop = k * 1.06; out.magTilt = k * 0.16; out.handOut = k; out.handY = -k * 0.070; out.handZ = k * 0.035; }
       else if (reload < 0.50) { out.magDrop = 1.06; out.magTilt = 0.16; out.magVis = false; out.handOut = 1; out.handY = -0.080; out.handZ = 0.040; }
-      else if (reload < 0.70) { const k = sm01(seg(0.50, 0.70)); out.magDrop = (1 - k) * 1.06; out.magTilt = (1 - k) * 0.16; out.handOut = 1 - k; out.handY = -0.080 * (1 - k); out.handZ = 0.040 * (1 - k); }
+      else if (reload < 0.70) { const k = snapPush(seg(0.50, 0.70)); out.magDrop = (1 - k) * 1.06; out.magTilt = (1 - k) * 0.16; out.handOut = 1 - k; out.handY = -0.080 * (1 - k); out.handZ = 0.040 * (1 - k); }
       else if (reload < 0.80) { const k = seg(0.70, 0.80); const b = Math.sin(k * Math.PI); out.magDrop = -0.045 * b; out.magTilt = -0.03 * b; out.handY = -0.014 * b; }
       else if (empty) { out.rack = Math.sin(seg(0.80, 0.97) * Math.PI); }
       return out;
@@ -946,9 +949,9 @@ export class PlayerModel {
     if (id === 'ax338') {
       // Accuracy International AX338：扳机护圈前弹匣卡榫，厚重双排/单排盒弹匣直抽直插
       if (reload < 0.10) { out.handOut = 0.12; }
-      else if (reload < 0.32) { const k = sm01(seg(0.10, 0.32)); out.magDrop = k * 1.12; out.magTilt = k * 0.09; out.handOut = k; out.handY = -k * 0.075; out.handZ = k * 0.020; }
+      else if (reload < 0.32) { const k = snapOut(seg(0.10, 0.32)); out.magDrop = k * 1.12; out.magTilt = k * 0.09; out.handOut = k; out.handY = -k * 0.075; out.handZ = k * 0.020; }
       else if (reload < 0.47) { out.magDrop = 1.12; out.magTilt = 0.09; out.magVis = false; out.handOut = 1; out.handY = -0.080; out.handZ = 0.020; }
-      else if (reload < 0.67) { const k = sm01(seg(0.47, 0.67)); out.magDrop = (1 - k) * 1.12; out.magTilt = (1 - k) * 0.09; out.handOut = 1 - k; out.handY = -0.080 * (1 - k); out.handZ = 0.020 * (1 - k); }
+      else if (reload < 0.67) { const k = snapPush(seg(0.47, 0.67)); out.magDrop = (1 - k) * 1.12; out.magTilt = (1 - k) * 0.09; out.handOut = 1 - k; out.handY = -0.080 * (1 - k); out.handZ = 0.020 * (1 - k); }
       else if (reload < 0.75) { const k = seg(0.67, 0.75); out.magDrop = -0.04 * Math.sin(k * Math.PI); }
       else {
         // BUILD 66 1.5：AX-338 任何换弹都严格「先换弹匣 → 再拉栓上膛」；提栓解锁 → 后拉到底(抛壳) → 前推闭锁 → 下压锁紧
@@ -966,9 +969,9 @@ export class PlayerModel {
     if (id === 'aa12') {
       // AA-12 开膛待击 + 大弹鼓：明显重量惯性下沉，垂直拔出/顶入；空仓无挂机钮，需拉顶部拉机柄挂住枪机
       if (reload < 0.12) { out.handOut = 0.15; }
-      else if (reload < 0.38) { const k = sm01(seg(0.12, 0.38)); out.magDrop = k * 1.05; out.handOut = k; out.handY = -k * 0.115; out.handZ = k * 0.015; }
+      else if (reload < 0.38) { const k = snapOut(seg(0.12, 0.38)); out.magDrop = k * 1.05; out.handOut = k; out.handY = -k * 0.115; out.handZ = k * 0.015; }
       else if (reload < 0.54) { out.magDrop = 1.05; out.magVis = false; out.handOut = 1; out.handY = -0.120; out.handZ = 0.015; } // BUILD 67：旧弹鼓抽出后松手丢落地面，再取新弹鼓
-      else if (reload < 0.80) { const k = sm01(seg(0.54, 0.80)); out.magDrop = (1 - k) * 1.05; out.handOut = 1 - k; out.handY = -0.120 * (1 - k); out.handZ = 0.015 * (1 - k); }
+      else if (reload < 0.80) { const k = snapPush(seg(0.54, 0.80)); out.magDrop = (1 - k) * 1.05; out.handOut = 1 - k; out.handY = -0.120 * (1 - k); out.handZ = 0.015 * (1 - k); }
       else if (reload < 0.88) { const k = seg(0.80, 0.88); out.magDrop = 0.04 * Math.sin(k * Math.PI); out.handY = 0.010 * Math.sin(k * Math.PI); }
       else if (empty) { out.rack = sm01(seg(0.88, 0.98)); } // 拉到位后挂住枪机保持不回位
       return out;
@@ -1186,7 +1189,7 @@ export class PlayerModel {
         if (s.vy < 0) { s.vy = -s.vy * 0.26; s.vx *= 0.52; s.vz *= 0.52; s.wx *= 0.48; s.wy *= 0.48; s.wz *= 0.48; }
         if (Math.abs(s.vy) < 0.24) { s.vy = 0; s.vx *= 0.62; s.vz *= 0.62; s.wx *= 0.55; s.wy *= 0.55; s.wz *= 0.55; }
       }
-      _q2.setFromEuler(_v3.set(s.wx * dt, s.wy * dt, s.wz * dt));
+      _eulTmp.set(s.wx * dt, s.wy * dt, s.wz * dt); _q2.setFromEuler(_eulTmp);
       s.mesh.quaternion.multiply(_q2);
       const rem = s.life - s.t, k = rem < 0.45 ? Math.max(0.001, rem / 0.45) : 1;
       s.mesh.scale.set(s.baseS[0] * k, s.baseS[1] * k, s.baseS[2] * k);
@@ -1204,6 +1207,23 @@ export class PlayerModel {
       if (s.active) { out.active++; out.items.push({ id, t: +s.t.toFixed(2), pos: s.mesh.position.toArray().map(v => +v.toFixed(2)), gy: +s.gy.toFixed(2), scale: +s.mesh.scale.x.toFixed(2) }); }
     }
     return out;
+  }
+
+  // ---- BUILD 67.5：DroppedMags 对象池/世界层材质预热（加载页分帧调用，避免首次换弹现场 clone + 编译世界层管线造成冻结） ----
+  prewarmDroppedMags(id) {
+    try {
+      const g = this.guns && this.guns[id]; if (!g || !g.parts || !g.parts.mag || !g.parts.mag.length) return false;
+      this._ensureMagDropPool(id, g.parts.mag);
+      const pool = this._magDropPool && this._magDropPool[id]; if (!pool || !pool.length) return false;
+      const s = pool[0]; s.active = false; s.t = 0; s.mesh.visible = true;
+      s.mesh.position.set(0.34, 1.30, 93.45); s.mesh.quaternion.identity(); s.mesh.scale.set(1, 1, 1);
+      s.mesh.traverse(o => { if (o.isMesh) { o.layers.set(0); o.visible = true; o.frustumCulled = false; } });
+      s.mesh.updateMatrixWorld(true);
+      return true;
+    } catch (e) { return false; }
+  }
+  prewarmDroppedMagsHide(id) {
+    try { const pool = this._magDropPool && this._magDropPool[id]; if (pool) for (const s of pool) { s.mesh.visible = false; s.active = false; } } catch (e) { }
   }
 
   update(dt, player, weapons, visible = true, alive = true, opts = {}) {

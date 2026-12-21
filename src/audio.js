@@ -31,21 +31,41 @@ export class GameAudio {
     this.gunKind = { k50: 'pistol', mp9: 'smg', m890: 'shotgun', vx47: 'rifle', ax338: 'sniper', aa12: 'shotgun', enemy: 'rifle' };
     this.killTiers = ['kill_1', 'kill_2', 'kill_3', 'kill_4', 'kill_5'];
     this.killTierHi = 'kill_5_hi';
-    this.audioVer = '50';
+    this.audioVer = '51';
     this.samples = [
       'pistol_1', 'pistol_2', 'smg_1', 'smg_2', 'rifle_1', 'rifle_2', 'shotgun_1', 'shotgun_2', 'sniper_1', 'sniper_2', 'enemy_1', 'enemy_2',
       'step_1', 'step_2', 'step_3', 'step_4', 'step_5', 'step_6',
       'kill_1', 'kill_2', 'kill_3', 'kill_4', 'kill_5', 'kill_5_hi', 'kill_cello',
       'sfx_hit', 'sfx_head', 'sfx_pickup', 'sfx_level', 'sfx_unlock', 'sfx_ui', 'sfx_deny', 'sfx_equip', 'sfx_magout', 'sfx_magin', 'sfx_bolt', 'sfx_dry', 'sfx_reload', 'sfx_over', 'sfx_wave', 'sfx_pulse', 'sfx_dash', 'sfx_focus', 'sfx_hurt', 'sfx_death',
+      // BUILD 67.5 (v51)：真实 CC0 枪械换弹/拉栓实录（Free Firearms SFX Library, CC0-1.0；见 CREDITS.txt）
+      'mech_pistol_magout', 'mech_pistol_magin', 'mech_pistol_rack',
+      'mech_rifle_magout', 'mech_rifle_magin', 'mech_rifle_rack', 'mech_rifle_boltback', 'mech_rifle_boltclose',
+      'mech_sniper_magout', 'mech_sniper_magin', 'mech_bolt_lift', 'mech_sniper_boltback', 'mech_sniper_boltclose', 'mech_sniper_rack',
+      'mech_drum_out', 'mech_drum_in', 'mech_drum_lock', 'mech_shotgun_shell', 'mech_shotgun_close', 'mech_shotgun_pump',
     ];
     // 外部 CC0 素材加工提示音（VSCO-2 CE 大提琴 / Kenney UI Audio）；击杀确认改为真实钟/鼓/锣 CC0 采样（v38）
     this.sfxMap = {
-      magOut: ['sfx_magout', 1.0], magIn: ['sfx_magin', 1.0], bolt: ['sfx_bolt', 1.0], equip: ['sfx_equip', 1.05],
+      magOut: ['sfx_magout', 1.0], magIn: ['sfx_magin', 1.0], bolt: ['mech_sniper_boltback', 1.15], equip: ['sfx_equip', 1.05],
+      // BUILD 67.5：分枪型真实机械音效（CC0 实录，失败时由 mech() 的 _mechFallback 回退到原有合成音）
+      magOutPistol: ['mech_pistol_magout', 1.30], magInPistol: ['mech_pistol_magin', 1.25], slidePistol: ['mech_pistol_rack', 1.08],
+      magOutRifle: ['mech_rifle_magout', 1.15], magInRifle: ['mech_rifle_magin', 1.18], rackRifle: ['mech_rifle_rack', 1.12], chargeRifle: ['mech_rifle_boltback', 0.88],
+      magOutSniper: ['mech_sniper_magout', 1.15], magInSniper: ['mech_sniper_magin', 1.55],
+      boltLift: ['mech_bolt_lift', 1.22], boltClose: ['mech_sniper_boltclose', 1.08], rackSniper: ['mech_sniper_rack', 0.98],
+      drumOut: ['mech_drum_out', 1.28], drumIn: ['mech_drum_in', 1.12], magLock: ['mech_drum_lock', 1.20], heavyLock: ['mech_sniper_magin', 1.25],
+      shellIn: ['mech_shotgun_shell', 1.20], pump: ['mech_shotgun_pump', 1.05], rackFast: ['mech_rifle_boltclose', 1.05], rackShotgun: ['mech_shotgun_close', 1.08], rackSniperShort: ['mech_sniper_boltclose', 1.05],
       dry: ['sfx_dry', 1.35], hit: ['sfx_hit', 1.15], head: ['sfx_head', 1.25], pickup: ['sfx_pickup', 1.05],
       level: ['sfx_level', 1.25], unlock: ['sfx_unlock', 1.18], ui: ['sfx_ui', 1.45], deny: ['sfx_deny', 1.0],
       reloadDone: ['sfx_reload', 1.12], hurt: ['sfx_hurt', 1.0], pulse: ['sfx_pulse', 1.0], dash: ['sfx_dash', 1.05],
       focus: ['sfx_focus', 1.0], over: ['sfx_over', 1.1], overload: ['sfx_over', 1.1], wave: ['sfx_wave', 1.1], death: ['sfx_death', 1.05],
     };
+    this.mechFallback = {
+      magOutPistol: 'magOut', magInPistol: 'magIn', slidePistol: 'slide',
+      magOutRifle: 'magOut', magInRifle: 'magIn', rackRifle: 'charge', chargeRifle: 'charge',
+      magOutSniper: 'drumOut', magInSniper: 'heavyLock', boltLift: 'boltLift', boltClose: 'bolt', rackSniper: 'bolt',
+      drumOut: 'drumOut', drumIn: 'heavyLock', magLock: 'magLock', heavyLock: 'heavyLock',
+      shellIn: 'shellIn', pump: 'pump', bolt: 'bolt', rackFast: 'boltClose', rackShotgun: 'pump', rackSniperShort: 'boltClose',
+    };
+    this._mechPrewarm = null;
   }
   async load() {
     const out = {};
@@ -546,18 +566,33 @@ export class GameAudio {
     g.gain.setValueAtTime(gain, c.currentTime); g.gain.exponentialRampToValueAtTime(0.0008, c.currentTime + dur);
     o.connect(g); g.connect(dest || this.sfx); o.start(); o.stop(c.currentTime + dur + 0.03);
   }
+  // BUILD 67.5：换弹/拉栓音效预解码结果校验 + 静音节点预热（由加载页 prewarmPipeline 调用；不阻塞主线程）
+  prewarmMech() {
+    if (!this.ctx || !this.ready) return { ok: false, decoded: 0, total: 0 };
+    const names = []; for (const k in this.sfxMap) { const n = this.sfxMap[k][0]; if (this.buffers[n] && !names.includes(n)) names.push(n); }
+    const c = this.ctx, t0 = c.currentTime + 0.012; let n = 0;
+    for (const name of names) {
+      try { const s = c.createBufferSource(); s.buffer = this.buffers[name]; const g = c.createGain(); g.gain.value = 0.0001; s.connect(g); g.connect(this.sfx || this.master); s.start(t0, 0, Math.min(0.03, s.buffer.duration)); n++; } catch (e) { }
+    }
+    this._mechPrewarm = { ok: n > 0, decoded: n, total: names.length, mechSamples: names.filter(x => /^mech_/.test(x)).length, buffers: Object.keys(this.buffers).length };
+    window.__audioPrewarm = this._mechPrewarm;
+    return this._mechPrewarm;
+  }
   mech(kind) {
     const m = this.sfxMap && this.sfxMap[kind];
     const bus = (kind === 'ui' || kind === 'deny') ? (this.uiBus || this.sfx) : this.sfx;
     if (m && this.ready && this.buffers[m[0]]) {
-      const rate = kind === 'ui' ? 0.985 + Math.random() * 0.03 : 0.97 + Math.random() * 0.06;
+      const rate = kind === 'ui' ? 0.985 + Math.random() * 0.03 : 0.975 + Math.random() * 0.05;
       this._playBuffer(m[0], m[1], rate, 0, 0, 0, bus);
       return;
     }
+    // 外部 CC0 素材未加载/解码失败：回退到原有合成机械音（保证离线或加载失败时仍有反馈）
+    if (this.mechFallback && this.mechFallback[kind]) { kind = this.mechFallback[kind]; this.__sampleStats.fallback++; }
     switch (kind) {
       case 'magOut': this._noiseBurst(0.07, 1400, 1.5, 0.22); this._tone(260, 0.05, 0.12, 'square', -80); break;
       case 'magIn': this._noiseBurst(0.05, 2600, 2.0, 0.26); this._tone(420, 0.05, 0.14, 'square', -120); break;
       case 'bolt': this._noiseBurst(0.08, 3200, 2.5, 0.24); this._tone(180, 0.07, 0.12, 'sawtooth', 80); break;
+      case 'boltClose': this._noiseBurst(0.055, 2800, 2.2, 0.26); this._tone(150, 0.06, 0.14, 'square', 40); break;
       case 'equip': this._noiseBurst(0.09, 1800, 1.0, 0.18); this._tone(140, 0.07, 0.12, 'triangle', 40); break;
       case 'dry': this._tone(1500, 0.03, 0.16, 'square'); break;
       case 'hit': this._tone(1500, 0.045, 0.2, 'triangle', -500); break;

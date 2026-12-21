@@ -236,3 +236,25 @@ Built by _audio_work/build_kill_5_hi_v46.py:
   - Performance: merged instanced-prop primitives by material, 72m instanced cells with bounding-sphere culling,
     removed glTF transmission full-scene prepass on generator glass, SSR view transform hoisted, lamp point-light pool (4 desktop / 2 mobile).
   - audioVer bumped to 48; profiles export as BS48-.
+
+18) Build 67.5 — real mechanical reload / bolt / pump SFX (CC0-1.0)
+Source library: Free Firearm Sound Library (Free Firearms SFX Library mirror)
+  https://github.com/buddingmonkey/FreeFirearmsSFXLibrary
+  License: CC0-1.0 (public domain dedication, see repository LICENSE)
+  Original raw master tracks are 192 kHz / 24-bit WAV. Selected events were extracted from the
+  "Master Tracks/<gun>/<take>.wav" files (take map cross-checked against "Master Sheet.xlsx"):
+    mech_pistol_magout.mp3    = 1911 / A_5      mech_pistol_magin.mp3     = 1911 / A_4
+    mech_pistol_rack.mp3      = 1911 / A_24     mech_rifle_magout.mp3     = AR-15 / D_5
+    mech_rifle_magin.mp3      = AR-15 / D_4     mech_rifle_rack.mp3       = AR-15 / D_14
+    mech_rifle_boltback.mp3   = AR-15 / D_9     mech_rifle_boltclose.mp3  = AR-15 / D_11
+    mech_sniper_magout.mp3    = Tikka / W_5     mech_sniper_magin.mp3     = Tikka / W_4
+    mech_bolt_lift.mp3        = Tikka / W_6     mech_sniper_boltback.mp3  = Tikka / W_9
+    mech_sniper_boltclose.mp3 = Tikka / W_12    mech_sniper_rack.mp3      = Tikka / W_16
+    mech_drum_out.mp3         = PPSh / P_7      mech_drum_in.mp3          = PPSh / P_6
+    mech_drum_lock.mp3        = PPSh / P_8      mech_shotgun_shell.mp3    = Model 12 / K_13
+    mech_shotgun_close.mp3    = Model 12 / K_5  mech_shotgun_pump.mp3     = Model 12 / K_4 (open) + K_5 (close, 38 ms gap)
+Processing: _audio_work/build_mech_v51.py — per-event atrim, 45 Hz 1st-order high-pass, 4 ms / 30 ms
+fades, peak-normalised to -1 dBFS, encoded 44.1 kHz stereo 128 kbps MP3. Original 20 files newly added
+to v3/assets/audio/ (mech_*.mp3). Build 67.5 audioVer = 51; runtime keeps the premix key in sfxMap,
+and if a mech_* buffer fails to fetch/decode mech() falls back to the existing synthetic mechanical cues
+(mechFallback map in audio.js), so offline / failed external audio still gives reload feedback.

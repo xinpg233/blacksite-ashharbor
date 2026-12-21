@@ -82,7 +82,7 @@ export const DEFAULT_CROSSHAIR = {
 export const DEFAULT_SETTINGS = {
   sensMouse: 1.0, sensAds: 0.78, sensTouch: 1.0, invertY: false,
   gyro: false, gyroSens: 1.0,
-  fov: 78, volume: 0.8, killVol: 1.0, gunVol: 1.0, enemyVol: 1.0, sfxVol: 1.0, stepVol: 1.0, ambVol: 1.0, uiVol: 1.0, quality: 'high', bloom: true, grain: true, shadow: true, scopeMode: 'pip', dof: true,
+  fov: 78, volume: 0.8, killVol: 1.0, gunVol: 1.0, enemyVol: 1.0, sfxVol: 1.0, stepVol: 1.0, ambVol: 1.0, uiVol: 1.0, quality: 'high', bloom: true, grain: true, shadow: true, scopeMode: 'pip', dof: true, dofStrength: 0.55,
   keys: { ...DEFAULT_KEYS },
   touch: { globalScale: 1.0, stickSize: 1.0, btns: defaultTouchBtns(), hud: defaultTouchHud() },
   crosshair: { ...DEFAULT_CROSSHAIR },
@@ -110,6 +110,7 @@ export function normalizeSettings(raw) {
   s.sensTouch = numIn(raw.sensTouch, 0.2, 3, s.sensTouch);
   s.gyroSens = numIn(raw.gyroSens, 0.2, 3, s.gyroSens);
   s.fov = Math.round(numIn(raw.fov, 60, 100, s.fov));
+  s.dofStrength = numIn(raw.dofStrength, 0, 1, s.dofStrength);
   s.volume = numIn(raw.volume, 0, 1, s.volume);
   for (const k of ['killVol', 'gunVol', 'enemyVol', 'sfxVol', 'stepVol', 'ambVol', 'uiVol']) s[k] = numIn(raw[k], 0, 1.5, 1.0);
   if (['low', 'medium', 'high', 'cinematic'].includes(raw.quality)) s.quality = raw.quality;

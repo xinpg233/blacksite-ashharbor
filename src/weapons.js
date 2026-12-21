@@ -457,26 +457,61 @@ function buildAA12Model() {
   const rotZ = (m, a) => { m.rotation.z = a; return m; };
   const rotX = (m, a) => { m.rotation.x = a; return m; };
   const rotY = (m, a) => { m.rotation.y = a; return m; };
+  // BUILD 66 1.4：AA-12 去大盒子感专用几何辅助 —— 倒角八边棱柱（沿 Z 挤出）与侧面轮廓挤出（真倒角 + 可开减重孔）
+  const chamferPrism = (w, h, len, ch, mat, x, y, z, name, parent = root) => {
+    const hw = w / 2, hh = h / 2, c = Math.min(ch, hw * 0.82, hh * 0.82);
+    const sh = new THREE.Shape();
+    sh.moveTo(-hw + c, -hh); sh.lineTo(hw - c, -hh); sh.lineTo(hw, -hh + c); sh.lineTo(hw, hh - c);
+    sh.lineTo(hw - c, hh); sh.lineTo(-hw + c, hh); sh.lineTo(-hw, hh - c); sh.lineTo(-hw, -hh + c); sh.closePath();
+    const g = new THREE.ExtrudeGeometry(sh, { depth: len, bevelEnabled: false, steps: 1, curveSegments: 2 });
+    g.translate(0, 0, -len / 2); g.translate(x, y, z);
+    return add(g, mat, 0, 0, 0, name, parent);
+  };
+  const sideProfile = (pts, holes, width, bevel, mat, x, y, z, name, parent = root) => {
+    const sh = new THREE.Shape();
+    pts.forEach((q, i) => { if (i === 0) sh.moveTo(q[0], q[1]); else sh.lineTo(q[0], q[1]); });
+    sh.closePath();
+    for (const hp of (holes || [])) {
+      const path = new THREE.Path();
+      hp.forEach((q, i) => { if (i === 0) path.moveTo(q[0], q[1]); else path.lineTo(q[0], q[1]); });
+      path.closePath(); sh.holes.push(path);
+    }
+    const depth = Math.max(0.004, width - 2 * bevel);
+    const g = new THREE.ExtrudeGeometry(sh, { depth, bevelEnabled: bevel > 0, bevelThickness: bevel, bevelSize: bevel, bevelSegments: 2, steps: 1, curveSegments: 2 });
+    g.translate(0, 0, -depth / 2); g.rotateY(-Math.PI / 2); g.translate(x, y, z);
+    return add(g, mat, 0, 0, 0, name, parent);
+  };
 
-  // ---- 1) 方盒机匣（AA-12 标志性的高厚矩形机匣） ----
-  box(0.064, 0.072, 0.46, matGun, 0, 0.050, 0.005, 'AA12_ReceiverBody');
-  box(0.068, 0.030, 0.44, matGun, 0, 0.088, 0.000, 'AA12_UpperReceiver');
-  // BUILD 64 1.3：机匣上下沿 45° 倒角压条（沿边缘反出金属高光，打破纯黑方盒轮廓）
+  // ---- 1) BUILD 66 1.4：倒角收腰机匣（侧面轮廓挤出 + 真 45° 倒角边缘，不再是一块方盒） ----
+  // 侧面轮廓带前后斜切、腰线收束与底部弹鼓井过渡；宽度 0.058 + 2×0.0045 真倒角 = 约 0.067m
+  sideProfile([
+    [-0.228, 0.070], [-0.233, 0.052], [-0.216, 0.023], [-0.186, 0.014],
+    [-0.140, 0.014], [-0.108, 0.021], [-0.070, 0.016], [0.108, 0.016],
+    [0.160, 0.021], [0.192, 0.019], [0.224, 0.033], [0.233, 0.058],
+    [0.228, 0.074], [0.206, 0.086], [0.158, 0.089], [0.106, 0.083],
+    [0.052, 0.086], [-0.006, 0.079], [-0.066, 0.085], [-0.132, 0.084],
+    [-0.192, 0.091], [-0.222, 0.082],
+  ], [], 0.058, 0.0045, matGun, 0, 0, 0, 'AA12_ReceiverBody');
+  // 上机匣防尘盖：八边倒角长条 + 前后斜肩，压住机匣顶部并承接皮卡汀尼导轨
+  // 上机匣防尘盖：哑光聚合物深色窄体 + 两侧露钢倒角压条 + 纵向凹槽（ADS 下不再是一大片反光平面）
+  chamferPrism(0.048, 0.015, 0.408, 0.0062, matPoly, 0, 0.092, -0.004, 'AA12_UpperReceiver');
   for (const sx of [-1, 1]) {
-    const cTop = box(0.0075, 0.009, 0.445, matGun, sx * 0.0308, 0.099, 0.0, 'AA12_ReceiverChamferTop'); cTop.rotation.z = sx * Math.PI / 4;
-    const cMid = box(0.0045, 0.006, 0.455, matSteel, sx * 0.0342, 0.092, 0.002, 'AA12_ReceiverChamferEdge'); cMid.rotation.z = sx * Math.PI / 5;
-    const cBot = box(0.006, 0.008, 0.43, matGun, sx * 0.0295, 0.016, 0.005, 'AA12_ReceiverChamferBot'); cBot.rotation.z = -sx * Math.PI / 4;
+    box(0.006, 0.006, 0.390, matGun, sx * 0.0235, 0.0985, -0.004, 'AA12_UpperChamferRail');
+    box(0.003, 0.003, 0.118, matDark, sx * 0.012, 0.1002, -0.105, 'AA12_UpperVentGroove');
   }
-  // 机匣前/后端斜切端面
-  box(0.060, 0.018, 0.012, matGun, 0, 0.030, 0.228, 'AA12_RearBevel');
-  box(0.060, 0.020, 0.012, matSteel, 0, 0.070, 0.230, 'AA12_RearBevelLower');
-  // 机匣侧面冲压加强筋 / 分块
+  chamferPrism(0.046, 0.011, 0.068, 0.005, matGun, 0, 0.086, -0.207, 'AA12_UpperFrontShoulder');
+  chamferPrism(0.046, 0.010, 0.054, 0.005, matPoly, 0, 0.083, 0.206, 'AA12_UpperRearShoulder');
+  // 后部机匣斜肩与照门底座过渡（ADS 近景收口，遮住平直大端面）
+  box(0.056, 0.018, 0.024, matGun, 0, 0.070, 0.236, 'AA12_RearReceiverCap');
+  // 机匣两侧收腰凹面 + 斜切加强筋（侧视形成明暗收束，削弱大盒子体量）
   for (const sx of [-1, 1]) {
-    box(0.004, 0.010, 0.36, matSteel, sx * 0.0335, 0.072, -0.005, 'AA12_ReceiverRib');
-    box(0.004, 0.008, 0.30, matDark, sx * 0.0330, 0.038, 0.010, 'AA12_ReceiverPanelLine');
-    // 机匣销钉
-    for (const zz of [-0.14, -0.04, 0.10, 0.19]) {
-      const pin = cyl(0.0042, 0.0042, 0.006, 10, matSteel, sx * 0.0342, 0.060, zz, 'AA12_Pin'); pin.rotation.z = Math.PI / 2;
+    box(0.0036, 0.026, 0.145, matDark, sx * 0.0338, 0.048, 0.078, 'AA12_ReceiverWaistRecess');
+    box(0.0042, 0.006, 0.196, matSteel, sx * 0.0342, 0.072, -0.034, 'AA12_ReceiverRib');
+    const wb1 = box(0.0042, 0.007, 0.120, matGun, sx * 0.0342, 0.037, -0.050, 'AA12_ReceiverWaistBevelA'); wb1.rotation.x = sx * 0.045;
+    const wb2 = box(0.0042, 0.006, 0.092, matSteel, sx * 0.0338, 0.060, 0.142, 'AA12_ReceiverWaistBevelB'); wb2.rotation.x = -sx * 0.055;
+    box(0.0036, 0.008, 0.24, matDark, sx * 0.0336, 0.024, 0.020, 'AA12_ReceiverLowerCut');
+    for (const zz of [-0.175, -0.115, -0.040, 0.100, 0.190]) {
+      const pin = cyl(0.0040, 0.0040, 0.006, 10, matSteel, sx * 0.0340, 0.058, zz, 'AA12_Pin'); pin.rotation.z = Math.PI / 2;
     }
   }
   // 右侧抛壳窗（深色凹槽 + 抛壳挡块）
@@ -488,7 +523,7 @@ function buildAA12Model() {
   box(0.032, 0.010, 0.40, matGun, 0, 0.106, -0.005, 'AA12_TopRailBase');
   for (let i = 0; i < 19; i++) box(0.036, 0.006, 0.011, matSteel, 0, 0.1135, -0.185 + i * 0.0205, 'AA12_RailTooth');
   // 机匣前部散热护罩
-  box(0.070, 0.082, 0.015, matGun, 0, 0.052, -0.222, 'AA12_FrontTrunnion');
+  chamferPrism(0.066, 0.078, 0.018, 0.010, matGun, 0, 0.052, -0.221, 'AA12_FrontTrunnion');
   for (const sx of [-1, 1]) for (const yy of [0.032, 0.048, 0.064]) box(0.003, 0.007, 0.028, matDark, sx * 0.031, yy, -0.237, 'AA12_FrontVent');
 
   // ---- 2) 顶部拉机柄（AA-12 独特的长行程顶置拉机柄，换弹/空仓时后拉） ----
@@ -498,14 +533,38 @@ function buildAA12Model() {
   box(0.016, 0.004, 0.016, matSteel, 0, 0.126, 0.030, 'AA12_ChargingLatch', ch);
   root.add(ch);
 
-  // ---- 3) 枪管 / 散热护筒 / 大型霰弹制退器 ----
-  // 粗短散热护筒（多边形八边轮廓 + 环形散热槽）
-  add(new THREE.CylinderGeometry(0.026, 0.027, 0.235, 10), matGun, 0, 0.066, -0.355, 'AA12_BarrelShroud').rotation.x = Math.PI / 2;
-  for (let i = 0; i < 5; i++) {
-    const ring = add(new THREE.TorusGeometry(0.0268, 0.0030, 6, 14), matSteel, 0, 0.066, -0.270 - i * 0.042, 'AA12_ShroudRing'); ring.rotation.y = 0;
-    for (const sx of [-1, 1]) box(0.008, 0.008, 0.022, matDark, sx * 0.0225, 0.066, -0.288 - i * 0.042, 'AA12_ShroudPort');
+  // ---- 3) 枪管 / 分段式散热护木 / 独立枪管套环 / 大型霰弹制退器 ----
+  // 内层枪管与隔热内套
+  add(new THREE.CylinderGeometry(0.0146, 0.0146, 0.302, 14), matSteel, 0, 0.066, -0.372, 'AA12_BarrelInner').rotation.x = Math.PI / 2;
+  add(new THREE.CylinderGeometry(0.0238, 0.0248, 0.235, 10), matDark, 0, 0.066, -0.355, 'AA12_HandguardInnerShroud').rotation.x = Math.PI / 2;
+  // 独立枪管套环（机匣/护木交界 + 护木前端，带锁紧螺栓与真实凸缘）
+  const collarRear = add(new THREE.CylinderGeometry(0.0365, 0.0375, 0.030, 14), matSteel, 0, 0.066, -0.246, 'AA12_BarrelCollar'); collarRear.rotation.x = Math.PI / 2;
+  add(new THREE.TorusGeometry(0.0368, 0.0032, 6, 18), matGun, 0, 0.066, -0.232, 'AA12_BarrelCollarFlange');
+  add(new THREE.TorusGeometry(0.0358, 0.0030, 6, 18), matGun, 0, 0.066, -0.261, 'AA12_BarrelCollarFrontEdge');
+  for (const sx of [-1, 1]) add(new THREE.CylinderGeometry(0.0052, 0.0052, 0.007, 6), matDark, sx * 0.0362, 0.066, -0.246, 'AA12_BarrelCollarBolt').rotation.z = Math.PI / 2;
+  const collarFront = add(new THREE.CylinderGeometry(0.0310, 0.0320, 0.022, 12), matSteel, 0, 0.066, -0.481, 'AA12_BarrelCollarFront'); collarFront.rotation.x = Math.PI / 2;
+  // 三段式八边护木（每段独立壳体，段间留真实散热开口，不再是整根连续圆筒）
+  const hgCenters = [-0.289, -0.369, -0.449], hgLen = 0.064;
+  for (let si = 0; si < hgCenters.length; si++) {
+    const zc = hgCenters[si];
+    const sh = add(new THREE.CylinderGeometry(0.0286, 0.0292, hgLen, 8, 1, true), si === 2 ? matSteel : matGun, 0, 0.066, zc, 'AA12_HandguardSeg' + (si + 1)); sh.rotation.x = Math.PI / 2; sh.rotation.y = 0;
+    // 分段护木两侧 + 顶部散热槽（深色内凹，绕枪管 8 个方位随机布 5 条长槽）
+    const slotAngles = [-1.96, -1.33, -0.66, 0.0, 0.66, 1.33, 1.96];
+    for (let ai = 0; ai < slotAngles.length; ai++) {
+      const a = slotAngles[ai] + (si % 2 ? 0.08 : -0.05), rrS = 0.0297;
+      const sx = Math.cos(a) * rrS, sy = Math.sin(a) * rrS;
+      const slot = box(0.0105, 0.0042, 0.028, matDark, sx, 0.066 + sy, zc + (ai % 2 ? 0.007 : -0.007), 'AA12_HandguardVentSlot');
+      slot.rotation.z = a + Math.PI / 2;
+    }
+    // 分段端环
+    add(new THREE.TorusGeometry(0.0296, 0.0028, 6, 14), matSteel, 0, 0.066, zc - hgLen / 2 + 0.002, 'AA12_ShroudRing');
+    add(new THREE.TorusGeometry(0.0296, 0.0028, 6, 14), matSteel, 0, 0.066, zc + hgLen / 2 - 0.002, 'AA12_ShroudRing');
   }
-  add(new THREE.CylinderGeometry(0.0148, 0.0148, 0.16, 14), matSteel, 0, 0.066, -0.535, 'AA12_Barrel').rotation.x = Math.PI / 2;
+  // 段间金属连接桥（保留通透散热间隙）
+  for (const zz of [-0.329, -0.409]) for (const aa of [-0.9, 0.9, Math.PI]) {
+    const br = box(0.006, 0.007, 0.018, matGun, Math.cos(aa) * 0.026, 0.066 + Math.sin(aa) * 0.026, zz, 'AA12_ShroudBridge'); br.rotation.z = aa + Math.PI / 2;
+  }
+  add(new THREE.CylinderGeometry(0.0148, 0.0148, 0.160, 14), matSteel, 0, 0.066, -0.535, 'AA12_Barrel').rotation.x = Math.PI / 2;
   // 大直径方齿霰弹制退器（三道泄气槽）
   add(new THREE.CylinderGeometry(0.0295, 0.0305, 0.070, 10), matGun, 0, 0.066, -0.595, 'AA12_MuzzleBrake').rotation.x = Math.PI / 2;
   for (let i = 0; i < 3; i++) {
@@ -519,13 +578,17 @@ function buildAA12Model() {
   // BUILD 63：全部鼓体元素统一以 DY=-0.104 / DZ=-0.045 同心（上一轮鼓体 y=-0.112 与鼓面 y=-0.150 错位导致“浮空齿轮”）
   const mag = new THREE.Group(); mag.name = 'P_Mag_AA12_Drum';
   const DY = -0.104, DZ = -0.045;
-  // 供弹塔（机匣底部 0.014 → 弹鼓顶部 DY+0.098=-0.006，真正连成一体）
-  box(0.046, 0.082, 0.132, matPoly, 0, -0.020, DZ, 'AA12_FeedTower', mag);
-  box(0.054, 0.020, 0.118, matGun, 0, 0.008, DZ, 'AA12_FeedCollar', mag);
+  // 供弹塔 → 弹鼓插槽过渡结构（八边倒角塔身 + 宽肩鞍座 + 锁紧压板/加强筋，不再是方盒直插圆鼓）
+  chamferPrism(0.044, 0.080, 0.126, 0.010, matPoly, 0, -0.018, DZ, 'AA12_FeedTower', mag);
+  chamferPrism(0.056, 0.024, 0.122, 0.009, matGun, 0, 0.008, DZ, 'AA12_FeedCollar', mag);
+  chamferPrism(0.102, 0.030, 0.116, 0.014, matPoly, 0, -0.054, DZ, 'AA12_DrumSaddle', mag);
+  chamferPrism(0.088, 0.010, 0.102, 0.007, matGun, 0, -0.068, DZ, 'AA12_DrumSaddlePlate', mag);
   for (const sx of [-1, 1]) {
-    // 供弹塔侧面凹槽 + 锁扣
-    box(0.004, 0.040, 0.070, matDark, sx * 0.0238, -0.020, DZ, 'AA12_FeedSlot', mag);
-    box(0.006, 0.014, 0.022, matSteel, sx * 0.0255, -0.010, DZ + 0.045, 'AA12_FeedLatch', mag);
+    // 供弹塔侧面凹槽 + 锁扣 + 鞍座三角加强筋 + 固定螺栓
+    box(0.004, 0.036, 0.068, matDark, sx * 0.0232, -0.016, DZ, 'AA12_FeedSlot', mag);
+    box(0.006, 0.014, 0.022, matSteel, sx * 0.0255, -0.008, DZ + 0.042, 'AA12_FeedLatch', mag);
+    const gus = box(0.005, 0.032, 0.040, matSteel, sx * 0.036, -0.052, DZ + 0.026, 'AA12_DrumSaddleGusset', mag); gus.rotation.x = sx * 0.35; gus.rotation.z = sx * 0.22;
+    const sb = add(new THREE.CylinderGeometry(0.0052, 0.0052, 0.005, 6), matSteel, sx * 0.046, -0.058, DZ + 0.022, 'AA12_DrumSaddleBolt', mag); sb.rotation.z = Math.PI / 2;
   }
   // 弹鼓主体：轴向沿 X（左右两侧可见大圆盘）
   const drumBody = add(new THREE.CylinderGeometry(0.098, 0.098, 0.082, 30), matPoly, 0, DY, DZ, 'AA12_DrumBody', mag); drumBody.rotation.z = Math.PI / 2;
@@ -556,30 +619,46 @@ function buildAA12Model() {
   for (const sx of [-1, 1]) add(new THREE.TorusGeometry(0.010, 0.0026, 6, 12), matSteel, sx * 0.048, DY + 0.086, DZ, 'AA12_DrumLug', mag).rotation.y = Math.PI / 2;
   root.add(mag);
 
-  // ---- 5) 握把 / 扳机护圈 / 扳机 ----
-  const grip = box(0.040, 0.115, 0.052, matPoly, 0, -0.030, 0.108, 'AA12_Grip');
-  grip.rotation.x = -0.26;
-  box(0.044, 0.032, 0.060, matRubber, 0, 0.014, 0.095, 'AA12_GripNeck');
-  for (let i = 0; i < 4; i++) box(0.0415, 0.004, 0.050, matRubber, 0, -0.045 - i * 0.018, 0.108 + i * 0.005, 'AA12_GripGroove');
-  // 扳机护圈
-  box(0.012, 0.008, 0.090, matPoly, 0, -0.028, 0.036, 'AA12_TriggerGuardBottom');
-  box(0.012, 0.030, 0.008, matPoly, 0, -0.013, 0.080, 'AA12_TriggerGuardFront');
+  // ---- 5) 握把 / 扳机护圈 / 扳机（BUILD 66 1.4：真实后倾角握把组 + 掌托鼓包/指槽/金属底盖）----
+  const gripGrp = new THREE.Group(); gripGrp.name = 'AA12_Grip'; gripGrp.position.set(0, 0.004, 0.078); gripGrp.rotation.x = -0.30; root.add(gripGrp);
+  chamferPrism(0.038, 0.118, 0.046, 0.008, matPoly, 0, -0.062, 0.0, 'AA12_GripCore', gripGrp);
+  box(0.041, 0.050, 0.028, matPoly, 0, -0.028, 0.016, 'AA12_GripPalmSwell', gripGrp);
+  box(0.041, 0.030, 0.020, matRubber, 0, -0.070, 0.014, 'AA12_GripHeel', gripGrp);
+  for (let i = 0; i < 5; i++) {
+    const gr = box(0.0420, 0.0045, 0.048, matRubber, 0, -0.027 - i * 0.018, -0.001, 'AA12_GripGroove', gripGrp); gr.rotation.x = 0.06;
+  }
+  chamferPrism(0.043, 0.010, 0.050, 0.005, matSteel, 0, -0.124, 0.0, 'AA12_GripCap', gripGrp);
+  // 扳机护圈（倒角框）
+  box(0.012, 0.008, 0.088, matPoly, 0, -0.028, 0.040, 'AA12_TriggerGuardBottom');
+  box(0.012, 0.030, 0.008, matPoly, 0, -0.013, 0.082, 'AA12_TriggerGuardFront');
   const trig = box(0.006, 0.030, 0.007, matSteel, 0, 0.000, 0.052, 'AA12_Trigger'); trig.rotation.x = 0.28;
   // 握把底部带环
-  add(new THREE.TorusGeometry(0.012, 0.003, 6, 12), matSteel, 0, -0.092, 0.126, 'AA12_SlingLoop').rotation.y = Math.PI / 2;
+  add(new THREE.TorusGeometry(0.012, 0.003, 6, 12), matSteel, 0, -0.100, 0.122, 'AA12_SlingLoop').rotation.y = Math.PI / 2;
 
-  // ---- 6) 固定聚合物枪托（厚托腮 + 减重镂空 + 橡胶托垫） ----
-  box(0.050, 0.070, 0.150, matPoly, 0, 0.072, 0.300, 'AA12_StockBody');
-  box(0.052, 0.026, 0.120, matPoly, 0, 0.116, 0.305, 'AA12_CheekRest');
-  box(0.036, 0.034, 0.105, matDark, 0, 0.062, 0.352, 'AA12_StockCutout');
-  box(0.056, 0.132, 0.018, matRubber, 0, 0.044, 0.416, 'AA12_ButtPad');
-  // 枪托下斜撑
-  const strut = box(0.030, 0.022, 0.155, matPoly, 0, 0.012, 0.300, 'AA12_StockStrut'); strut.rotation.x = 0.30;
-  box(0.044, 0.026, 0.070, matPoly, 0, 0.020, 0.248, 'AA12_StockJoint');
-  // 托底 QD 孔
-  add(new THREE.CylinderGeometry(0.008, 0.008, 0.058, 10), matSteel, 0, 0.025, 0.405, 'AA12_QD_Socket').rotation.z = Math.PI / 2;
-  // 枪托顶部小贴腮垫 / 品牌凹槽
-  box(0.030, 0.003, 0.045, matGun, 0, 0.131, 0.300, 'AA12_StockBadge');
+  // ---- 6) BUILD 66 1.4：固定聚合物枪托（侧轮廓倒角 + 真减重镂空 + 弧形贴腮垫 + 橡胶托垫/QD 孔） ----
+  sideProfile([
+    [0.214, 0.038], [0.214, 0.082], [0.236, 0.102], [0.274, 0.108],
+    [0.340, 0.111], [0.388, 0.106], [0.414, 0.092], [0.420, 0.056],
+    [0.412, 0.026], [0.388, 0.010], [0.350, 0.010], [0.318, 0.020],
+    [0.300, 0.040], [0.282, 0.054], [0.252, 0.060], [0.228, 0.048],
+  ], [[
+    [0.284, 0.044], [0.306, 0.031], [0.356, 0.030], [0.378, 0.044],
+    [0.378, 0.074], [0.356, 0.088], [0.304, 0.088], [0.280, 0.072],
+  ]], 0.044, 0.0055, matPoly, 0, 0, 0, 'AA12_StockBody');
+  // 贴腮垫：横向弧形聚合物半壳（顶部真弧面，替代方盒）
+  const cheek = add(new THREE.CylinderGeometry(0.026, 0.026, 0.145, 18, 1, false), matPoly, 0, 0.103, 0.314, 'AA12_CheekRest');
+  cheek.rotation.x = Math.PI / 2; cheek.scale.set(0.94, 1, 0.46);
+  const cheekPad = add(new THREE.CylinderGeometry(0.022, 0.022, 0.120, 16, 1, false), matRubber, 0, 0.114, 0.314, 'AA12_CheekPad');
+  cheekPad.rotation.x = Math.PI / 2; cheekPad.scale.set(0.92, 1, 0.34);
+  // 弧形橡胶托垫（倒角厚垫 + 背面弧面）
+  chamferPrism(0.056, 0.126, 0.020, 0.010, matRubber, 0, 0.052, 0.418, 'AA12_ButtPad');
+  const buttArc = add(new THREE.CylinderGeometry(0.082, 0.082, 0.016, 18, 1, false), matRubber, 0, 0.052, 0.424, 'AA12_ButtPadArc');
+  buttArc.rotation.x = Math.PI / 2; buttArc.scale.set(0.30, 1, 0.66);
+  // 枪托下斜撑（倒角杆件 + 金属关节 + 背带/QD 孔）
+  const strut = chamferPrism(0.030, 0.022, 0.155, 0.007, matPoly, 0, 0.012, 0.300, 'AA12_StockStrut'); strut.rotation.x = 0.30;
+  chamferPrism(0.044, 0.028, 0.072, 0.008, matGun, 0, 0.020, 0.248, 'AA12_StockJoint');
+  add(new THREE.CylinderGeometry(0.008, 0.008, 0.058, 10), matSteel, 0, 0.025, 0.406, 'AA12_QD_Socket').rotation.z = Math.PI / 2;
+  box(0.030, 0.003, 0.045, matGun, 0, 0.125, 0.314, 'AA12_StockBadge');
 
   // ---- 7) BUILD 65 1.5：AA-12 现实参考战术机瞄（高塔燕尾座 + 骨架护翼幽灵环 + 风偏鼓轮 + 护翼前柱/氚点） ----
   const aaSights = buildDetailedIronSights({ kind: 'aa12', rearZ: 0.158, frontZ: -0.492, lineY: 0.148, baseRearY: 0.1148, baseFrontY: 0.0925, ringR: 0.0100, tubeR: 0.0029 });
@@ -882,8 +961,9 @@ export class WeaponView {
     if (!this.active) return;
     const rig = this.active, def = rig.def;
     // 收尾计时
-    this.equipT = Math.min(1, this.equipT + dt / 0.34);
-    const eq = 1 - Math.pow(1 - this.equipT, 3);
+    // BUILD 66 1.5：切枪时长 0.34s → 0.30s，quintic ease-out 起止更干脆
+    this.equipT = Math.min(1, this.equipT + dt / 0.30);
+    const eq = 1 - Math.pow(1 - this.equipT, 4.2);
     this.recoil = Math.max(0, this.recoil - dt * 7.5 - this.recoil * dt * 4);
     this.recoilRot = Math.max(0, this.recoilRot - dt * 9 - this.recoilRot * dt * 3);
     if (this.flashT > 0) { this.flashT -= dt; rig.flashGroup.visible = this.flashT > 0 && !!p.alive && this.adsBlend < 0.55; }

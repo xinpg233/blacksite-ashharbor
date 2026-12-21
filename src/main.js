@@ -437,6 +437,29 @@ const DOF_FORCE = /(?:[?&])dofForce=1(?:&|$)/.test((typeof location !== 'undefin
 let DOF_STRONG_OVERRIDE = DOF_STRONG ? 1 : 0;
 const dofStrongOn = () => DOF_STRONG || DOF_STRONG_OVERRIDE > 0;
 function dofEnabled() { return !!(settings.dof && !IS_TOUCH && (settings.quality !== 'low' || DOF_FORCE)); }
+// BUILD 66 1.2：3A 景深 —— 默认克制（只做氛围柔化，不糊中远景/天空/主路），手和枪由独立 viewmodel 通道完全排除
+//  · 设置滑块 0%–100% 线性控制基础强度，持久化到 localStorage；普通 ADS 开镜时平滑淡出归零
+//  · 狙击镜镜内 8× 锐利、镜外柔和散景由 scopeOptics / PIP 叠加层负责（DoF 自动关）
+function dofUserStrength() { const v = Number(settings.dofStrength); return Number.isFinite(v) ? Math.max(0, Math.min(1, v)) : 0.55; }
+function dofBaseStrength() { return settings.quality === 'cinematic' ? 0.62 : 0.52; }
+function dofEffectiveStrength() {
+  if (!dofEnabled()) return 0;
+  if (dofStrongOn()) return 1.65; // 仅 ?dofStrong=1 验收对比演示
+  const ads = weapons ? Math.max(0, Math.min(1, weapons.adsBlend || 0)) : 0;
+  // 普通举镜（红点/全息/机瞄）在 adsBlend 0.08→0.34 之间平滑关闭，避免举镜瞄准时背景虚化
+  let k = Math.max(0, Math.min(1, (ads - 0.08) / 0.26));
+  k = k * k * (3 - 2 * k);
+  return dofBaseStrength() * dofUserStrength() * (1 - k);
+}
+function dofActiveNow() { return dofEnabled() && dofEffectiveStrength() > 0.004; }
+function dofApplyUniforms() {
+  if (!dofPass) return;
+  const on = dofActiveNow();
+  const st = dofEnabled() ? dofEffectiveStrength() : 0;
+  dofPass.enabled = on; if (dofCopyPass) dofCopyPass.enabled = on;
+  dofPass.uniforms.uStrength.value = st;
+  dofPass.uniforms.uMaxBlur.value = dofStrongOn() ? 16.0 : 6.0;
+}
 const DoFShader = {
   uniforms: {
     tDiffuse: { value: null }, tDepth: { value: null },
@@ -454,10 +477,9 @@ const DoFShader = {
     // BUILD 65 1.3：基于准心射线真实对焦距离的物理景深弥散圈（前景 + 后景双向）
     float cocForDist(float d){
       float f = max(uFocus, 0.45);
-      // 前景：焦点前 0.90f 开始起虚，0.26f 达到最大（准心贴在 2m 近物时，贴脸枪模/前景仍柔化）
-      float nearB = 1.0 - smoothstep(f * 0.26, f * 0.90, d);
-      // 后景：焦点后 1.14f 起虚，约 2.25f+7m 达到最大（远楼、海堤与云层被柔和虚化）
-      float farB = smoothstep(f * 1.14, f * 2.25 + 7.0, d);
+      // BUILD 66：焦点附近留足清晰区，只有明显近前景与很远的后景才会被克制柔化
+      float nearB = 1.0 - smoothstep(f * 0.34, f * 0.95, d);
+      float farB = smoothstep(f * 1.35, f * 2.60 + 10.0, d);
       nearB *= mix(1.0, 0.42, uScoped);
       farB *= mix(1.0, 0.32, uScoped);
       return clamp(max(nearB * 0.96, farB), 0.0, 1.0);
@@ -922,7 +944,7 @@ function resize() {
   if (dofPass) {
     const pr = renderer.getPixelRatio();
     dofPass.uniforms.uRes.value.set(Math.round(w * pr), Math.round(h * pr));
-    dofPass.uniforms.uMaxBlur.value = dofStrongOn() ? 16.0 : 8.5; // 弥散圈半径基准回到像素；shader 内再按分辨率缩放
+    dofPass.uniforms.uMaxBlur.value = dofStrongOn() ? 16.0 : 6.0; // BUILD 66：基础弥散圈从 8.5 收敛到 6.0，叠加低 strength 只做克制氛围柔化
   }
   if (bloomPass) bloomPass.resolution.set(w, h);
   if (ssaoPass) ssaoPass.uniforms.res.value.set(composer ? composer.renderTarget1.width : w, composer ? composer.renderTarget1.height : h);
@@ -972,12 +994,7 @@ function applyQuality() {
     gradePass.uniforms.vig.value = cine ? 0.54 : 0.46;
     gradePass.uniforms.warm.value = 1.0;
   }
-  if (dofPass) {
-    // 景深强度按档位：电影档更明显一点，其余克制；低画质/移动端自动关闭
-    dofPass.enabled = dofEnabled(); if (dofCopyPass) dofCopyPass.enabled = dofEnabled();
-    dofPass.uniforms.uStrength.value = settings.dof ? (dofStrongOn() ? 1.65 : (q === 'cinematic' ? 0.78 : 0.68)) : 0;
-    dofPass.uniforms.uMaxBlur.value = dofStrongOn() ? 16.0 : 8.5;
-  }
+  if (dofPass) dofApplyUniforms(); // BUILD 66：景深强度统一由 dofEffectiveStrength() 计算（默认低强度 + 滑块 + ADS 自动关）
   composerOn = q !== 'low' || DOF_FORCE;
   resize();
 }
@@ -1481,7 +1498,7 @@ function currentAmmo() { return combat.ammo[combat.weaponId]; }
 function switchWeapon(id) {
   if (!combat.owned[id]) { showToast(`${WEAPONS[id].short} 尚未解锁（Lv.${WEAPONS[id].unlockLv} 解锁）`); audio.mech('deny'); return; }
   if (id === combat.weaponId) return;
-  combat.weaponId = id; combat.reload = null; combat.equipLock = 0.42; combat.semiLatch = false; combat.bloom = 0;
+  combat.weaponId = id; combat.reload = null; combat.equipLock = 0.30; combat.semiLatch = false; combat.bloom = 0;
   combat.boltAction = null; if (playerModel && playerModel.cancelBolt) playerModel.cancelBolt();
   weapons.setReloading(0);
   weapons.equip(id);
@@ -1528,7 +1545,7 @@ const RELOAD_CUES = {
   k50:   [{ p: 0.14, sfx: 'magOut' }, { p: 0.57, sfx: 'magIn' }, { p: 0.69, sfx: 'tap' }, { p: 0.82, sfx: 'slide', req: 'empty', shake: 0.035 }],
   mp9:   [{ p: 0.12, sfx: 'magOut' }, { p: 0.56, sfx: 'magIn' }, { p: 0.69, sfx: 'tap' }, { p: 0.84, sfx: 'charge', req: 'empty', shake: 0.04 }],
   vx47:  [{ p: 0.15, sfx: 'magOut' }, { p: 0.62, sfx: 'magIn', shake: 0.025 }, { p: 0.73, sfx: 'tap' }, { p: 0.84, sfx: 'charge', req: 'empty', shake: 0.04 }],
-  ax338: [{ p: 0.15, sfx: 'drumOut' }, { p: 0.62, sfx: 'heavyLock', shake: 0.03 }, { p: 0.73, sfx: 'tap' }, { p: 0.78, sfx: 'boltLift', req: 'empty', shake: 0.025 }, { p: 0.86, sfx: 'bolt', req: 'empty', shake: 0.085 }, { p: 0.94, sfx: 'heavyLock', req: 'empty', shake: 0.045 }],
+  ax338: [{ p: 0.15, sfx: 'drumOut' }, { p: 0.62, sfx: 'heavyLock', shake: 0.03 }, { p: 0.73, sfx: 'tap' }, { p: 0.78, sfx: 'boltLift', shake: 0.025 }, { p: 0.86, sfx: 'bolt', shake: 0.085 }, { p: 0.94, sfx: 'heavyLock', shake: 0.045 }],
   aa12:  [{ p: 0.14, sfx: 'drumOut', shake: 0.035 }, { p: 0.64, sfx: 'heavyLock', shake: 0.05 }, { p: 0.80, sfx: 'magLock', shake: 0.065 }, { p: 0.89, sfx: 'charge', req: 'empty', shake: 0.045 }],
 };
 
@@ -3107,6 +3124,7 @@ function syncSettingsUI() {
   set('setStickSize', settings.touch.stickSize); val('valStickSize', '×' + (+settings.touch.stickSize).toFixed(2));
   set('setFov', settings.fov); val('valFov', settings.fov + '°');
   set('setBloom', settings.bloom); set('setGrain', settings.grain); set('setShadow', settings.shadow); set('setDof', settings.dof);
+  { const v = Math.round(dofUserStrength() * 100); set('setDofStrength', v); val('valDofStrength', v + '%'); }
   document.querySelectorAll('#segScopeMode button').forEach(b => b.classList.toggle('on', b.dataset.m === (settings.scopeMode === 'pip' ? 'pip' : 'classic')));
   set('setVolume', settings.volume); val('valVolume', Math.round(settings.volume * 100) + '%');
   for (const [id, vid, key] of [['setKillVol', 'valKillVol', 'killVol'], ['setGunVol', 'valGunVol', 'gunVol'], ['setEnemyVol', 'valEnemyVol', 'enemyVol'], ['setSfxVol', 'valSfxVol', 'sfxVol'], ['setStepVol', 'valStepVol', 'stepVol'], ['setAmbVol', 'valAmbVol', 'ambVol'], ['setUiVol', 'valUiVol', 'uiVol']]) {
@@ -3268,9 +3286,11 @@ function bindSettingsUI() {
     el.addEventListener('change', (e) => { settings[key] = e.target.checked; saveSettings(settings); applyQuality(); });
   }
   { const el = $('setDof'); if (el) el.addEventListener('change', (e) => {
-      settings.dof = e.target.checked; saveSettings(settings);
-      if (dofPass) { dofPass.enabled = dofEnabled(); if (dofCopyPass) dofCopyPass.enabled = dofEnabled(); dofPass.uniforms.uStrength.value = settings.dof ? (dofStrongOn() ? 1.65 : (settings.quality === 'cinematic' ? 0.78 : 0.68)) : 0; dofPass.uniforms.uMaxBlur.value = dofStrongOn() ? 16.0 : 8.5; }
-      showToast('景深效果：' + (settings.dof ? '开（低强度）' : '关')); audio.mech('ui');
+      settings.dof = e.target.checked; saveSettings(settings); syncSettingsUI(); dofApplyUniforms();
+      showToast('景深效果：' + (settings.dof ? '开 · ' + Math.round(dofUserStrength() * 100) + '%' : '关')); audio.mech('ui');
+    }); }
+  { const el = $('setDofStrength'); if (el) el.addEventListener('input', () => {
+      settings.dofStrength = Math.max(0, Math.min(1, (+el.value || 0) / 100)); saveSettings(settings); syncSettingsUI(); dofApplyUniforms();
     }); }
   document.querySelectorAll('#segScopeMode button').forEach(b => b.addEventListener('click', () => {
     settings.scopeMode = b.dataset.m === 'pip' ? 'pip' : 'classic'; saveSettings(settings); syncSettingsUI();
@@ -3774,6 +3794,7 @@ function updateDoF(dt) {
   window.__dofRayTarget = target;
 }
 
+let vmWallCur = 0, vmWallTarget = 0;
 function updatePlaying(dt) {
   updateRainShelter(dt);
   combat.clock += dt;
@@ -3794,7 +3815,27 @@ function updatePlaying(dt) {
     sprinting: combat.sprinting, alive: player.hp > 0,
   });
   if (weapons) weapons.scopeClassic = settings.scopeMode !== 'pip';
-  if (playerModel && playerModel.loaded) playerModel.update(dt, player, weapons, true, player.hp > 0, { firstPerson: true, lookDX: lookDelta.x, lookDY: lookDelta.y, reloadState: combat.reload });
+  // BUILD 66 1.1：轻量贴墙收枪避让 —— 水平前方射线检测枪管长度内的墙体，越近越把枪身向上/向后收回，避免贴墙时整支枪插进墙里
+  {
+    let wallD = 4.0;
+    try {
+      const ox = camera.position.x, oy = camera.position.y, oz = camera.position.z;
+      const fdx = -Math.sin(player.yaw), fdz = -Math.cos(player.yaw);
+      const cols = (world && world.colliders) || [];
+      wallD = Math.min(wallD, raycastWorld(cols, ox, oy - 0.16, oz, fdx, 0, fdz, 4.0));
+      wallD = Math.min(wallD, raycastWorld(cols, ox, Math.max(0.35, oy - 0.52), oz, fdx, 0, fdz, 4.0));
+    } catch (e) { }
+    let wallTarget = 0;
+    const WALL_FAR = 1.18, WALL_NEAR = 0.20;
+    if (wallD < WALL_FAR) { let k = Math.max(0, Math.min(1, (WALL_FAR - wallD) / (WALL_FAR - WALL_NEAR))); wallTarget = k * k * (3 - 2 * k); }
+    vmWallTarget = wallTarget;
+    vmWallCur += (vmWallTarget - vmWallCur) * (1 - Math.exp(-dt * 18));
+    if (vmWallCur < 0.002 && wallTarget === 0) vmWallCur = 0;
+    window.__wallDebug = { wallDist: +wallD.toFixed(2), target: +wallTarget.toFixed(2), amount: +vmWallCur.toFixed(2), active: vmWallCur > 0.03 };
+  }
+  if (playerModel && playerModel.loaded) playerModel.update(dt, player, weapons, true, player.hp > 0, { firstPerson: true, lookDX: lookDelta.x, lookDY: lookDelta.y, reloadState: combat.reload, wallAvoid: vmWallCur });
+  if (weapons && playerModel) window.__equipDebug = { weapon: weapons.activeId, t: +(weapons.equipT || 0).toFixed(3), eq: +(playerModel._equipEq || 0).toFixed(3), action: +(playerModel._equipAction || 0).toFixed(3), crisp: true, dur: 0.30 };
+  { const mm = playerModel && playerModel._lastMech; window.__reloadDebug = { weapon: weapons.activeId, active: !!(combat.reload), kind: combat.reload ? combat.reload.kind : null, empty: combat.reload ? !!combat.reload.empty : false, phase: playerModel ? +(playerModel._lastReload || 0).toFixed(3) : 0, boltAnim: !!(playerModel && playerModel.boltActive), mech: mm ? { magDrop: +mm.magDrop.toFixed(3), magVis: !!mm.magVis, emptyBoltLift: +mm.emptyBoltLift.toFixed(3), emptyBoltPull: +mm.emptyBoltPull.toFixed(3), rack: +mm.rack.toFixed(3), pump: +mm.pump.toFixed(3), handOut: +(mm.handOut || 0).toFixed(3) } : null, order: 'magFirst_thenBolt' }; }
   lookDelta.x = 0; lookDelta.y = 0;
 
   // 敌人（时缓影响世界）
@@ -3933,8 +3974,9 @@ function render(now) {
   if (audio && audio.updateListener) { try { audio.updateListener(camera); } catch (e) { } }
   const _scopeKind = updateScopeView(now || performance.now());
   const _scopeOn = !!_scopeKind;
-  // BUILD 61：经典缩放与画中画主相机都只渲染 layer0 世界；画中画另叠 vmCam(layer2) + 圆形 8× 镜片
-  if (_scopeOn) camera.layers.disable(2); else camera.layers.enable(2);
+  // BUILD 66 1.1：世界（layer 0）永远单独渲染；viewmodel（layer 2）在全部后处理完成后清深度独立叠加，
+  // 保证任何贴墙角度枪身/手臂都不被墙体深度裁切，也不会被景深/SSAO/SSR 等世界后处理模糊或污染深度纹理。
+  camera.layers.disable(2);
   renderer.clear();
   if (composer && composerOn) {
     camera.updateMatrixWorld(true);
@@ -3944,13 +3986,18 @@ function render(now) {
     const sceneDepthTex = composer.renderTarget1.depthTexture;
     if (gradePass) gradePass.uniforms.time.value = now * 0.001;
     if (dofPass) {
-      dofPass.enabled = dofEnabled();
-      if (dofCopyPass) dofCopyPass.enabled = dofEnabled();
+      const dofStr = dofEffectiveStrength();
+      const dofOn = dofActiveNow();
+      dofPass.enabled = dofOn;
+      if (dofCopyPass) dofCopyPass.enabled = dofOn;
       dofPass.uniforms.tDepth.value = sceneDepthTex;
       dofPass.uniforms.uFocus.value = dofFocusCur;
       dofPass.uniforms.uNear.value = camera.near; dofPass.uniforms.uFar.value = camera.far;
-      dofPass.uniforms.uScoped.value = (weapons && weapons.adsBlend > 0.5) ? 1 : 0;
-      window.__dofDebug = { enabled: dofEnabled(), focus: +dofFocusCur.toFixed(2), target: +dofFocusTarget.toFixed(2), strength: +(dofPass.uniforms.uStrength.value || 0).toFixed(2), strongDemo: dofStrongOn(), force: DOF_FORCE };
+      const adsNow = weapons ? (weapons.adsBlend || 0) : 0;
+      dofPass.uniforms.uScoped.value = adsNow > 0.5 ? 1 : 0;
+      dofPass.uniforms.uStrength.value = dofEnabled() ? dofStr : 0;
+      dofPass.uniforms.uMaxBlur.value = dofStrongOn() ? 16.0 : 6.0;
+      window.__dofDebug = { enabled: dofEnabled(), active: dofOn, focus: +dofFocusCur.toFixed(2), target: +dofFocusTarget.toFixed(2), strength: +dofStr.toFixed(3), userStrength: +dofUserStrength().toFixed(2), maxBlur: dofStrongOn() ? 16 : 6, viewmodelExcluded: true, adsBlend: +adsNow.toFixed(2), strongDemo: dofStrongOn(), force: DOF_FORCE };
     }
     if (ssaoPass) {
       if (world && world.waveTex) ssaoPass.uniforms.tWave.value = world.waveTex;
@@ -3985,6 +4032,21 @@ function render(now) {
     composer.render();
   } else {
     renderer.render(scene, camera);
+  }
+  // BUILD 66 1.1：普通视角独立 viewmodel 通道 —— 清深度后只渲染 layer2 枪模/手臂，任何贴墙角度不穿墙、
+  // 不参与 DoF / 世界后处理；经典狙击镜隐藏枪模，画中画由下方 PIP 通道统一叠 vmCam。
+  if (!_scopeOn) {
+    if (playerModel && playerModel.root && playerModel.root.visible) {
+      const prevAuto = renderer.autoClear, prevShadowAuto = renderer.shadowMap.autoUpdate, prevBg = scene.background;
+      const prevMask = camera.layers.mask;
+      renderer.autoClear = false; renderer.shadowMap.autoUpdate = false; scene.background = null;
+      renderer.setRenderTarget(null);
+      renderer.clearDepth();
+      camera.layers.set(2);
+      renderer.render(scene, camera);
+      camera.layers.mask = prevMask;
+      scene.background = prevBg; renderer.shadowMap.autoUpdate = prevShadowAuto; renderer.autoClear = prevAuto;
+    }
   }
   // BUILD 55：狙击开镜画中画
   //  ① 主画面已是 1× 未放大世界；用 vmCam(FOV46) 把长在枪上的枪身/护木/手套叠加到 1× 周边（不参与放大）
@@ -4325,6 +4387,7 @@ async function boot() {
     if (params.get('autostart') === '1') { try { audio.unlock(); } catch (e) { } startGame(); }
     else if (params.get('skipintro') !== '1') { startOpening(); }
     if (FREEZE) { try { stepGame(0.016, performance.now()); } catch (e) { console.error(e); } }
+    window.__build = 'BUILD 66'; window.__renderDebug = { viewmodelLayer: 2, worldLayer: 0, depthClearBetween: true, viewmodelPostProcessed: false, viewmodelPostProcessedNote: 'viewmodel overlay after DoF/SSAO/SSR/grade (always sharp, never clips on walls)' };
     window.__ready = true;
     // 调试 / 自动化接口
     window.__game = {
@@ -4348,7 +4411,7 @@ async function boot() {
       get dofPass() { return dofPass; }, get scopeClassic() { return settings.scopeMode !== 'pip'; }, get scopeDebug() { return window.__scopeDebug; }, get dofDebug() { return window.__dofDebug; },
       get devColliderOn() { return devColliderOn; },
       setDevCollider(v) { devColliderOn = !!v; try { world.setColliderDebug(devColliderOn); } catch (e) { } const dc = $('devCollider'); if (dc) { dc.textContent = '显示碰撞体线框：' + (devColliderOn ? '开' : '关'); dc.classList.toggle('on', devColliderOn); } },
-      setDofStrong(k) { DOF_STRONG_OVERRIDE = Math.max(0, Math.min(3, +k || 0)); if (dofPass) { dofPass.uniforms.uStrength.value = dofEnabled() ? (dofStrongOn() ? 1.65 : (settings.quality === 'cinematic' ? 0.78 : 0.68)) : 0; dofPass.uniforms.uMaxBlur.value = dofStrongOn() ? 16.0 : 8.5; } },
+      setDofStrong(k) { DOF_STRONG_OVERRIDE = Math.max(0, Math.min(3, +k || 0)); dofApplyUniforms(); },
       spawnImpactFx, impactKindAt, spawnDust, spawnChips, spawnStreaks, spawnSpark,
       get touchDebug() { return { editing: editingLayout, sel: layoutSel ? { ...layoutSel } : null, hud: settings.touch.hud, btns: settings.touch.btns }; },
     };

@@ -8,7 +8,7 @@
 // ============================================================
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { buildFPGloves, buildFPSleeve, collapseOriginalHands, stripOriginalForearms, decorateFPArms } from './fp_hands.js?v=65';
+import { buildFPGloves, buildFPSleeve, collapseOriginalHands, stripOriginalForearms, decorateFPArms } from './fp_hands.js?v=66';
 
 const V3 = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -862,9 +862,9 @@ export class PlayerModel {
     } else if (id === 'ax338') {
       const q = reload < 0.75 ? 0 : clamp((reload - 0.75) / 0.25, 0, 1);
       const bl = Math.sin(q * Math.PI);
-      // AX-338：枪口微抬、向右下倾，扳机护圈前弹匣卡榫抽重匣；空仓阶段随提栓/后拉联动
-      p.x = 0.074 * env; p.y = 0.002 * env; p.z = 0.030 * env;
-      p.pitch = 0.18 * env + bl * 0.06; p.yaw = 0.30 * env; p.roll = 0.54 * env + bl * 0.14;
+      // AX-338：枪身向画面中上方收拢并侧倾，让弹匣井与拉栓手部都处于可见区域；换弹后半段随提栓/后拉联动
+      p.x = -0.112 * env; p.y = 0.104 * env; p.z = 0.048 * env;
+      p.pitch = 0.20 * env + bl * 0.06; p.yaw = 0.31 * env; p.roll = 0.46 * env + bl * 0.14;
     } else if (id === 'aa12') {
       const bounce = pulse(0.74, 0.92) * 0.035;
       // AA-12：整枪沉甸甸下坠，插入弹鼓有惯性回弹
@@ -943,8 +943,8 @@ export class PlayerModel {
       else if (reload < 0.47) { out.magDrop = 1.12; out.magTilt = 0.09; out.magVis = false; out.handOut = 1; out.handY = -0.080; out.handZ = 0.020; }
       else if (reload < 0.67) { const k = sm01(seg(0.47, 0.67)); out.magDrop = (1 - k) * 1.12; out.magTilt = (1 - k) * 0.09; out.handOut = 1 - k; out.handY = -0.080 * (1 - k); out.handZ = 0.020 * (1 - k); }
       else if (reload < 0.75) { const k = seg(0.67, 0.75); out.magDrop = -0.04 * Math.sin(k * Math.PI); }
-      else if (empty) {
-        // 提栓解锁 → 后拉到底(抛壳) → 前推闭锁 → 下压锁紧
+      else {
+        // BUILD 66 1.5：AX-338 任何换弹都严格「先换弹匣 → 再拉栓上膛」；提栓解锁 → 后拉到底(抛壳) → 前推闭锁 → 下压锁紧
         const q = seg(0.75, 1.0);
         if (q < 0.12) { out.emptyBoltLift = sm01(q / 0.12); }
         else if (q < 0.46) { out.emptyBoltLift = 1; out.emptyBoltPull = sm01((q - 0.12) / 0.34); }
@@ -969,7 +969,7 @@ export class PlayerModel {
     return out;
   }
 
-  _animateGunRig(g, reload, boltPull, boltLift, dt, fp, ads = 0, rstate = null) {
+  _animateGunRig(g, reload, boltPull, boltLift, dt, fp, ads = 0, rstate = null, equipRack = 0, equipLift = 0, equipPump = 0) {
     const P = g.parts; if (!P) return;
     const id = g.def.id;
     const isBoltGun = g.def.mode === 'bolt';
@@ -977,6 +977,7 @@ export class PlayerModel {
       for (const p of P[cat]) { p.o.position.copy(p.base); p.o.quaternion.copy(p.baseQ); p.o.scale.copy(p.baseS); p.o.visible = true; }
     }
     const mech = this._reloadMechanic(id, reload, rstate);
+    this._lastMech = mech; this._lastReload = reload;
     const empty = !!(rstate && rstate.empty);
 
     // 弹匣/弹鼓：每把枪不同的拔出方向、倾斜、拍底与延迟节奏
@@ -1001,24 +1002,25 @@ export class PlayerModel {
       }
     }
     // 枪机 / 套筒 / 泵动护木 / 顶部拉机柄
-    const rackTotal = Math.max(mech.rack, mech.slideK, mech.emptyBoltPull, boltPull);
+    // BUILD 66 1.5：切枪 Equip 驱动一次简短清脆的拉栓/拉机柄/泵动/检视脉冲
+    const rackTotal = Math.max(mech.rack, mech.slideK, mech.emptyBoltPull, boltPull, equipRack);
     for (const p of P.bolt) {
       const n = p.name;
       const sniper = /Sniper_Bolt/i.test(n);
       const travel = sniper ? 0.080 : (p.o.name === 'SyntheticSlide' ? 0.040 : (id === 'aa12' ? 0.064 : 0.056));
       p.o.position.z = p.base.z + rackTotal * travel;
       if (sniper || /BoltKnob|Sniper_Bolt/i.test(n)) {
-        const lift = Math.max(boltLift, mech.emptyBoltLift, mech.rack * 0.42, 0);
+        const lift = Math.max(boltLift, mech.emptyBoltLift, equipLift, mech.rack * 0.42, 0);
         _q.setFromAxisAngle(_v3.set(0, 0, 1), -0.68 * lift);
         p.o.quaternion.copy(p.baseQ).multiply(_q);
       }
     }
-    const pumpTotal = Math.max(mech.pump, 0);
+    const pumpTotal = Math.max(mech.pump || 0, equipPump || 0);
     for (const p of P.pump) p.o.position.z = p.base.z + pumpTotal * 0.095;
 
     // AX-338 抛壳：仅拉栓过半抛出，尺寸为真实 .338 比例，小抛物线 + 翻转
     if (g.ejectCasing) {
-      if (empty && id === 'ax338' && rstate && rstate._ejected && !rstate._ejectFired) { rstate._ejectFired = true; g.ejectCasing.visible = true; g.ejectT = 0; }
+      if (id === 'ax338' && rstate && rstate._ejected && !rstate._ejectFired) { rstate._ejectFired = true; g.ejectCasing.visible = true; g.ejectT = 0; }
       if (g.ejectT !== undefined && g.ejectT >= 0) {
         g.ejectT += dt;
         const u = g.ejectT / 0.50;
@@ -1072,9 +1074,9 @@ export class PlayerModel {
           const knobT = new THREE.Vector3(0.012, 0.150, 0.030 + rackTotal * 0.064);
           rp.lerp(knobT, reach * 0.94);
           re.set(at.rx - reach * 0.14, at.ry - reach * 0.18, at.rz + reach * 0.12);
-        } else if (id === 'ax338' && ((boltPull > 0.01 || boltLift > 0.01) || (empty && reload > 0.76))) {
-          // BUILD 64 1.4：AX-338 拉栓——右手离开握把按到右侧栓柄球头，随提栓/后拉/前推/下压全程联动
-          const bl = Math.max(boltPull, mech.emptyBoltPull), lf = Math.max(boltLift, mech.emptyBoltLift);
+        } else if (id === 'ax338' && (boltPull > 0.01 || boltLift > 0.01 || mech.emptyBoltPull > 0.01 || mech.emptyBoltLift > 0.01 || equipRack > 0.01 || equipLift > 0.01)) {
+          // BUILD 66 1.5：AX-338 拉栓/切枪检视——右手离开握把按到右侧栓柄球头，随提栓/后拉/前推/下压全程联动
+          const bl = Math.max(boltPull, mech.emptyBoltPull, equipRack), lf = Math.max(boltLift, mech.emptyBoltLift, equipLift);
           const grab = clamp(Math.max(bl, lf), 0, 1);
           const kn = g.root.getObjectByName('Sniper_BoltKnob');
           if (kn) {
@@ -1145,8 +1147,14 @@ export class PlayerModel {
     const ads = adsRaw * adsRaw * (3 - 2 * adsRaw);
     const reload = clamp(ws.reloadAmt || 0, 0, 1);
     const sprint = clamp(ws.sprintDip || 0, 0, 1);
-    const equip = ws.equipT === undefined ? 1 : ws.equipT;
-    const eq = 1 - Math.pow(1 - equip, 3);
+    const equip = clamp(ws.equipT === undefined ? 1 : ws.equipT, 0, 1);
+    const eq = 1 - Math.pow(1 - equip, 4.2); // BUILD 66：切枪更快起势+干脆收止（避免线性平移拖沓）
+    const _eqK = clamp((equip - 0.10) / 0.66, 0, 1);
+    const equipAction = (equip > 0.001 && equip < 0.999) ? Math.sin(_eqK * Math.PI) * (1 - 0.18 * _eqK) : 0;
+    const equipRack = def.id === 'm890' ? 0 : equipAction;
+    const equipPump = def.id === 'm890' ? equipAction : 0;
+    const equipLift = def.mode === 'bolt' ? equipAction : 0;
+    this._equipAction = equipAction; this._equipEq = eq;
     const ph = player.bobPhase || 0;
 
     // 身体起伏 / 下蹲
@@ -1209,7 +1217,7 @@ export class PlayerModel {
       }
       if (this.boltT >= this.boltDur) { this.boltActive = false; this.boltT = 0; boltPull = 0; boltLift = 0; }
     }
-    this._animateGunRig(g, reload, boltPull, boltLift, dt, fp, ads, rstate);
+    this._animateGunRig(g, reload, boltPull, boltLift, dt, fp, ads, rstate, equipRack, equipLift, equipPump);
     // BUILD 65 1.5：取消 AA-12 开镜隐藏机匣的 U 槽孤岛做法；改用真实幽灵环+护翼+前柱，保留机匣/导轨纵深透视
 
     // 后坐力弹簧
@@ -1222,12 +1230,14 @@ export class PlayerModel {
     const ht = this._hipTune || { x: 0, y: 0, z: 0, yaw: 0 };
     const boltAmt = boltPull;
     const rpk = hipF;
-    const hx = hp[0] + bobX + this._lookSwayX * 0.25 + rp.x * rpk + ht.x * hipF + sprint * 0.036 + boltAmt * 0.020 - (def.mode === 'bolt' ? boltAmt * 0.105 : 0);
-    const hy = hp[1] + bobY + breatheY - (1 - eq) * 0.24 - sprint * 0.100 + rp.y * rpk - (player.landDip || 0) * 0.05 + ht.y * hipF - boltAmt * 0.022 + (def.mode === 'bolt' ? boltAmt * 0.030 : 0);
-    const hz = hp[2] + rPosZ - sprint * 0.020 + rp.z * rpk + ht.z * hipF + boltAmt * 0.014;
-    const hipPitch = def.hipRot[0] + this._lookSwayY * 0.9 - sprint * 0.50 + rp.pitch * rpk - (1 - eq) * 0.55 + boltAmt * 0.055;
-    const hipYaw = def.hipRot[1] + this._lookSwayX * 1.0 + sprint * 0.24 + rp.yaw * rpk + ht.yaw * hipF - boltAmt * 0.075 + (def.mode === 'bolt' ? boltAmt * 0.12 : 0);
-    const hipRoll = def.hipRot[2] - this._lookSwayX * 0.6 - sprint * 0.32 + rp.roll * rpk - this._strafeRoll + boltAmt * 0.12 + (def.mode === 'bolt' ? boltAmt * 0.20 : 0);
+    // BUILD 66 1.5：Equip 起始从右下方快速弹起 + 中段伴随拉栓/拉机柄/上膛的小幅上抬与检视倾角，末段 quintic 缓出干脆锁定
+    const eqRise = 1 - eq;
+    const hx = hp[0] + bobX + this._lookSwayX * 0.25 + rp.x * rpk + ht.x * hipF + sprint * 0.036 + boltAmt * 0.020 - (def.mode === 'bolt' ? boltAmt * 0.105 : 0) + eqRise * 0.060 + equipAction * 0.010;
+    const hy = hp[1] + bobY + breatheY - eqRise * 0.24 - sprint * 0.100 + rp.y * rpk - (player.landDip || 0) * 0.05 + ht.y * hipF - boltAmt * 0.022 + (def.mode === 'bolt' ? boltAmt * 0.030 : 0) + equipAction * 0.014;
+    const hz = hp[2] + rPosZ - sprint * 0.020 + rp.z * rpk + ht.z * hipF + boltAmt * 0.014 + eqRise * 0.042 + equipAction * 0.022;
+    const hipPitch = def.hipRot[0] + this._lookSwayY * 0.9 - sprint * 0.50 + rp.pitch * rpk - eqRise * 0.55 + boltAmt * 0.055 + equipAction * (def.mode === 'bolt' ? 0.115 : 0.082);
+    const hipYaw = def.hipRot[1] + this._lookSwayX * 1.0 + sprint * 0.24 + rp.yaw * rpk + ht.yaw * hipF - boltAmt * 0.075 + (def.mode === 'bolt' ? boltAmt * 0.12 : 0) - equipAction * 0.072;
+    const hipRoll = def.hipRot[2] - this._lookSwayX * 0.6 - sprint * 0.28 + rp.roll * rpk - this._strafeRoll + boltAmt * 0.12 + (def.mode === 'bolt' ? boltAmt * 0.20 : 0) + equipAction * 0.115;
 
     // ADS 位姿：把 adsLocal 瞄具中心精确对齐到相机中心（考虑摆动/后坐）
     const adsEuler = new THREE.Euler(this._lookSwayY * 0.55 + rRotX * 0.4, this._lookSwayX * 0.50 + rRotY, 0, 'YXZ');
@@ -1241,13 +1251,22 @@ export class PlayerModel {
     const rx = lerp(hipPitch, adsPitch, ads), ry = lerp(hipYaw, adsYaw, ads), rz = lerp(hipRoll, adsRoll, ads);
     // BUILD 55：狙击画中画开镜时枪身略向右下偏移，让护木/机匣/右手出现在大圆镜片右下的 1× 周边里（镜片内仍为纯净 8× 世界）
     if (def.sight === 'scope' && ads > 0.001 && ws.scopeClassic === false) { px += 0.050 * ads; py -= 0.042 * ads; }
+    // BUILD 66 1.1：贴墙收枪避让（轻量后收 + 微抬，ADS 时减弱 72% 避免明显偏离瞄点）
+    const wav = clamp(opts.wallAvoid || 0, 0, 1) * (1 - ads * 0.72);
+    if (wav > 0.0001) {
+      px -= 0.052 * wav; py += 0.074 * wav; pz += 0.150 * wav;
+      const rx2 = rx + 0.165 * wav, ry2 = ry - 0.105 * wav, rz2 = rz + 0.095 * wav;
+      g.root.position.set(px, py, pz);
+      g.root.rotation.set(rx2, ry2, rz2, 'YXZ');
+    } else {
+      g.root.position.set(px, py, pz);
+      g.root.rotation.set(rx, ry, rz, 'YXZ');
+    }
 
     if (fp) {
       // 枪挂点放到相机眼位，跟随视角俯仰/侧倾；枪模自身再做腰射/ADS/后坐/换弹动作
       this.gunMount.position.set(0, eyeY, -0.19); // 与 updateCamera 的 0.19m 前移同步，保证 ADS 准星仍严格居中
       this.gunMount.rotation.set(player.pitch, 0, this._strafeRoll * 0.55, 'YXZ');
-      g.root.position.set(px, py, pz);
-      g.root.rotation.set(rx, ry, rz, 'YXZ');
     } else {
       // 后备第三人称（调试用）
       this.gunMount.position.set(0.155, 1.32, -0.305);

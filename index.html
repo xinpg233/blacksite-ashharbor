@@ -907,7 +907,7 @@ body.touch #banner{top:calc(48px + var(--safe-t))}
   setTimeout(function(){ try{ var t=document.getElementById('loadText'); if(t && !window.__ready && t.textContent.indexOf('出错')<0){ t.textContent='加载较慢，请检查网络（点此刷新重试）'; t.style.cursor='pointer'; t.onclick=function(){ location.reload(); }; } }catch(e){} }, 20000);
 })();
 </script>
-<script type="importmap">{"imports":{"three":"./vendor/three.module.js","three/addons/":"./vendor/jsm/","app/world":"./src/world.js?v=65","app/weapons":"./src/weapons.js?v=65","app/player":"./src/player.js?v=65","app/enemies":"./src/enemies.js?v=65","app/audio":"./src/audio.js?v=65","app/settings":"./src/settings.js?v=65","addons/postprocessing/MaskPass.js":"./vendor/jsm/postprocessing/MaskPass.js","addons/postprocessing/Pass.js":"./vendor/jsm/postprocessing/Pass.js","addons/postprocessing/ShaderPass.js":"./vendor/jsm/postprocessing/ShaderPass.js","addons/shaders/CopyShader.js":"./vendor/jsm/shaders/CopyShader.js","addons/shaders/LuminosityHighPassShader.js":"./vendor/jsm/shaders/LuminosityHighPassShader.js","addons/shaders/OutputShader.js":"./vendor/jsm/shaders/OutputShader.js","addons/utils/BufferGeometryUtils.js":"./vendor/jsm/utils/BufferGeometryUtils.js","addons/utils/SkeletonUtils.js":"./vendor/jsm/utils/SkeletonUtils.js"}}</script>
+<script type="importmap">{"imports":{"three":"./vendor/three.module.js","three/addons/":"./vendor/jsm/","app/world":"./src/world.js?v=66","app/weapons":"./src/weapons.js?v=66","app/player":"./src/player.js?v=66","app/enemies":"./src/enemies.js?v=66","app/audio":"./src/audio.js?v=66","app/settings":"./src/settings.js?v=66","addons/postprocessing/MaskPass.js":"./vendor/jsm/postprocessing/MaskPass.js","addons/postprocessing/Pass.js":"./vendor/jsm/postprocessing/Pass.js","addons/postprocessing/ShaderPass.js":"./vendor/jsm/postprocessing/ShaderPass.js","addons/shaders/CopyShader.js":"./vendor/jsm/shaders/CopyShader.js","addons/shaders/LuminosityHighPassShader.js":"./vendor/jsm/shaders/LuminosityHighPassShader.js","addons/shaders/OutputShader.js":"./vendor/jsm/shaders/OutputShader.js","addons/utils/BufferGeometryUtils.js":"./vendor/jsm/utils/BufferGeometryUtils.js","addons/utils/SkeletonUtils.js":"./vendor/jsm/utils/SkeletonUtils.js"}}</script>
 </head>
 <body>
 <div id="app">
@@ -1119,9 +1119,10 @@ body.touch #banner{top:calc(48px + var(--safe-t))}
                   <div class="row"><label>泛光 Bloom</label><input type="checkbox" id="setBloom"></div>
                   <div class="row"><label>胶片颗粒 / 调色</label><input type="checkbox" id="setGrain"></div>
                   <div class="row"><label>动态阴影</label><input type="checkbox" id="setShadow"></div>
-                  <div class="row"><label>景深效果</label><input type="checkbox" id="setDof"></div>
+                  <div class="row"><label>景深开关</label><input type="checkbox" id="setDof"></div>
+                  <div class="row"><label>景深强度</label><input type="range" id="setDofStrength" min="0" max="100" step="1"><span class="val" id="valDofStrength"></span></div>
                   <div class="row"><label>狙击镜模式</label><div class="seg" id="segScopeMode"><button data-m="classic">经典缩放</button><button data-m="pip">真实画中画（默认）</button></div></div>
-                  <div class="hint">「经典缩放」：开镜时主相机 8× 全屏同步放大，镜框外柔和暗角与轻量模糊，帧率更高；「真实画中画」：镜外保持 1× 视野与可见枪身，镜内 8× 放大。景深在流畅档与手机端自动关闭以保帧率。</div>
+                  <div class="hint">「经典缩放」：开镜时主相机 8× 全屏同步放大，镜框外柔和暗角与轻量模糊，帧率更高；「真实画中画」：镜外保持 1× 视野与可见枪身，镜内 8× 放大。景深只作用于世界背景，第一人称手和枪始终清晰；普通举镜自动关闭，狙击镜保留镜内锐利/镜外散景。景深强度 0%–100% 实时生效并自动保存；流畅档与手机端默认关闭以保帧率。</div>
                   <div class="hint">画质档位会自动调整渲染分辨率、阴影尺寸与后处理；「电影」档开启超采样分辨率、4K 阴影、32 步 SSR、雨滴涟漪、体积光与电影调色，适合高端显卡。</div>
                 </div>
                 <div class="set-tab hidden" id="stab-audio">
@@ -1197,7 +1198,7 @@ body.touch #banner{top:calc(48px + var(--safe-t))}
         <button class="menu-link" id="btnMenuSettings">设置</button>
         <button class="menu-link" id="btnMenuHelp">操作说明</button>
       </div>
-      <div class="menu-meta"><span>灯塔功率 <b>42%</b></span><span class="pipe"></span><span>ASH-04</span><span class="pipe"></span><span>BUILD 65</span></div>
+      <div class="menu-meta"><span>灯塔功率 <b>42%</b></span><span class="pipe"></span><span>ASH-04</span><span class="pipe"></span><span>BUILD 66</span></div>
     </div>
   </div>
 
@@ -1215,7 +1216,7 @@ body.touch #banner{top:calc(48px + var(--safe-t))}
         <div class="load-info"><span id="loadText">正在同步武装模块…</span><span id="loadPct"></span></div>
         <div id="loadTrack"><div id="loadBar"></div></div>
       </div>
-      <div class="load-ver"><span id="loadPctBig">0%</span><span id="loadVer">BUILD 65</span></div>
+      <div class="load-ver"><span id="loadPctBig">0%</span><span id="loadVer">BUILD 66</span></div>
     </div>
   </div>
 
@@ -1240,7 +1241,7 @@ body.touch #banner{top:calc(48px + var(--safe-t))}
   <div id="toast"></div>
   <div id="rotateHint"><div class="ico">▭</div><div>建议横屏游玩 · 获得完整视野与操作空间</div></div>
 </div>
-<script type="module" src="./src/main.js?v=65"></script>
+<script type="module" src="./src/main.js?v=66"></script>
   <!-- ================= 开发者模式 ================= -->
   <div id="devPanel" class="overlay hidden" style="z-index:60">
     <div class="ov-box dev-box">

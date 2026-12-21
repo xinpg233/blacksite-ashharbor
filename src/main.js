@@ -256,13 +256,13 @@ const SSAOShader = {
           float wN = vnoise(wp.xz * 0.42) * 0.62 + vnoise(wp.xz * 1.35 + 4.3) * 0.38;
           vec2 wuv = (wp.xz + wetHalf) / (wetHalf * 2.0);
           float wfld = 0.0;
-          if (wuv.x >= 0.0 && wuv.x <= 1.0 && wuv.y >= 0.0 && wuv.y <= 1.0) wfld = texture2D(tWetField, wuv).r;
-          float wetN = wfld + (wN - 0.5) * 0.07;
+          if (wuv.x >= 0.0 && wuv.x <= 1.0 && wuv.y >= 0.0 && wuv.y <= 1.0) { vec4 wf0 = texture2D(tWetField, wuv); wfld = wf0.r * smoothstep(0.22, 0.82, wf0.b); }
+          float wetN = wfld + (wN - 0.5) * 0.055;
           // BUILD 63 2.2：更宽的软边过渡（岸线不再是硬阈值切边）+ 屏幕边缘淡出，消除近景路缘 SSR 锯齿直角接缝
-          float puddleW = smoothstep(0.64, 0.90, wetN + 0.01);
+          float puddleW = smoothstep(0.70, 0.86, wetN + 0.01);
           float puddle = max(puddleW, smoothstep(0.28, 0.76, mask));
           // 二级薄水膜：与湿地面材质的 wetFilm 同阈值，低强度柔反射（不形成全地面镜面）
-          float film = smoothstep(0.44, 0.62, wetN) * (1.0 - puddle);
+          float film = smoothstep(0.50, 0.62, wetN) * (1.0 - puddle);
           float screenFade = smoothstep(0.0, 0.065, vUv.x) * smoothstep(0.0, 0.065, vUv.y) * smoothstep(0.0, 0.065, 1.0 - vUv.x) * smoothstep(0.0, 0.065, 1.0 - vUv.y);
           float wet = max(puddle * (0.95 + 0.05 * wN), film * 0.20);
           // BUILD 51：真实逐滴涟漪——每个雨滴/子弹命中都是一个独立向外扩散的衰减波包（含多圈波峰），叠加干涉
@@ -281,7 +281,7 @@ const SSAOShader = {
               float hD = (texture2D(tWave, wuv2 + vec2(0.0, txw.x)).r - uWaveBias) * uWaveDecode;
               vec2 wgrad = vec2(hR - hL, hD - hU) * uWaveGain * puddle;
               float wl = length(wgrad); if (wl > 0.34) wgrad *= 0.34 / wl;
-              ripN += wgrad * 0.060; // 波场法线只轻微扰动 SSR 反射方向，主视觉由局部带通波峰明暗层承担
+              ripN += wgrad * 0.085; // BUILD 65 1.7：波场梯度更清晰，但不把整片水面打花
               waveCrest = (hC - 0.25 * (hL + hR + hU + hD)) * 1.85; // 局部带通高度（去直流，防止整片水被洗白）
               waveGradMag = length(wgrad);
             }
@@ -297,7 +297,7 @@ const SSAOShader = {
                 float envR = exp(-max(inside, 0.0) * B.w / Np);
                 float envT = smoothstep(0.0, 0.045, age) * pow(lifeK, 1.35) * smoothstep(0.0, 0.055, front) * smoothstep(-0.035, 0.015, inside);
                 float ph = inside * B.w;
-                float grad = -B.x * envR * envT * cos(ph) * B.w * 0.0056; // BUILD 63 P1：雨滴微法线更细更脆
+                float grad = -B.x * envR * envT * cos(ph) * B.w * 0.0105; // BUILD 65 1.7：击中同心细波纹法线更清晰
                 vec2 dv = wp.xz - A.xy;
                 ripN += (dv / max(r, 0.018)) * grad;
               }
@@ -365,16 +365,16 @@ const SSAOShader = {
               // 水坑：通透深水镜面 + 雨滴细高光；薄水膜仅柔和天光湿光
               col = mix(col, col * 0.68 + skyRefl * 0.58, clamp(rAmt * (puddle * 1.0 + film * 0.34), 0.0, 0.62));
               col += vec3(0.007, 0.010, 0.014) * (puddle * 0.26 + film * 0.12) * rAmt * (0.9 + 0.2 * cine);
-              col += vec3(0.019, 0.027, 0.037) * clamp(length(ripN) * 0.26, 0.0, 0.34) * puddle;
+              col += vec3(0.030, 0.041, 0.054) * clamp(length(ripN) * 0.34, 0.0, 0.42) * puddle;
             }
             // BUILD 63b：2D 波场的波峰冷亮脊 / 波谷压暗——在 SSR 合成之后叠加，确保高度场干涉/回弹肉眼清晰可辨
             {
               float wP = puddle * ground;
               float wc = clamp(waveCrest, -0.60, 0.60);
               float crestP = max(wc, 0.0), crestN = max(-wc, 0.0);
-              col *= 1.0 + wc * 0.22 * wP;
-              col += vec3(0.030, 0.043, 0.062) * (crestP * 0.30 + clamp(waveGradMag * 0.022, 0.0, 0.05)) * wP;
-              col -= vec3(0.012, 0.017, 0.023) * crestN * 0.38 * wP;
+              col *= 1.0 + wc * 0.32 * wP;
+              col += vec3(0.042, 0.057, 0.075) * (crestP * 0.40 + clamp(waveGradMag * 0.028, 0.0, 0.06)) * wP;
+              col -= vec3(0.014, 0.020, 0.027) * crestN * 0.42 * wP;
             }
             // BUILD 51：路灯在水面的真实镜面高光——反射方向与灯方向对齐时产生暖色光柱，涟漪法线会让光斑碎成闪动的光点/光环
             vec3 lampTint = vec3(0.0);
@@ -433,13 +433,15 @@ const _camFwd = new THREE.Vector3(), _camRightV = new THREE.Vector3(), _camUpV =
 let dofPass = null, dofCopyPass = null, dofFocusCur = 22, dofFocusTarget = 22;
 const _dofDir = new THREE.Vector3();
 const DOF_STRONG = /(?:[?&])dofStrong=1(?:&|$)/.test((typeof location !== 'undefined' && location.search) || '');
+const DOF_FORCE = /(?:[?&])dofForce=1(?:&|$)/.test((typeof location !== 'undefined' && location.search) || ''); // 仅验收调试：低画质也开启后处理景深
 let DOF_STRONG_OVERRIDE = DOF_STRONG ? 1 : 0;
-function dofEnabled() { return !!(settings.dof && !IS_TOUCH && settings.quality !== 'low'); }
+const dofStrongOn = () => DOF_STRONG || DOF_STRONG_OVERRIDE > 0;
+function dofEnabled() { return !!(settings.dof && !IS_TOUCH && (settings.quality !== 'low' || DOF_FORCE)); }
 const DoFShader = {
   uniforms: {
     tDiffuse: { value: null }, tDepth: { value: null },
     uFocus: { value: 22 }, uNear: { value: 0.05 }, uFar: { value: 600 },
-    uRes: { value: new THREE.Vector2(1, 1) }, uStrength: { value: 0 }, uMaxBlur: { value: 2.2 },
+    uRes: { value: new THREE.Vector2(1, 1) }, uStrength: { value: 0 }, uMaxBlur: { value: 9.5 },
     uScoped: { value: 0 },
   },
   vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }`,
@@ -448,40 +450,60 @@ const DoFShader = {
     varying vec2 vUv;
     uniform sampler2D tDiffuse; uniform sampler2D tDepth;
     uniform float uFocus; uniform float uNear; uniform float uFar; uniform vec2 uRes; uniform float uStrength; uniform float uMaxBlur; uniform float uScoped;
-    float viewZDist(vec2 uv){
-      float d = texture2D(tDepth, uv).x;
-      return -perspectiveDepthToViewZ(d, uNear, uFar);
+    float viewZDist(vec2 uv){ float d = texture2D(tDepth, uv).x; return -perspectiveDepthToViewZ(d, uNear, uFar); }
+    // BUILD 65 1.3：基于准心射线真实对焦距离的物理景深弥散圈（前景 + 后景双向）
+    float cocForDist(float d){
+      float f = max(uFocus, 0.45);
+      // 前景：焦点前 0.90f 开始起虚，0.26f 达到最大（准心贴在 2m 近物时，贴脸枪模/前景仍柔化）
+      float nearB = 1.0 - smoothstep(f * 0.26, f * 0.90, d);
+      // 后景：焦点后 1.14f 起虚，约 2.25f+7m 达到最大（远楼、海堤与云层被柔和虚化）
+      float farB = smoothstep(f * 1.14, f * 2.25 + 7.0, d);
+      nearB *= mix(1.0, 0.42, uScoped);
+      farB *= mix(1.0, 0.32, uScoped);
+      return clamp(max(nearB * 0.96, farB), 0.0, 1.0);
     }
+    float hash12(vec2 p){ vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
     void main(){
       vec2 uv = vUv;
       vec3 base = texture2D(tDiffuse, uv).rgb;
       float s = uStrength;
       if (s < 0.004) { gl_FragColor = vec4(base, 1.0); return; }
-      float dist = viewZDist(uv);
-      float f = max(uFocus, 0.6);
-      // 焦点前后：极近（< 0.34×焦点）与远背景（> 1.55×焦点）才柔和起虚化，焦点附近锐利
-      float nearBand = 1.0 - smoothstep(0.16, 0.62, dist / f);
-      float farBand = smoothstep(0.46, 1.45, (dist - f) / max(f, 4.0));
-      // 开镜时减弱远景虚化，确保镜内目标/远景建筑（8× 特写）依然锐利
-      farBand *= mix(1.0, 0.42, uScoped);
-      nearBand *= mix(1.0, 0.55, uScoped);
-      float dof = clamp(max(nearBand * 0.85, farBand), 0.0, 1.0);
-      float radPx = dof * uMaxBlur * s * (uRes.y / 1080.0);
-      if (radPx < 0.18) { gl_FragColor = vec4(base, 1.0); return; }
+      float d0 = viewZDist(uv);
+      float c0 = cocForDist(d0);
+      // 检查邻近像素最大弥散圈，让虚化前景/后景的真实散景溢出到清晰目标轮廓，而不是硬边抠图感
+      float cMax = c0;
+      for (int k = 0; k < 8; k++) {
+        float a0 = float(k) * 0.7853982 + 0.3;
+        vec2 nuv = clamp(uv + vec2(cos(a0), sin(a0)) * (2.4 / uRes), vec2(0.001), vec2(0.999));
+        float nc = cocForDist(viewZDist(nuv));
+        if (nc > cMax) cMax = nc;
+      }
+      float gC = max(c0, cMax * 0.90);
+      if (c0 < 0.012 && cMax < 0.025) { gl_FragColor = vec4(base, 1.0); return; }
+      float radPx = gC * uMaxBlur * s * (uRes.y / 1080.0);
+      if (radPx < 0.26) { gl_FragColor = vec4(base, 1.0); return; }
       vec2 texel = radPx / uRes;
-      // 12-tap Vogel 圆盘采样，带中心权重，避免近景边缘糊成一片
-      vec3 acc = base * 2.0; float wsum = 2.0;
-      const int N = 12;
+      // 20-tap 黄金角 Vogel 圆盘 + 深度加权：只汇聚同样处于相应景深层的像素，防止锐利近景描边；前景散景可自然溢出
+      vec3 acc = base * (c0 < 0.02 ? 2.4 : 3.2); float wsum = (c0 < 0.02 ? 2.4 : 3.2);
+      const int N = 20;
+      float rot = hash12(uv * uRes) * 6.2831853;
       for (int i = 0; i < N; i++) {
         float fi = float(i) + 0.5;
-        float a = fi * 2.39996323;
+        float a = fi * 2.39996323 + rot;
         float r = sqrt(fi / float(N));
         vec2 o = vec2(cos(a), sin(a)) * r * texel;
         vec2 suv = clamp(uv + o, vec2(0.001), vec2(0.999));
         float sd = viewZDist(suv);
-        // 防止清晰近景把更远虚化区污染得过糊：样本仅在其也处于模糊带或位于中心权重内才计入
-        float sw = 1.0;
-        acc += texture2D(tDiffuse, suv).rgb * sw; wsum += sw;
+        float sc = cocForDist(sd);
+        float w;
+        if (c0 < 0.025) {
+          // 焦点锐利：邻近虚化像素的散景向边缘渗透，但近处清晰的遮挡物权重更高
+          w = 0.035 + sc * sc * 2.4;
+        } else {
+          // 当前像素虚化：不把近处锐利前景（sc≈0）错误糊进背景，形成自然分离层次
+          w = smoothstep(c0 * 0.16, max(c0, 0.06), sc) + 0.06;
+        }
+        acc += texture2D(tDiffuse, suv).rgb * w; wsum += w;
       }
       gl_FragColor = vec4(acc / wsum, 1.0);
     }`,
@@ -900,7 +922,7 @@ function resize() {
   if (dofPass) {
     const pr = renderer.getPixelRatio();
     dofPass.uniforms.uRes.value.set(Math.round(w * pr), Math.round(h * pr));
-    dofPass.uniforms.uMaxBlur.value = ((DOF_STRONG || DOF_STRONG_OVERRIDE > 0) ? 6.4 : 2.6) * Math.max(0.7, Math.min(1.6, (h * pr) / 1080));
+    dofPass.uniforms.uMaxBlur.value = dofStrongOn() ? 16.0 : 8.5; // 弥散圈半径基准回到像素；shader 内再按分辨率缩放
   }
   if (bloomPass) bloomPass.resolution.set(w, h);
   if (ssaoPass) ssaoPass.uniforms.res.value.set(composer ? composer.renderTarget1.width : w, composer ? composer.renderTarget1.height : h);
@@ -953,9 +975,10 @@ function applyQuality() {
   if (dofPass) {
     // 景深强度按档位：电影档更明显一点，其余克制；低画质/移动端自动关闭
     dofPass.enabled = dofEnabled(); if (dofCopyPass) dofCopyPass.enabled = dofEnabled();
-    dofPass.uniforms.uStrength.value = settings.dof ? (DOF_STRONG ? 2.1 : (q === 'cinematic' ? 0.68 : 0.54)) : 0;
+    dofPass.uniforms.uStrength.value = settings.dof ? (dofStrongOn() ? 1.65 : (q === 'cinematic' ? 0.78 : 0.68)) : 0;
+    dofPass.uniforms.uMaxBlur.value = dofStrongOn() ? 16.0 : 8.5;
   }
-  composerOn = q !== 'low';
+  composerOn = q !== 'low' || DOF_FORCE;
   resize();
 }
 
@@ -1513,9 +1536,10 @@ const RELOAD_CUES = {
 const pTracers = [], pHoles = [], sparks = [], dustPool = [], chipPool = [], streakPool = [];
 let tracerI = 0, holeI = 0, sparkI = 0, dustI = 0, chipI = 0, streakI = 0;
 function initFxPools() {
-  for (let i = 0; i < 24; i++) {
+  // BUILD 65 1.1：曳光收敛为单股低亮冷灰细线（不再橙黄发光、霰弹不再一次铺 16 条拖尾复制出橙点串）
+  for (let i = 0; i < 12; i++) {
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(new Float32Array(6), 3));
-    const m = new THREE.LineBasicMaterial({ color: 0xffe2a8, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false });
+    const m = new THREE.LineBasicMaterial({ color: 0xc7d2d8, transparent: true, opacity: 0, blending: THREE.NormalBlending, depthWrite: false, toneMapped: true });
     const l = new THREE.Line(g, m); l.frustumCulled = false; l.visible = false; scene.add(l); pTracers.push({ line: l, t: 0 });
   }
   const hc = document.createElement('canvas'); hc.width = hc.height = 64; const g = hc.getContext('2d');
@@ -1526,14 +1550,12 @@ function initFxPools() {
     const m = new THREE.Mesh(new THREE.PlaneGeometry(0.17, 0.17), new THREE.MeshBasicMaterial({ map: htex, transparent: true, depthWrite: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2, toneMapped: false }));
     m.visible = false; m.renderOrder = 1; scene.add(m); pHoles.push({ mesh: m, life: 0 });
   }
-  // BUILD 63 2.1：金属极小短促闪点（硬核小点，不再是覆盖半屏的圆形火光精灵）
-  const sc = document.createElement('canvas'); sc.width = sc.height = 64; const sg = sc.getContext('2d');
-  const sgr = sg.createRadialGradient(32, 32, 0, 32, 32, 30); sgr.addColorStop(0, 'rgba(255,248,225,1)'); sgr.addColorStop(0.22, 'rgba(255,205,128,0.85)'); sgr.addColorStop(0.55, 'rgba(255,150,60,0.25)'); sgr.addColorStop(1, 'rgba(255,120,30,0)');
-  sg.fillStyle = sgr; sg.fillRect(0, 0, 64, 64);
-  const stex = new THREE.CanvasTexture(sc);
-  for (let i = 0; i < 14; i++) {
-    const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: stex, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false, opacity: 0 }));
-    sp.visible = false; scene.add(sp); sparks.push({ sp, t: 0, max: 0.08 });
+  // BUILD 65：金属命中闪点改为短促 3D 八面体亮粒（无圆形 Sprite 贴图）
+  const sparkGeo = new THREE.OctahedronGeometry(0.5, 0);
+  for (let i = 0; i < 10; i++) {
+    const sm = new THREE.MeshBasicMaterial({ color: 0xffcf8e, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: true, opacity: 0 });
+    const sp = new THREE.Mesh(sparkGeo, sm); sp.visible = false; sp.renderOrder = 8; scene.add(sp);
+    sparks.push({ sp, t: 0, max: 0.065 });
   }
   // 灰白粉尘（普通混合，低透明度软团，非发光）
   const dc = document.createElement('canvas'); dc.width = dc.height = 64; const dg = dc.getContext('2d');
@@ -1544,12 +1566,8 @@ function initFxPools() {
     const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: dtex, color: 0xc9c9c2, transparent: true, blending: THREE.NormalBlending, depthWrite: false, toneMapped: true, opacity: 0 }));
     sp.visible = false; scene.add(sp); dustPool.push({ sp, t: 0, max: 0.3, s0: 0.12, s1: 0.5, v: new THREE.Vector3(), o: 0.32 });
   }
-  // 碎屑（细小深灰颗粒）
-  const chipGeo = new THREE.BoxGeometry(0.028, 0.02, 0.042);
-  for (let i = 0; i < 26; i++) {
-    const m = new THREE.Mesh(chipGeo, new THREE.MeshBasicMaterial({ color: 0x4a463f, transparent: true, opacity: 1, depthWrite: true, toneMapped: true }));
-    m.visible = false; scene.add(m); chipPool.push({ m, t: 0, max: 0.45, v: new THREE.Vector3(), spin: 0, active: false });
-  }
+  // BUILD 65 P0 1.2：彻底移除深色 Box 碎屑（原 26 个 0x4a463f 小立方体飞在左手旁/白墙前像悬空黑方块）
+  chipPool.length = 0;
   // 金属细线火星（LineSegments，沿反弹方向拉丝）
   for (let i = 0; i < 22; i++) {
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(new Float32Array(6), 3));
@@ -1558,10 +1576,10 @@ function initFxPools() {
     streakPool.push({ line: l, t: 0, max: 0.2, v: new THREE.Vector3(), active: false, col: new THREE.Color(0xffd8a4) });
   }
 }
-function spawnTracer(from, to, color = 0xffe2a8) {
+function spawnTracer(from, to, color = 0xc7d2d8) {
   const tr = pTracers[tracerI]; tracerI = (tracerI + 1) % pTracers.length;
   const pos = tr.line.geometry.attributes.position; pos.setXYZ(0, from.x, from.y, from.z); pos.setXYZ(1, to.x, to.y, to.z); pos.needsUpdate = true;
-  tr.line.geometry.computeBoundingSphere(); tr.line.material.color.setHex(color); tr.line.material.opacity = 0.9; tr.line.visible = true; tr.t = 0.065;
+  tr.line.geometry.computeBoundingSphere(); tr.line.material.color.setHex(color); tr.line.material.opacity = 0.34; tr.line.visible = true; tr.t = 0.045;
 }
 function groundSurfaceY(x, z) {
   if (Math.abs(x) < 8.65 || Math.abs(z + 16) < 5.65) return 0.055;
@@ -1579,7 +1597,7 @@ function spawnBulletHole(p, dir) {
 }
 function spawnSpark(p, sc = 1) {
   const s = sparks[sparkI]; sparkI = (sparkI + 1) % sparks.length;
-  s.max = 0.06; s.t = s.max; s.sp.position.copy(p); s.sp.scale.setScalar(rand(0.055, 0.10) * sc); s.sp.material.opacity = 0.95; s.sp.visible = true;
+  s.max = 0.055; s.t = s.max; s.sp.position.copy(p); s.sp.scale.setScalar(rand(0.040, 0.075) * sc); s.sp.rotation.set(Math.random() * 6, Math.random() * 6, Math.random() * 6); s.sp.material.opacity = 0.85; s.sp.visible = true;
 }
 function spawnDust(pt, normal, dir, n = 3, tint = 0xc9c9c2, scale = 1) {
   for (let k = 0; k < n; k++) {
@@ -1593,16 +1611,7 @@ function spawnDust(pt, normal, dir, n = 3, tint = 0xc9c9c2, scale = 1) {
     d.sp.scale.setScalar(d.s0); d.sp.material.opacity = d.o; d.sp.visible = true;
   }
 }
-function spawnChips(pt, normal, dir, n = 3) {
-  for (let k = 0; k < n; k++) {
-    const c = chipPool[chipI]; chipI = (chipI + 1) % chipPool.length;
-    c.active = true; c.t = c.max = rand(0.32, 0.58); c.spin = rand(6, 15);
-    c.v.set(rand(-1, 1), rand(0.5, 1.6), rand(-1, 1)).addScaledVector(normal, rand(0.6, 1.5)).addScaledVector(dir, rand(0.2, 0.8));
-    c.m.position.copy(pt).addScaledVector(normal, 0.04); c.m.rotation.set(Math.random() * 6, Math.random() * 6, Math.random() * 6);
-    c.m.scale.setScalar(rand(0.65, 1.3)); c.m.material.opacity = 1; c.m.visible = true;
-    c.m.material.color.setHex(rand(0, 1) < 0.5 ? 0x4a463f : 0x5b564d);
-  }
-}
+function spawnChips(pt, normal, dir, n = 3) { /* BUILD 65 1.2：移除立方体碎屑，杜绝左手旁/墙面悬空黑方块 */ }
 function spawnStreaks(pt, normal, dir, n = 6, lifeMin = 0.10, lifeMax = 0.22) {
   // 细线火星：沿反弹方向（法线反射）加散布飞出，寿命 <0.08 的短促跳弹仅用于干地偶发
   const rd = dir.clone().addScaledVector(normal, -2 * dir.dot(normal));
@@ -1738,7 +1747,7 @@ function fireWeaponShot(def) {
   const hits = new Map(); let hitWallAny = false;
   const range = 160;
   const shotgun = st.pellets > 1;
-  const tracerLimit = shotgun ? Math.min(st.pellets, 16) : 3;
+  const tracerLimit = shotgun ? 0 : 1; // BUILD 65 1.1：霰弹不发橙黄曳光串；步枪/狙击每发最多 1 条冷灰细线
   const holeLimit = shotgun ? st.pellets : 2;
   for (let p = 0; p < st.pellets; p++) {
     const ang = Math.random() * Math.PI * 2, rad = Math.sqrt(Math.random()) * spread;
@@ -1751,7 +1760,7 @@ function fireWeaponShot(def) {
     }
     const eh = enemies.raycast(origin.x, origin.y, origin.z, dir.x, dir.y, dir.z, Math.min(wallT, range));
     const endT = eh ? eh.t : wallT;
-    if (p < tracerLimit) spawnTracer(muzzle, origin.clone().addScaledVector(dir, endT));
+    if (p < tracerLimit) spawnTracer(muzzle, origin.clone().addScaledVector(dir, endT), 0xc7d2d8);
     if (eh) {
       const isHead = eh.part === 'head';
       let dmg = st.dmg * (1 + 0.12 * combat.perks.dmg);
@@ -3260,7 +3269,7 @@ function bindSettingsUI() {
   }
   { const el = $('setDof'); if (el) el.addEventListener('change', (e) => {
       settings.dof = e.target.checked; saveSettings(settings);
-      if (dofPass) { dofPass.enabled = dofEnabled(); if (dofCopyPass) dofCopyPass.enabled = dofEnabled(); dofPass.uniforms.uStrength.value = settings.dof ? (DOF_STRONG ? 2.1 : (settings.quality === 'cinematic' ? 0.68 : 0.54)) : 0; }
+      if (dofPass) { dofPass.enabled = dofEnabled(); if (dofCopyPass) dofCopyPass.enabled = dofEnabled(); dofPass.uniforms.uStrength.value = settings.dof ? (dofStrongOn() ? 1.65 : (settings.quality === 'cinematic' ? 0.78 : 0.68)) : 0; dofPass.uniforms.uMaxBlur.value = dofStrongOn() ? 16.0 : 8.5; }
       showToast('景深效果：' + (settings.dof ? '开（低强度）' : '关')); audio.mech('ui');
     }); }
   document.querySelectorAll('#segScopeMode button').forEach(b => b.addEventListener('click', () => {
@@ -3741,7 +3750,7 @@ function updateDoF(dt) {
   if (!dofEnabled() || gameState !== 'playing' || !world) { dofFocusTarget = 26; return; }
   camera.getWorldDirection(_dofDir);
   const ox = camera.position.x, oy = camera.position.y, oz = camera.position.z;
-  let target = 28;
+  let target = 65; // 无实体命中时默认对焦远景（开阔路面时再由准心射线与地面交点精确覆盖，不再被旧 28m 上限截断）
   try {
     const wall = raycastWorld(world.colliders || [], ox, oy, oz, _dofDir.x, _dofDir.y, _dofDir.z, 130);
     if (wall > 0.1 && wall < 126) target = wall;
@@ -3760,8 +3769,9 @@ function updateDoF(dt) {
   target = clamp(target, 1.1, 130);
   dofFocusTarget = target;
   const adsMix = weapons ? (weapons.adsBlend || 0) : 0;
-  const rate = 4.2 + adsMix * 6.0;
+  const rate = 5.0 + adsMix * 7.0; // 平滑阻尼跟随准心射线距离，开镜时更快锁定目标
   dofFocusCur += (target - dofFocusCur) * (1 - Math.exp(-dt * rate));
+  window.__dofRayTarget = target;
 }
 
 function updatePlaying(dt) {
@@ -3806,7 +3816,7 @@ function updatePlaying(dt) {
   updateWaves(dt);
 
   // 特效池
-  for (const tr of pTracers) if (tr.t > 0) { tr.t -= dt; tr.line.material.opacity = Math.max(0, tr.t / 0.065) * 0.9; if (tr.t <= 0) tr.line.visible = false; }
+  for (const tr of pTracers) if (tr.t > 0) { tr.t -= dt; tr.line.material.opacity = Math.max(0, tr.t / 0.045) * 0.34; if (tr.t <= 0) tr.line.visible = false; }
   for (const h of pHoles) if (h.life > 0) { h.life -= dt; if (h.life <= 0) h.mesh.visible = false; }
   for (const s of sparks) if (s.t > 0) { s.t -= dt; s.sp.material.opacity = Math.max(0, s.t / (s.max || 0.08)); s.sp.scale.setScalar(lerp(s.sp.scale.x, s.sp.scale.x + 0.012, 0.25)); if (s.t <= 0) s.sp.visible = false; }
   for (const d of dustPool) if (d.t > 0) {
@@ -3940,7 +3950,7 @@ function render(now) {
       dofPass.uniforms.uFocus.value = dofFocusCur;
       dofPass.uniforms.uNear.value = camera.near; dofPass.uniforms.uFar.value = camera.far;
       dofPass.uniforms.uScoped.value = (weapons && weapons.adsBlend > 0.5) ? 1 : 0;
-      window.__dofDebug = { enabled: dofEnabled(), focus: +dofFocusCur.toFixed(2), target: +dofFocusTarget.toFixed(2), strength: +(dofPass.uniforms.uStrength.value || 0).toFixed(2), strongDemo: DOF_STRONG };
+      window.__dofDebug = { enabled: dofEnabled(), focus: +dofFocusCur.toFixed(2), target: +dofFocusTarget.toFixed(2), strength: +(dofPass.uniforms.uStrength.value || 0).toFixed(2), strongDemo: dofStrongOn(), force: DOF_FORCE };
     }
     if (ssaoPass) {
       if (world && world.waveTex) ssaoPass.uniforms.tWave.value = world.waveTex;
@@ -4338,7 +4348,7 @@ async function boot() {
       get dofPass() { return dofPass; }, get scopeClassic() { return settings.scopeMode !== 'pip'; }, get scopeDebug() { return window.__scopeDebug; }, get dofDebug() { return window.__dofDebug; },
       get devColliderOn() { return devColliderOn; },
       setDevCollider(v) { devColliderOn = !!v; try { world.setColliderDebug(devColliderOn); } catch (e) { } const dc = $('devCollider'); if (dc) { dc.textContent = '显示碰撞体线框：' + (devColliderOn ? '开' : '关'); dc.classList.toggle('on', devColliderOn); } },
-      setDofStrong(k) { DOF_STRONG_OVERRIDE = Math.max(0, Math.min(3, +k || 0)); if (dofPass) dofPass.uniforms.uStrength.value = dofEnabled() ? (DOF_STRONG_OVERRIDE > 0 ? 2.1 : (settings.quality === 'cinematic' ? 0.68 : 0.54)) : 0; },
+      setDofStrong(k) { DOF_STRONG_OVERRIDE = Math.max(0, Math.min(3, +k || 0)); if (dofPass) { dofPass.uniforms.uStrength.value = dofEnabled() ? (dofStrongOn() ? 1.65 : (settings.quality === 'cinematic' ? 0.78 : 0.68)) : 0; dofPass.uniforms.uMaxBlur.value = dofStrongOn() ? 16.0 : 8.5; } },
       spawnImpactFx, impactKindAt, spawnDust, spawnChips, spawnStreaks, spawnSpark,
       get touchDebug() { return { editing: editingLayout, sel: layoutSel ? { ...layoutSel } : null, hud: settings.touch.hud, btns: settings.touch.btns }; },
     };

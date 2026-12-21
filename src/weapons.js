@@ -35,7 +35,7 @@ export const WEAPONS = {
     rpm: 78, dmg: 23, headMul: 1.6, pellets: 15, mag: 8, reserve: 40, reload: 2.3,
     hipSpread: 0.036, adsSpread: 0.016, moveSpread: 0.014, bloom: 0, maxBloom: 0,
     recoilPitch: 0.06, recoilYaw: 0.02, kick: 2.4, adsFov: 57, adsTime: 0.18,
-    hipPos: [0.185, -0.185, -0.40], hipRot: [0.015, 0.01, 0.0], adsEyeZ: -0.235, flashSize: 0.17,
+    hipPos: [0.185, -0.185, -0.40], hipRot: [0.015, 0.01, 0.0], adsEyeZ: -0.155, flashSize: 0.17,
     desc: '15 颗弹丸的近距离清场利器，收紧散布可兼顾中距离。',
   },
   aa12: {
@@ -234,6 +234,103 @@ function gunDetailMat(kind) {
   attachGunWear(mat, kind === 'pin' ? 1.1 : 1.35);
   _detailMatCache[kind] = mat; return mat;
 }
+
+// BUILD 65 1.5：现实 Remington 870 战术幽灵环 / AA-12 高塔机瞄 参考重建
+//  · 低饱和哑光磷化钢（Parkerized）：深枪灰金属 + 细颗粒磨损 + 适度环境反射，不再塑料灰白
+//  · 后照门：钢制底座 + 燕尾夹块 + 内六角横穿锁紧螺钉 + 两侧带减重孔的倒角护翼 + 觇孔圆环 + 风偏鼓轮/高低螺钉
+//  · 前准星：楔形斜坡底座（带防滑横槽）+ 两侧前准星护翼 + 窄刃立柱 + 护圈氚光/绿光纤点
+function makeParkerMat() {
+  const dt = gunDetailTextures();
+  const m = new THREE.MeshStandardMaterial({ color: 0x1c2226, metalness: 0.86, roughness: 0.46, envMapIntensity: 0.78, bumpMap: dt.grain, bumpScale: 0.0032 });
+  m.name = 'Parkerized_Steel';
+  attachGunWear(m, 1.25);
+  return m;
+}
+function makeTritiumMat() {
+  return new THREE.MeshStandardMaterial({ color: 0x2d6a42, emissive: 0x55d888, emissiveIntensity: 1.15, roughness: 0.32, metalness: 0.05, envMapIntensity: 0.4 });
+}
+function _sightExtrude(ptsRel, thick, hole) {
+  const sh = new THREE.Shape();
+  ptsRel.forEach(([z, y], i) => { if (i === 0) sh.moveTo(z, y); else sh.lineTo(z, y); });
+  sh.closePath();
+  if (hole) { const h = new THREE.Path(); h.absarc(hole[0], hole[1], hole[2], 0, Math.PI * 2, true); sh.holes.push(h); }
+  const g = new THREE.ExtrudeGeometry(sh, { depth: thick, bevelEnabled: true, bevelThickness: 0.0008, bevelSize: 0.0008, bevelSegments: 1, steps: 1, curveSegments: 10 });
+  // 挤出沿局部 Z，转成沿 X 厚度；形状 (z,y) 映射到世界 (z,y)
+  g.rotateY(-Math.PI / 2); g.translate(thick * 0.5, 0, 0); g.computeVertexNormals();
+  return g;
+}
+function buildDetailedIronSights(opts) {
+  const { kind = 'm890', rearZ, frontZ, lineY, baseRearY, baseFrontY, ringR = 0.0105, tubeR = 0.0028 } = opts;
+  const g = new THREE.Group(); g.name = (kind === 'aa12' ? 'AA12' : 'M890') + '_DetailedIronSights';
+  const parker = makeParkerMat(), steel = gunDetailMat('pin'), dark = gunDetailMat('brake'), trit = makeTritiumMat();
+  const bx = (w, h, d, x, y, z, mat, rx = 0, ry = 0, rz = 0, par = g) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat); m.position.set(x, y, z); m.rotation.set(rx, ry, rz); par.add(m); return m; };
+  const add = (geo, mat, x, y, z, rx = 0, ry = 0, rz = 0, par = g) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.rotation.set(rx, ry, rz); par.add(m); return m; };
+  const isAA = kind === 'aa12';
+  const rw = isAA ? 0.0365 : 0.036; // 后座宽度（BUILD 65 收窄 AA-12 机瞄轮廓，举镜不堵屏）
+  // ===== 后照门 =====
+  // 燕尾夹块 + 上部基座（带倒角压边）
+  bx(rw, 0.012, 0.052, 0, baseRearY + 0.006, rearZ, parker);
+  bx(rw * 0.86, 0.008, 0.044, 0, baseRearY + 0.0155, rearZ, parker);
+  bx(rw * 0.62, 0.006, 0.036, 0, baseRearY + 0.0215, rearZ, parker);
+  for (const sx of [-1, 1]) {
+    bx(0.0032, 0.0036, 0.050, sx * (rw * 0.5 - 0.0008), baseRearY + 0.0138, rearZ, steel);
+    // 夹块内六角锁紧螺栓 + 螺母
+    const nut = add(new THREE.CylinderGeometry(0.0062, 0.0062, 0.006, 6), steel, sx * (rw * 0.5 + 0.0035), baseRearY + 0.0055, rearZ - 0.006, 0, 0, Math.PI / 2);
+    const washer = add(new THREE.CylinderGeometry(0.0046, 0.0046, 0.009, 12), dark, sx * (rw * 0.5 + 0.002), baseRearY + 0.0055, rearZ - 0.006, 0, 0, Math.PI / 2);
+  }
+  const crossBolt = add(new THREE.CylinderGeometry(0.0046, 0.0046, rw + 0.020, 12), steel, 0, baseRearY + 0.0055, rearZ - 0.006, 0, 0, Math.PI / 2);
+  // 两侧护翼（带减重圆孔，斜切前缘；顶部略高于觇孔环）
+  const earTopY = lineY + ringR + (isAA ? 0.0062 : 0.0078);
+  const earH = earTopY - baseRearY;
+  const rearProf = [[-0.021, 0.0], [0.021, 0.0], [0.022, 0.019], [0.014, earH * 0.70], [0.006, earH], [-0.005, earH + 0.0025], [-0.014, earH * 0.78], [-0.022, 0.034]];
+  const earHole = [0.001, earH * 0.57, isAA ? 0.0050 : 0.0048];
+  const rearEarGeo = _sightExtrude(rearProf, isAA ? 0.0058 : 0.0058, earHole);
+  const earX = ringR + (isAA ? 0.0072 : 0.0074);
+  for (const sx of [-1, 1]) {
+    const ear = new THREE.Mesh(rearEarGeo, parker); ear.position.set(sx * earX, baseRearY, rearZ); g.add(ear);
+    // 护翼外侧加强筋/倒角高光
+    bx(0.0022, earH * 0.48, 0.0034, sx * (earX + (isAA ? 0.0034 : 0.0031)), baseRearY + earH * 0.32, rearZ + 0.015, steel, -0.42, 0, 0);
+  }
+  // 幽灵环觇孔（钢环 + 外压圈）
+  const ring = add(new THREE.TorusGeometry(ringR, tubeR, 10, 30), parker, 0, lineY, rearZ);
+  ring.name = (isAA ? 'AA12' : 'M890') + '_GhostRing';
+  const ringRim = add(new THREE.TorusGeometry(ringR + tubeR * 1.35, tubeR * 0.48, 8, 30), steel, 0, lineY, rearZ);
+  // 高低调节螺钉（机座左侧顶部）+ 右侧风偏鼓轮（滚花环槽）
+  const elev = add(new THREE.CylinderGeometry(0.0048, 0.0050, 0.0065, 14), steel, -rw * 0.27, baseRearY + 0.0275, rearZ + 0.002);
+  bx(0.0068, 0.0016, 0.0012, -rw * 0.27, baseRearY + 0.0312, rearZ + 0.002, dark);
+  const knob = add(new THREE.CylinderGeometry(0.0074, 0.0074, 0.014, 16), parker, rw * 0.5 + 0.010, baseRearY + 0.021, rearZ - 0.005, 0, 0, Math.PI / 2);
+  for (let i = 0; i < 3; i++) add(new THREE.TorusGeometry(0.0075, 0.0009, 5, 16), steel, rw * 0.5 + 0.005 + i * 0.0045, baseRearY + 0.021, rearZ - 0.005, 0, Math.PI / 2, 0);
+  add(new THREE.CylinderGeometry(0.0048, 0.0048, 0.0035, 12), steel, rw * 0.5 + 0.0185, baseRearY + 0.021, rearZ - 0.005, 0, 0, Math.PI / 2);
+  // ===== 前准星 =====
+  const fw = isAA ? 0.042 : 0.032;
+  // 斜坡底座（楔形挤出体）
+  const rampProf = [[-0.030, 0.0], [0.030, 0.0], [0.026, 0.008], [0.012, 0.021], [-0.004, 0.024], [-0.022, 0.010]];
+  const rampGeo = _sightExtrude(rampProf, fw, null);
+  const ramp = new THREE.Mesh(rampGeo, parker); ramp.position.set(0, baseFrontY, frontZ); g.add(ramp);
+  // 斜坡上的防滑横槽/阶梯散热槽
+  for (let i = 0; i < 3; i++) bx(fw * 0.66, 0.0016, 0.0026, 0, baseFrontY + 0.0248 - i * 0.0038, frontZ - 0.002 + i * 0.0078, dark, 0.35, 0, 0);
+  // 底座横向锁紧销 + 两侧螺钉
+  add(new THREE.CylinderGeometry(0.0040, 0.0040, fw + 0.012, 10), steel, 0, baseFrontY + 0.0078, frontZ + 0.018, 0, 0, Math.PI / 2);
+  for (const sx of [-1, 1]) add(new THREE.CylinderGeometry(0.0042, 0.0042, 0.006, 6), steel, sx * (fw * 0.5 + 0.003), baseFrontY + 0.0078, frontZ + 0.018, 0, 0, Math.PI / 2);
+  // 前护翼（窄高倒角钢耳，护住准星柱）
+  const fEarTop = lineY + (isAA ? 0.015 : 0.0115);
+  const fEarH = fEarTop - (baseFrontY + 0.014);
+  const fProf = [[-0.013, 0.0], [0.013, 0.0], [0.0135, 0.013], [0.007, fEarH * 0.68], [0.0025, fEarH], [-0.003, fEarH + 0.002], [-0.008, fEarH * 0.72], [-0.0135, 0.016]];
+  const fEarGeo = _sightExtrude(fProf, isAA ? 0.0060 : 0.0056, [0.001, fEarH * 0.55, isAA ? 0.0038 : 0.0033]);
+  const fEarX = isAA ? 0.0120 : 0.0108;
+  for (const sx of [-1, 1]) { const e = new THREE.Mesh(fEarGeo, parker); e.position.set(sx * fEarX, baseFrontY + 0.014, frontZ); g.add(e); }
+  // 准星立柱（窄刃 + 顶部微圆倒角）
+  const postBot = baseFrontY + 0.016, postTop = lineY + 0.0048, postH = postTop - postBot;
+  bx(0.0034, postH, 0.0080, 0, (postBot + postTop) / 2, frontZ + 0.002, steel);
+  bx(0.0044, 0.0042, 0.0092, 0, postBot + 0.001, frontZ + 0.002, parker);
+  bx(0.0026, 0.0040, 0.0072, 0, postTop - 0.0012, frontZ + 0.002, steel);
+  // 氚光/绿光纤瞄准点（朝射手的球体 + 金属护圈）
+  add(new THREE.SphereGeometry(isAA ? 0.0026 : 0.0024, 10, 8), trit, 0, lineY, frontZ + 0.0064);
+  add(new THREE.TorusGeometry(isAA ? 0.0034 : 0.0031, 0.00075, 6, 14), steel, 0, lineY, frontZ + 0.0060);
+  g.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = false; o.frustumCulled = false; } });
+  return g;
+}
+
 function addGunDetailParts(root, id, def) {
   const isPistol = id === 'k50', isShotgun = id === 'm890' || id === 'aa12';
   const brakeMat = gunDetailMat('brake'), pinMat = gunDetailMat('pin');
@@ -346,9 +443,9 @@ function buildAA12Model() {
   })();
   // BUILD 63：材质自带明度层级且标记 aa12Own，避免被通用 GLB 调色规则（Satin_Steel×0.45 / attachGunWear）二次压黑
   // BUILD 64 1.3：低饱和哑光枪铁灰 —— 抬升基色明度并保留金属度/磨损高光，避免低画质与背光下黑成一块平板
-  const matGun = new THREE.MeshStandardMaterial({ color: 0x58626a, map: wearTex, bumpMap: wearTex, bumpScale: 0.004, roughness: 0.52, metalness: 0.58, envMapIntensity: 0.95 }); matGun.name = 'AA12_Gunmetal';
-  const matSteel = new THREE.MeshStandardMaterial({ color: 0x8e999f, map: wearTex, bumpMap: wearTex, bumpScale: 0.002, roughness: 0.40, metalness: 0.78, envMapIntensity: 1.05 }); matSteel.name = 'AA12_Steel';
-  const matPoly = new THREE.MeshStandardMaterial({ color: 0x454f53, map: wearTex, bumpMap: wearTex, bumpScale: 0.008, roughness: 0.78, metalness: 0.08, envMapIntensity: 0.62 }); matPoly.name = 'AA12_Polymer';
+  const matGun = new THREE.MeshStandardMaterial({ color: 0x3f474c, map: wearTex, bumpMap: wearTex, bumpScale: 0.0045, roughness: 0.56, metalness: 0.74, envMapIntensity: 0.88 }); matGun.name = 'AA12_Gunmetal';
+  const matSteel = new THREE.MeshStandardMaterial({ color: 0x6d777d, map: wearTex, bumpMap: wearTex, bumpScale: 0.002, roughness: 0.44, metalness: 0.82, envMapIntensity: 0.95 }); matSteel.name = 'AA12_Steel';
+  const matPoly = new THREE.MeshStandardMaterial({ color: 0x2d3437, map: wearTex, bumpMap: wearTex, bumpScale: 0.008, roughness: 0.80, metalness: 0.10, envMapIntensity: 0.55 }); matPoly.name = 'AA12_Polymer';
   const matRubber = new THREE.MeshStandardMaterial({ color: 0x2b3033, roughness: 0.88, metalness: 0.0, envMapIntensity: 0.45 }); matRubber.name = 'AA12_Grip';
   const matDark = new THREE.MeshStandardMaterial({ color: 0x20262a, roughness: 0.70, metalness: 0.24, envMapIntensity: 0.42 }); matDark.name = 'AA12_Recess';
   const matBrass = new THREE.MeshStandardMaterial({ color: 0x9c7a3c, roughness: 0.40, metalness: 0.82, envMapIntensity: 0.85 }); matBrass.name = 'AA12_Brass';
@@ -484,14 +581,10 @@ function buildAA12Model() {
   // 枪托顶部小贴腮垫 / 品牌凹槽
   box(0.030, 0.003, 0.045, matGun, 0, 0.131, 0.300, 'AA12_StockBadge');
 
-  // ---- 7) 机械瞄具（后觇孔护翼 + 前柱护翼） ----
-  box(0.036, 0.010, 0.030, matGun, 0, 0.122, 0.145, 'AA12_RearSightBase');
-  for (const sx of [-1, 1]) box(0.006, 0.032, 0.026, matGun, sx * 0.015, 0.140, 0.145, 'AA12_RearSightWing');
-  const peep = add(new THREE.TorusGeometry(0.0062, 0.0018, 6, 14), matSteel, 0, 0.145, 0.145, 'AA12_RearPeep');
-  box(0.036, 0.010, 0.028, matGun, 0, 0.102, -0.485, 'AA12_FrontSightBase');
-  for (const sx of [-1, 1]) box(0.0045, 0.042, 0.020, matGun, sx * 0.014, 0.123, -0.485, 'AA12_FrontSightWing');
-  box(0.0045, 0.029, 0.007, matSteel, 0, 0.128, -0.485, 'AA12_FrontPost');
-  const isg = new THREE.Object3D(); isg.name = 'IronSight_Target'; isg.position.set(0, 0.145, 0.145); root.add(isg);
+  // ---- 7) BUILD 65 1.5：AA-12 现实参考战术机瞄（高塔燕尾座 + 骨架护翼幽灵环 + 风偏鼓轮 + 护翼前柱/氚点） ----
+  const aaSights = buildDetailedIronSights({ kind: 'aa12', rearZ: 0.158, frontZ: -0.492, lineY: 0.148, baseRearY: 0.1148, baseFrontY: 0.0925, ringR: 0.0100, tubeR: 0.0029 });
+  root.add(aaSights);
+  const isg = new THREE.Object3D(); isg.name = 'IronSight_Target'; isg.position.set(0, 0.148, 0.158); root.add(isg);
 
   // ---- 8) 战术插槽 ----
   const rSocket = new THREE.Object3D(); rSocket.name = 'RightHand_Socket'; rSocket.position.set(0, -0.005, 0.095); root.add(rSocket);
@@ -514,13 +607,7 @@ export class WeaponView {
     this.rimL = new THREE.DirectionalLight(0x9cb8d6, 0.78); this.rimL.position.set(-0.9, 0.5, -0.7); this.scene.add(this.rimL);
     this.bounce = new THREE.DirectionalLight(0x8894a0, 0.26); this.bounce.position.set(0.1, -0.8, 0.4); this.scene.add(this.bounce);
     this.topFill = new THREE.DirectionalLight(0xc2d0e2, 0.34); this.topFill.position.set(-0.1, 1.2, -0.2); this.scene.add(this.topFill);
-    this.smokes = [];
-    const smokeTex = makeSmokeTexture();
-    for (let i = 0; i < 14; i++) {
-      const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: smokeTex, transparent: true, opacity: 0, depthWrite: false, depthTest: true, color: 0xb9b8b2, fog: false }));
-      sp.visible = false; sp.renderOrder = 5; this.scene.add(sp);
-      this.smokes.push({ sp, life: 0, max: 0.85, vel: new THREE.Vector3(), peak: 0.13 });
-    }
+    this.smokes = []; // BUILD 65：旧武器场景的平面烟 Sprite 已移除（第一人称 3D 灰烟丝由 player.js 提供）
     this._smokeIdx = 0; this._wp = new THREE.Vector3();
     this.rigs = {}; this.active = null; this.activeId = null;
     // BUILD 49：武器视图不再包含任何手套/手臂，避免枪上悬浮假手。
@@ -676,6 +763,14 @@ export class WeaponView {
       });
       // BUILD 55：枪械细节补件（枪口制退器/补偿器、机匣销钉），提升近景建模密度与真实感
       if (id !== 'aa12') { try { addGunDetailParts(root, id, def); } catch (err) { console.warn('gun detail parts failed', id, err); } }
+      if (id === 'm890') {
+        // BUILD 65 1.5：M890 对照 Remington 870 战术幽灵环套装重做金属机瞄：隐藏旧低模 BUIS，换装高细节哑光磷化钢幽灵环/护翼前准星
+        const oldR = root.getObjectByName('BUIS_Rear'), oldF = root.getObjectByName('BUIS_Front');
+        if (oldR) oldR.visible = false; if (oldF) oldF.visible = false;
+        const sgSights = buildDetailedIronSights({ kind: 'm890', rearZ: 0.074, frontZ: -0.556, lineY: 0.086, baseRearY: 0.050, baseFrontY: 0.0395, ringR: 0.0096, tubeR: 0.0027 });
+        root.add(sgSights);
+        const tgt = root.getObjectByName('IronSight_Target'); if (tgt) tgt.position.set(0, 0.086, 0.074);
+      }
       const pivot = new THREE.Group(); pivot.add(root); this.vmRoot.add(pivot);
       // 瞄具
       let opticScene = null;
@@ -689,29 +784,28 @@ export class WeaponView {
         });
         try { addOpticDetailParts(opticScene, root, id); } catch (err) { console.warn('optic detail parts failed', id, err); }
         const socket = root.getObjectByName('Optic_Socket');
-        if (socket) socket.add(opticScene);
+        if (socket) {
+          if (id === 'vx47') {
+            // BUILD 65 1.4：全息镜座抬高 10mm + 钢制增高底座（带紧固螺栓），配合作战出瞳距消除枪前部/导轨对镜窗下半截的透视遮挡
+            opticScene.position.y += 0.010;
+            const riserMat = gunDetailMat('brake');
+            const riser = new THREE.Mesh(new THREE.BoxGeometry(0.034, 0.019, 0.050), riserMat); riser.name = 'VX47_HoloRiser'; riser.position.set(0, 0.0, 0.004); socket.add(riser);
+            for (const zz of [-0.014, 0.018]) {
+              const bx2 = new THREE.Mesh(new THREE.BoxGeometry(0.030, 0.007, 0.006), gunDetailMat('pin')); bx2.position.set(0, -0.004, zz); socket.add(bx2);
+              for (const sx of [-1, 1]) { const nut = new THREE.Mesh(new THREE.CylinderGeometry(0.0046, 0.0046, 0.007, 6), gunDetailMat('pin')); nut.rotation.z = Math.PI / 2; nut.position.set(sx * 0.019, -0.002, zz); socket.add(nut); }
+            }
+          }
+          socket.add(opticScene);
+        }
         const buisR = root.getObjectByName('BUIS_Rear'); if (buisR) buisR.visible = false;
         const buisF = root.getObjectByName('BUIS_Front'); if (buisF) buisF.rotation.x = Math.PI * 0.48;
       }
-      // 枪口焰：小型星芒 Sprite + 炽白核心（永远正对镜头，尺寸按枪种缩小，不再挡住准星与敌人）
-      const flashGroup = new THREE.Group();
-      // BUILD 59：火光收敛——暖琥珀色、toneMapped 开启避免瞬间泛白，尺寸缩小 14%，烟雾更淡
-      const starMat = new THREE.SpriteMaterial({ map: flashTex, transparent: true, opacity: 0.86, blending: THREE.AdditiveBlending, depthWrite: false, depthTest: false, color: 0xffa64c, toneMapped: true, fog: true });
-      const coreMat = new THREE.SpriteMaterial({ map: flashTex, transparent: true, opacity: 0.76, blending: THREE.AdditiveBlending, depthWrite: false, depthTest: false, color: 0xffd29a, toneMapped: true, fog: true });
-      const starSpr = new THREE.Sprite(starMat); starSpr.scale.setScalar(0.92);
-      const coreSpr = new THREE.Sprite(coreMat); coreSpr.scale.setScalar(0.38);
-      flashGroup.add(starSpr, coreSpr); flashGroup.visible = false;
-      flashGroup.scale.setScalar(def.flashSize || 0.1);
+      // BUILD 65 1.1：旧 WeaponView 火光/烟贴片全部移除（第一人称 3D 火焰体由 player.js 渲染；旧 rig 仅留空组兼容接口）
+      const flashGroup = new THREE.Group(); flashGroup.visible = false;
       const muzzleSocket = root.getObjectByName('Muzzle_Socket');
       const muzzleLocal = new THREE.Vector3(0, 0.05, -0.5);
-      if (muzzleSocket) {
-        // 计算枪口 socket 在 pivot 坐标系下的位置，挂在 pivot 上（不受后续 socket 变换影响）
-        pivot.updateMatrixWorld(true);
-        const wp = new THREE.Vector3(); muzzleSocket.getWorldPosition(wp);
-        muzzleLocal.copy(wp);
-      }
-      flashGroup.position.copy(muzzleLocal);
-      pivot.add(flashGroup);
+      if (muzzleSocket) { pivot.updateMatrixWorld(true); const wp = new THREE.Vector3(); muzzleSocket.getWorldPosition(wp); muzzleLocal.copy(wp); }
+      flashGroup.position.copy(muzzleLocal); pivot.add(flashGroup);
       // 瞄准基准点
       pivot.position.set(0, 0, 0); pivot.rotation.set(0, 0, 0); pivot.updateMatrixWorld(true);
       let target = null;
@@ -720,7 +814,7 @@ export class WeaponView {
       const adsLocal = new THREE.Vector3(0, 0.075, 0);
       if (target) target.getWorldPosition(adsLocal);
       const rs = root.getObjectByName('RightHand_Socket'), ls = root.getObjectByName('LeftHand_Socket');
-      this.rigs[id] = { def, root, pivot, opticScene, flashGroup, flashStar: starSpr, flashSize: def.flashSize || 0.1, muzzleLocal, adsLocal, rs, ls, muzzleSocket };
+      this.rigs[id] = { def, root, pivot, opticScene, flashGroup, flashStar: null, flashSize: def.flashSize || 0.1, muzzleLocal, adsLocal, rs, ls, muzzleSocket };
       pivot.visible = false;
     }
     return this;
@@ -745,7 +839,7 @@ export class WeaponView {
     this.flashT = 0.048; this.flashLight = 1;
     const fg = this.active.flashGroup;
     fg.visible = true;
-    if (this.active.flashStar) this.active.flashStar.material.rotation = Math.random() * Math.PI * 2;
+    if (this.active.flashStar) this.active.flashStar.material.rotation = Math.random() * Math.PI * 2; // legacy null
     const base = this.active.flashSize || 0.1;
     fg.scale.setScalar(base * 0.86 * (0.86 + Math.random() * 0.20));
     // BUILD 63：极淡余烟 —— 枪口一小缕 + 抛壳口更淡的一丝，缓慢上飘扩散（不再是一开火就浓烟挡视野）

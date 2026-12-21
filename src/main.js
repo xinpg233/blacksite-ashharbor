@@ -178,7 +178,7 @@ const SSAOShader = {
     ssrStrength: { value: 0.82 }, ssrSteps: { value: 18 },
     tSSRMask: { value: null }, ssrMaskHalf: { value: 160.0 }, tWetField: { value: null }, wetHalf: { value: 104.0 }, time: { value: 0 }, cine: { value: 0 },
     uRipA: { value: null }, uRipB: { value: null }, uLampPos: { value: null }, // BUILD 51：逐滴涟漪事件 + 路灯水面倒影
-    tWave: { value: null }, uWaveRect: { value: new THREE.Vector4(-42, 48, 84, 0) }, uWaveGain: { value: 3.0 }, uWaveTexel: { value: 1 / 256 }, uWaveDecode: { value: 1.0 }, uWaveBias: { value: 0.0 }, // BUILD 61/63：2D 波场高度场（R 高度；移动端可能 RGBA8 缩放编码）
+    tWave: { value: null }, uWaveRect: { value: new THREE.Vector4(-42, 48, 84, 0) }, uWaveGain: { value: 1.05 }, uWaveTexel: { value: 1 / 256 }, uWaveDecode: { value: 1.0 }, uWaveBias: { value: 0.0 }, // BUILD 61/63：2D 波场高度场（R 高度；移动端可能 RGBA8 缩放编码）
   },
   vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
   fragmentShader: `
@@ -280,9 +280,9 @@ const SSAOShader = {
               float hU = (texture2D(tWave, wuv2 - vec2(0.0, txw.x)).r - uWaveBias) * uWaveDecode;
               float hD = (texture2D(tWave, wuv2 + vec2(0.0, txw.x)).r - uWaveBias) * uWaveDecode;
               vec2 wgrad = vec2(hR - hL, hD - hU) * uWaveGain * puddle;
-              float wl = length(wgrad); if (wl > 2.0) wgrad *= 2.0 / wl;
-              ripN += wgrad * 0.16; // 波场法线只轻微扰动 SSR 反射方向，主视觉由局部带通波峰明暗层承担
-              waveCrest = (hC - 0.25 * (hL + hR + hU + hD)) * 6.5; // 局部带通高度（去直流，防止整片水被洗白）
+              float wl = length(wgrad); if (wl > 0.34) wgrad *= 0.34 / wl;
+              ripN += wgrad * 0.060; // 波场法线只轻微扰动 SSR 反射方向，主视觉由局部带通波峰明暗层承担
+              waveCrest = (hC - 0.25 * (hL + hR + hU + hD)) * 1.85; // 局部带通高度（去直流，防止整片水被洗白）
               waveGradMag = length(wgrad);
             }
             for (int i = 0; i < 28; i++) {
@@ -297,7 +297,7 @@ const SSAOShader = {
                 float envR = exp(-max(inside, 0.0) * B.w / Np);
                 float envT = smoothstep(0.0, 0.045, age) * pow(lifeK, 1.35) * smoothstep(0.0, 0.055, front) * smoothstep(-0.035, 0.015, inside);
                 float ph = inside * B.w;
-                float grad = -B.x * envR * envT * cos(ph) * B.w * 0.0105; // BUILD 63 P1：雨滴微法线更细更脆
+                float grad = -B.x * envR * envT * cos(ph) * B.w * 0.0056; // BUILD 63 P1：雨滴微法线更细更脆
                 vec2 dv = wp.xz - A.xy;
                 ripN += (dv / max(r, 0.018)) * grad;
               }
@@ -365,16 +365,16 @@ const SSAOShader = {
               // 水坑：通透深水镜面 + 雨滴细高光；薄水膜仅柔和天光湿光
               col = mix(col, col * 0.68 + skyRefl * 0.58, clamp(rAmt * (puddle * 1.0 + film * 0.34), 0.0, 0.62));
               col += vec3(0.007, 0.010, 0.014) * (puddle * 0.26 + film * 0.12) * rAmt * (0.9 + 0.2 * cine);
-              col += vec3(0.038, 0.052, 0.068) * clamp(length(ripN) * 0.42, 0.0, 0.52) * puddle;
+              col += vec3(0.019, 0.027, 0.037) * clamp(length(ripN) * 0.26, 0.0, 0.34) * puddle;
             }
             // BUILD 63b：2D 波场的波峰冷亮脊 / 波谷压暗——在 SSR 合成之后叠加，确保高度场干涉/回弹肉眼清晰可辨
             {
               float wP = puddle * ground;
               float wc = clamp(waveCrest, -0.60, 0.60);
               float crestP = max(wc, 0.0), crestN = max(-wc, 0.0);
-              col *= 1.0 + wc * 0.70 * wP;
-              col += vec3(0.068, 0.098, 0.138) * (crestP * 0.42 + clamp(waveGradMag * 0.06, 0.0, 0.14)) * wP;
-              col -= vec3(0.034, 0.047, 0.064) * crestN * 0.55 * wP;
+              col *= 1.0 + wc * 0.22 * wP;
+              col += vec3(0.030, 0.043, 0.062) * (crestP * 0.30 + clamp(waveGradMag * 0.022, 0.0, 0.05)) * wP;
+              col -= vec3(0.012, 0.017, 0.023) * crestN * 0.38 * wP;
             }
             // BUILD 51：路灯在水面的真实镜面高光——反射方向与灯方向对齐时产生暖色光柱，涟漪法线会让光斑碎成闪动的光点/光环
             vec3 lampTint = vec3(0.0);
@@ -495,7 +495,7 @@ const DoFShader = {
 let scopeOpticsPass = null;
 const ScopeOpticsShader = {
   uniforms: {
-    tDiffuse: { value: null }, uActive: { value: 0 }, uAspect: { value: 16 / 9 }, uRadius: { value: 0.522 },
+    tDiffuse: { value: null }, uActive: { value: 0 }, uAspect: { value: 16 / 9 }, uRadius: { value: 0.747 },
     uRes: { value: new THREE.Vector2(1152, 648) }, uTime: { value: 0 },
   },
   vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }`,
@@ -514,7 +514,7 @@ const ScopeOpticsShader = {
         // ---- 镜内光学：轻微桶形畸变（边缘采样外扩 → 直线微微外鼓）+ 径向色散 ----
         float rr = clamp(r, 0.0, 1.0);
         vec2 d = vUv - c;
-        float barrel = 0.028 * rr * rr;             // BUILD 63：边缘约 2.8% 桶形，贴近参考图贴眼锐利镜片
+        float barrel = 0.017 * rr * rr;             // BUILD 64：更轻桶形畸变，贴眼锐利镜片
         vec2 suv = c + d * (1.0 + barrel);
         // 采样限制在镜片以内，避免把镜外模糊背景拉进镜片
         vec2 ps = (suv - c) * vec2(uAspect, 1.0); float rs = length(ps) / uRadius;
@@ -525,19 +525,17 @@ const ScopeOpticsShader = {
         col.r = samp(suv + dir * ca * 0.60).r;
         col.g = samp(suv).g;
         col.b = samp(suv - dir * ca * 0.60).b;
-        // 外圈 10–15% 环带：径向暗角 + 极淡冷玻璃色偏
-        float vig = smoothstep(0.82, 1.0, rr);
-        col *= 1.0 - 0.50 * vig * vig;
-        col = mix(col, col * vec3(0.90, 0.96, 1.05), vig * 0.55);
-        // 内沿一线克制金属/玻璃反光（左上亮、右下暗）
-        float rim = exp(-pow((rr - 0.984) / 0.012, 2.0));
+        // 外圈极轻暗角 + 极淡冷玻璃色偏（BUILD 64：保留大镜片透亮，不做黑铁皮盘）
+        float vig = smoothstep(0.90, 1.0, rr);
+        col *= 1.0 - 0.17 * vig * vig;
+        col = mix(col, col * vec3(0.93, 0.975, 1.04), vig * 0.35);
+        // 内沿一线克制玻璃/金属反光（左上受光）
+        float rim = exp(-pow((rr - 0.986) / 0.010, 2.0));
         float hl = pow(max(0.0, dot(normalize(p), normalize(vec2(-0.55, -0.84)))), 3.0);
-        col += vec3(0.055, 0.065, 0.072) * rim * (0.18 + 0.82 * hl);
-        float hi2 = pow(max(0.0, dot(normalize(p), normalize(vec2(0.62, 0.78)))), 6.0);
-        col += vec3(0.030, 0.028, 0.022) * rim * hi2;
+        col += vec3(0.032, 0.038, 0.042) * rim * (0.15 + 0.70 * hl);
       } else {
-        // ---- 镜外真实散景模糊（28-tap 黄金角圆盘）+ 自然压暗/降饱和/冷调 ----
-        float px = 11.0 / max(uRes.y, 320.0);
+        // ---- 镜外真实散景模糊（28-tap 黄金角圆盘）：保持 1× 场景亮度与色彩，只做自然景深虚化 + 轻微冷调 ----
+        float px = 15.0 / max(uRes.y, 320.0);
         vec3 acc = vec3(0.0); float ws = 0.0;
         for (int i = 0; i < 28; i++) {
           float fi = float(i) + 0.5;
@@ -548,8 +546,11 @@ const ScopeOpticsShader = {
         }
         vec3 b = acc / ws;
         float lum = dot(b, vec3(0.299, 0.587, 0.114));
-        b = mix(vec3(lum), b, 0.58) * vec3(0.74, 0.84, 0.96);
-        col = b * 0.38;
+        b = mix(vec3(lum), b, 0.38);
+        b = mix(b, b * vec3(0.90, 0.955, 1.03), 0.55);
+        // 镜外四周轻微暗角（边缘越远越暗一点，仍清晰可辨背景轮廓）
+        float rimD = smoothstep(1.02, 1.85, r);
+        col = b * (0.86 - 0.16 * rimD);
       }
       gl_FragColor = vec4(col, 1.0);
     }`,
@@ -667,19 +668,20 @@ function resizeScopeReticle() {
   scopeReticleCv.style.width = w + 'px'; scopeReticleCv.style.height = h + 'px';
   if (scopeReticleCv.width !== pw || scopeReticleCv.height !== ph) { scopeReticleCv.width = pw; scopeReticleCv.height = ph; }
   _scopeWinW = w; _scopeWinH = h; _scopeRetDpr = dpr;
-  if (scopeRT) { const sx = Math.max(2, Math.round(w * Math.min(1.5, dpr) * 0.8)), sy = Math.max(2, Math.round(h * Math.min(1.5, dpr) * 0.8)); scopeRT.setSize(sx, sy); }
+  if (scopeRT) { const sx = Math.max(2, Math.round(w * Math.min(1.5, dpr))), sy = Math.max(2, Math.round(h * Math.min(1.5, dpr))); scopeRT.setSize(sx, sy); }
 }
 
 let _scopeLensR = 0;
 // ============================================================
-// BUILD 63 · 真实光学目镜叠加层（AX-338 经典缩放 & 真实画中画共用）
-//  · 前景：三维目镜筒层次（内圈金属倒角/螺纹环/外层橡胶眼罩暗部）+ 眼瞳视差黑影
-//  · 包络：眼睛贴在镜后，四周暗角柔和过渡；镜外散景由 WebGL pass（经典）或 CSS 背景模糊（PIP）实现
-//  · 分划：军规密位 MIL-DOT —— 外侧粗黑导向柱 → 中段细刻度 → 下方风偏/弹道点阵 → 中心克制小琥珀点
+// BUILD 64 · AX-338 贴眼大圆镜目镜叠加层（经典缩放 & 真实画中画共用）
+//  · 贴眼比例：大圆镜撑满屏幕高度（上下略出画），左右仅留窄目镜筒壁
+//  · 镜外不再画厚重多层螺纹铁盘：只保留简洁窄眼罩环，环外是 1× 自然虚化场景（WebGL 散景 / CSS backdrop blur）
+//  · 镜内：极轻边缘暗角 + 右下虚化枪/手剪影；分划 1:1 贴近参考图（外缘粗黑柱 → 镂空菱形 → 细十字刻度 → 下方稀疏密位点 → 中心极小琥珀橙点）
+//  · 去掉右下模式小字，开镜全程干净画面
 // ============================================================
 function _scopeGeom(w, h) {
-  // BUILD 63 2.3：AX-338 1:1 贴眼全高镜 —— 圆镜上下略裁极边（直径 ≈ 1.075×屏高），左右留出宽厚目镜筒壁
-  const cx = w * 0.5, cy = h * 0.5, R = Math.min(w * 0.492, h * 0.522);
+  // BUILD 64：贴眼大圆镜 —— 半径约 0.75×屏高，同时限制不超过 0.42×屏宽；16:9 下上下略微出画、左右窄筒壁
+  const cx = w * 0.5, cy = h * 0.5, R = Math.max(48, Math.min(w * 0.405, h * 0.84));
   return { cx, cy, R };
 }
 function drawScopeOpticalOverlay(now, mode) {
@@ -689,188 +691,142 @@ function drawScopeOpticalOverlay(now, mode) {
   g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, w, h);
   const { cx, cy, R } = _scopeGeom(w, h);
   const t = (now || performance.now()) * 0.001;
-  const swx = Math.sin(t * 0.72) * 0.012 + Math.sin(t * 1.9) * 0.004;
-  const swy = Math.cos(t * 0.58) * 0.010;
+  const swx = Math.sin(t * 0.72) * 0.010 + Math.sin(t * 1.9) * 0.003;
+  const swy = Math.cos(t * 0.58) * 0.008;
   _scopeLensR = R;
   const ringStroke = (rad, lw, style, a0 = 0, a1 = Math.PI * 2) => { g.save(); g.strokeStyle = style; g.lineWidth = lw; g.beginPath(); g.arc(cx, cy, rad, a0, a1); g.stroke(); g.restore(); };
 
-  // ---------- 1) 镜外先整体压暗（角落不再是亮散景），再画宽厚深邃的斜向金属目镜筒壁 ----------
-  // 只在镜片圆外压暗；镜内保持原亮度与锐度
-  g.save(); g.beginPath(); g.rect(0, 0, w, h); g.arc(cx, cy, R, 0, Math.PI * 2, true); g.fillStyle = 'rgba(2,4,6,0.42)'; g.fill('evenodd'); g.restore();
-  const outer = R * 1.70;
-  const ey = g.createRadialGradient(cx, cy, R * 0.984, cx, cy, outer);
-  // 内沿金属倒角 → 深黑内壁 → 多道螺纹环 → 斜向宽金属筒身 → 深槽 → 外层橡胶眼罩
-  const eyStops = [
-    [0.000, 'rgba(6,8,9,0)'],
-    [0.006, 'rgba(96,105,108,0.94)'],
-    [0.016, 'rgba(15,18,19,0.975)'],
-    [0.050, 'rgba(5,7,8,0.996)'],
-    [0.076, 'rgba(31,35,37,0.992)'],
-    [0.092, 'rgba(8,10,11,0.996)'],
-    [0.108, 'rgba(48,53,55,0.985)'],
-    [0.122, 'rgba(11,13,14,0.996)'],
-    [0.165, 'rgba(6,8,9,0.996)'],
-    [0.235, 'rgba(17,20,22,0.996)'],
-    [0.300, 'rgba(7,9,10,0.996)'],
-    [0.365, 'rgba(25,28,30,0.994)'],
-    [0.430, 'rgba(9,11,12,0.996)'],
-    [0.520, 'rgba(16,19,20,0.994)'],
-    [0.630, 'rgba(6,8,9,0.99)'],
-    [0.760, 'rgba(12,14,15,0.98)'],
-    [0.880, 'rgba(5,6,7,0.94)'],
-    [1.000, 'rgba(2,3,4,0)'],
-  ];
-  for (const [p, c] of eyStops) ey.addColorStop(p, c);
-  g.fillStyle = ey; g.beginPath(); g.arc(cx, cy, outer + 2, 0, Math.PI * 2); g.fill();
+  // ---------- 1) 简洁贴眼目镜眼罩环：镜片外沿窄黑橡胶环 + 极窄金属倒角，环外完全透明（露出自然虚化场景） ----------
+  const bezelW = Math.max(13, R * 0.078);
+  const bez = g.createRadialGradient(cx, cy, R - 1.6, cx, cy, R + bezelW);
+  bez.addColorStop(0.00, 'rgba(4,6,7,0.00)');
+  bez.addColorStop(0.035, 'rgba(7,9,10,0.90)');
+  bez.addColorStop(0.11, 'rgba(44,49,51,0.94)');
+  bez.addColorStop(0.20, 'rgba(15,18,20,0.955)');
+  bez.addColorStop(0.52, 'rgba(6,8,9,0.95)');
+  bez.addColorStop(0.80, 'rgba(20,23,25,0.86)');
+  bez.addColorStop(0.92, 'rgba(9,11,12,0.55)');
+  bez.addColorStop(1.00, 'rgba(4,6,7,0.0)');
+  g.fillStyle = bez; g.beginPath(); g.arc(cx, cy, R + bezelW, 0, Math.PI * 2); g.fill();
+  // 眼罩环上的克制高光（左上受光、右下微反）+ 细槽
+  ringStroke(R + bezelW * 0.26, Math.max(1.4, R * 0.0085), 'rgba(154,166,170,0.26)', Math.PI * 0.80, Math.PI * 1.42);
+  ringStroke(R + bezelW * 0.28, Math.max(1.2, R * 0.006), 'rgba(0,0,0,0.55)', -Math.PI * 0.34, -Math.PI * 0.02);
+  ringStroke(R + bezelW * 0.56, Math.max(1.2, R * 0.005), 'rgba(0,0,0,0.42)', Math.PI * 0.62, Math.PI * 1.55);
+  ringStroke(R + bezelW * 0.12, Math.max(1.0, R * 0.004), 'rgba(0,0,0,0.72)');
+  ringStroke(R + 0.8, Math.max(1.6, R * 0.007), 'rgba(3,5,6,0.92)');
 
-  // 金属筒壁的弧形反光 / 棱角（只画在镜片外环带）
-  g.save();
-  g.beginPath(); g.arc(cx, cy, outer, 0, Math.PI * 2); g.arc(cx, cy, R * 0.994, 0, Math.PI * 2, true); g.clip('evenodd');
-  const gradMetal = g.createLinearGradient(0, 0, w, h);
-  gradMetal.addColorStop(0.0, 'rgba(150,162,166,0.34)');
-  gradMetal.addColorStop(0.28, 'rgba(96,106,110,0.18)');
-  gradMetal.addColorStop(0.55, 'rgba(26,30,32,0.06)');
-  gradMetal.addColorStop(0.82, 'rgba(90,99,103,0.18)');
-  gradMetal.addColorStop(1.0, 'rgba(146,158,162,0.26)');
-  const gradCool = g.createLinearGradient(0, h, w, 0);
-  gradCool.addColorStop(0.0, 'rgba(118,132,140,0.20)');
-  gradCool.addColorStop(0.5, 'rgba(30,35,38,0.04)');
-  gradCool.addColorStop(1.0, 'rgba(132,142,146,0.20)');
-  // 斜向宽金属带（左右两侧的厚重筒壁主体）
-  ringStroke(R * 1.105, R * 0.075, gradMetal, Math.PI * 0.58, Math.PI * 1.46);
-  ringStroke(R * 1.105, R * 0.075, gradCool, -Math.PI * 0.44, Math.PI * 0.46);
-  ringStroke(R * 1.245, R * 0.125, gradMetal, Math.PI * 0.52, Math.PI * 1.50);
-  ringStroke(R * 1.245, R * 0.125, gradCool, -Math.PI * 0.48, Math.PI * 0.50);
-  ringStroke(R * 1.415, R * 0.165, gradMetal, Math.PI * 0.60, Math.PI * 1.42);
-  // 筒壁斜向棱线高光（左上受光、右下弱反）
-  ringStroke(R * 1.018, Math.max(1.2, R * 0.0055), 'rgba(205,216,218,0.42)', Math.PI * 0.78, Math.PI * 1.44);
-  ringStroke(R * 1.030, Math.max(0.9, R * 0.0030), 'rgba(0,0,0,0.76)', Math.PI * 0.70, Math.PI * 1.50);
-  ringStroke(R * 1.072, Math.max(1.8, R * 0.009), 'rgba(175,188,192,0.32)', Math.PI * 0.84, Math.PI * 1.38);
-  ringStroke(R * 1.092, Math.max(1.2, R * 0.004), 'rgba(0,0,0,0.78)', Math.PI * 0.72, Math.PI * 1.50);
-  ringStroke(R * 1.160, Math.max(2.0, R * 0.010), 'rgba(0,0,0,0.62)', Math.PI * 0.55, Math.PI * 1.55);
-  ringStroke(R * 1.168, Math.max(1.4, R * 0.006), 'rgba(138,150,154,0.26)', Math.PI * 0.86, Math.PI * 1.36);
-  ringStroke(R * 1.318, Math.max(2.4, R * 0.013), 'rgba(2,3,4,0.78)', Math.PI * 0.50, Math.PI * 1.58);
-  ringStroke(R * 1.326, Math.max(1.5, R * 0.006), 'rgba(118,128,132,0.22)', Math.PI * 0.90, Math.PI * 1.32);
-  ringStroke(R * 1.505, Math.max(3.0, R * 0.020), 'rgba(3,4,5,0.62)', Math.PI * 0.46, Math.PI * 1.60);
-  ringStroke(R * 1.030, Math.max(1.0, R * 0.0032), 'rgba(110,122,132,0.20)', -Math.PI * 0.42, -Math.PI * 0.04);
-  ringStroke(R * 1.232, Math.max(1.8, R * 0.008), 'rgba(118,132,142,0.18)', -Math.PI * 0.40, -Math.PI * 0.02);
-  ringStroke(R * 1.430, Math.max(1.6, R * 0.006), 'rgba(102,114,122,0.15)', -Math.PI * 0.36, -Math.PI * 0.05);
-  // 左右两侧斜切棱面（大块低对比多边形受光）
-  const facet = (pts, c0, c1) => {
-    const xs = pts.map(p => p[0]), ys = pts.map(p => p[1]);
-    const lg = g.createLinearGradient(Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys));
-    lg.addColorStop(0, c0); lg.addColorStop(1, c1);
-    g.fillStyle = lg; g.beginPath(); g.moveTo(pts[0][0], pts[0][1]); for (let i = 1; i < pts.length; i++) g.lineTo(pts[i][0], pts[i][1]); g.closePath(); g.fill();
-  };
-  facet([[0, h * 0.02], [cx - R * 0.72, cy - R * 0.62], [cx - R * 0.52, cy - R * 0.42], [0, h * 0.30]], 'rgba(128,140,146,0.22)', 'rgba(30,35,38,0.0)');
-  facet([[0, h * 0.72], [cx - R * 0.60, cy + R * 0.50], [cx - R * 0.44, cy + R * 0.34], [0, h * 1.0]], 'rgba(88,99,105,0.22)', 'rgba(16,19,21,0.0)');
-  facet([[w, h * 0.06], [cx + R * 0.74, cy - R * 0.58], [cx + R * 0.55, cy - R * 0.40], [w, h * 0.34]], 'rgba(132,144,150,0.20)', 'rgba(30,35,38,0.0)');
-  facet([[w, h * 0.82], [cx + R * 0.64, cy + R * 0.52], [cx + R * 0.48, cy + R * 0.36], [w, h * 1.0]], 'rgba(84,94,100,0.18)', 'rgba(14,17,19,0.0)');
-  g.restore();
-
-  // ---------- 2) 镜片内部：边缘暗角 + 眼瞳视差黑影 + 右下极淡虚化枪身/镜环 ----------
+  // ---------- 2) 镜片内部：极轻边缘暗角 + 眼瞳视差软影 + 右下虚化枪身/手剪影 ----------
   g.save(); g.beginPath(); g.arc(cx, cy, R - 1.0, 0, Math.PI * 2); g.clip();
-  const vg = g.createRadialGradient(cx, cy, R * 0.76, cx, cy, R * 1.004);
-  vg.addColorStop(0, 'rgba(0,0,0,0)'); vg.addColorStop(0.72, 'rgba(1,3,5,0.035)'); vg.addColorStop(0.90, 'rgba(1,3,5,0.20)'); vg.addColorStop(1, 'rgba(0,0,0,0.78)');
+  const vg = g.createRadialGradient(cx, cy, R * 0.84, cx, cy, R * 1.004);
+  vg.addColorStop(0, 'rgba(0,0,0,0)'); vg.addColorStop(0.74, 'rgba(1,3,5,0.02)'); vg.addColorStop(0.93, 'rgba(1,3,5,0.10)'); vg.addColorStop(1, 'rgba(0,0,0,0.30)');
   g.fillStyle = vg; g.fillRect(cx - R, cy - R, R * 2, R * 2);
+  // 眼瞳视差软影（极淡，随呼吸微移）
   const shx = cx - swx * R * 2.0, shy = cy - swy * R * 2.0;
-  const sg = g.createRadialGradient(shx, shy, R * 0.62, shx, shy, R * 1.05);
-  sg.addColorStop(0, 'rgba(0,0,0,0)'); sg.addColorStop(0.80, 'rgba(0,0,0,0)'); sg.addColorStop(0.94, 'rgba(0,0,0,0.22)'); sg.addColorStop(1, 'rgba(0,0,0,0.64)');
+  const sg = g.createRadialGradient(shx, shy, R * 0.78, shx, shy, R * 1.08);
+  sg.addColorStop(0, 'rgba(0,0,0,0)'); sg.addColorStop(0.86, 'rgba(0,0,0,0)'); sg.addColorStop(0.96, 'rgba(0,0,0,0.10)'); sg.addColorStop(1, 'rgba(0,0,0,0.28)');
   g.fillStyle = sg; g.fillRect(cx - R, cy - R, R * 2, R * 2);
-  // 右下微弱虚化枪身 / 镜环暗影（斜向长条，更贴近参考图右下角的深色虚影）
-  g.save();
-  g.translate(cx + R * 0.56, cy + R * 0.66); g.rotate(-0.42);
-  const ghost = g.createLinearGradient(-R * 0.46, 0, R * 0.46, 0);
-  ghost.addColorStop(0, 'rgba(3,5,7,0)'); ghost.addColorStop(0.35, 'rgba(3,5,7,0.17)'); ghost.addColorStop(0.68, 'rgba(2,4,6,0.30)'); ghost.addColorStop(1, 'rgba(2,4,6,0)');
-  g.fillStyle = ghost; g.beginPath(); g.ellipse(0, 0, R * 0.46, R * 0.15, 0, 0, Math.PI * 2); g.fill();
-  g.restore();
-  ringStroke(R - Math.max(2.2, R * 0.010), Math.max(1.1, R * 0.0044), 'rgba(0,0,0,0.56)');
-  ringStroke(R - Math.max(3.8, R * 0.015), Math.max(1.1, R * 0.0032), 'rgba(194,206,210,0.24)', Math.PI * 0.80, Math.PI * 1.46);
-  ringStroke(R - Math.max(4.6, R * 0.018), Math.max(1.0, R * 0.0026), 'rgba(140,152,158,0.14)', -Math.PI * 0.30, -Math.PI * 0.02);
+  // 右下角虚化枪身 / 手套剪影（参考图右下深色虚化块；只压右下，不遮挡中心与分划）
+  const blob = (bx, by, rx, ry, rot, a, r0 = 0.0, c0 = '12,16,15', c1 = '7,10,10') => {
+    g.save(); g.translate(bx, by); g.rotate(rot);
+    const lg = g.createRadialGradient(0, 0, r0, 0, 0, 1);
+    lg.addColorStop(0, `rgba(${c0},${a})`); lg.addColorStop(0.55, `rgba(${c1},${a * 0.72})`); lg.addColorStop(1, `rgba(${c1},0)`);
+    g.scale(rx, ry); g.fillStyle = lg; g.beginPath(); g.arc(0, 0, 1, 0, 6.2832); g.fill(); g.restore();
+  };
+  blob(cx + R * 0.62 + swx * R * 0.5, cy + R * 0.70 + swy * R * 0.5, R * 0.44, R * 0.19, -0.50, 0.62, 0.10, '8,11,11', '5,7,8');
+  blob(cx + R * 0.40 + swx * R * 0.5, cy + R * 0.78 + swy * R * 0.5, R * 0.26, R * 0.15, -0.32, 0.44, 0.06, '24,27,23', '10,12,11');
+  blob(cx + R * 0.82 + swx * R * 0.5, cy + R * 0.42 + swy * R * 0.5, R * 0.16, R * 0.34, 0.18, 0.40, 0.05, '7,10,10', '4,6,7');
+  // 镜片内沿一线玻璃亮边
+  ringStroke(R - Math.max(2.0, R * 0.008), Math.max(1.0, R * 0.0040), 'rgba(0,0,0,0.46)');
+  ringStroke(R - Math.max(3.4, R * 0.012), Math.max(1.0, R * 0.0030), 'rgba(196,208,212,0.20)', Math.PI * 0.82, Math.PI * 1.44);
+  ringStroke(R - Math.max(4.2, R * 0.015), Math.max(0.9, R * 0.0024), 'rgba(138,150,156,0.12)', -Math.PI * 0.30, -Math.PI * 0.02);
   g.restore();
 
-  // ---------- 3) 军规密位 MIL-DOT 分划板（按参考图 1:1：粗黑导向柱 → 空心菱形过渡 → 细刻度十字 → 下方宽距密位/风偏点阵 → 中心极小琥珀橙点） ----------
-  g.save(); g.beginPath(); g.arc(cx, cy, R - 2.0, 0, Math.PI * 2); g.clip();
+  // ---------- 3) 分划板（1:1 参考图：细十字 + 均匀刻度 + 外缘粗黑柱/镂空菱形 + 下方稀疏密位点 + 中心极小橙点） ----------
+  g.save(); g.beginPath(); g.arc(cx, cy, R - 1.6, 0, Math.PI * 2); g.clip();
   const ink = 'rgba(4,6,7,0.975)';
-  const halo = 'rgba(222,228,224,0.22)';
-  const thin = Math.max(1.3, R * 0.0042);
-  const tickW = Math.max(1.05, R * 0.0034);
-  const postH = Math.max(7.0, R * 0.032);
-  const gap = Math.max(5.0, R * 0.017);
-  const postOuter = R * 1.025, postInner = R * 0.410;
+  const halo = 'rgba(226,230,224,0.17)';
+  const thin = Math.max(1.25, R * 0.0036);
+  const tickW = Math.max(1.1, R * 0.0034);
+  const gap = Math.max(4.0, R * 0.0145);
+  const step = R * 0.077;
   const drawLine = (x0, y0, x1, y1, lw, style) => { g.strokeStyle = style; g.lineWidth = lw; g.beginPath(); g.moveTo(x0, y0); g.lineTo(x1, y1); g.stroke(); };
-  // 3a) 左右粗黑导向柱
+  // 3a) 细十字（中心留极小空隙给橙点；横线延伸到粗柱内，竖线贯穿镜片）
+  for (const lw of [thin + 1.1, thin]) {
+    const st = lw > thin ? halo : ink;
+    drawLine(cx - R, cy, cx - gap, cy, lw, st); drawLine(cx + gap, cy, cx + R, cy, lw, st);
+    drawLine(cx, cy - R, cx, cy - gap, lw, st); drawLine(cx, cy + gap, cx, cy + R, lw, st);
+  }
+  // 3b) 均匀刻度（水平 ±；垂直上下，长度参考图一致）
+  const tickHalfH = R * 0.0135, tickHalfW = R * 0.0125;
+  for (let k = 1; k <= 10; k++) {
+    for (const sgn of [-1, 1]) {
+      const x = cx + sgn * step * k;
+      if (Math.abs(x - cx) > R * 0.955) continue;
+      // 粗柱覆盖区域不再重复画刻度（参考图刻度止于粗柱内侧）
+      if (Math.abs(x - cx) > R * 0.70) continue;
+      drawLine(x, cy - tickHalfH, x, cy + tickHalfH, tickW + 0.9, halo);
+      drawLine(x, cy - tickHalfH, x, cy + tickHalfH, tickW, ink);
+    }
+  }
+  for (let k = 1; k <= 10; k++) {
+    for (const sgn of [-1, 1]) {
+      const y = cy + sgn * step * k;
+      if (Math.abs(y - cy) > R * 0.955) continue;
+      drawLine(cx - tickHalfW, y, cx + tickHalfW, y, tickW + 0.9, halo);
+      drawLine(cx - tickHalfW, y, cx + tickHalfW, y, tickW, ink);
+    }
+  }
+  // 3c) 左右外缘粗黑导向柱（从镜片外沿到约 0.70R），向中心收尖 + 镂空菱形标记
+  const postH = Math.max(8.0, R * 0.026);
+  const postOuter = R * 0.975, postBodyEnd = R * 0.735, postTip = R * 0.690;
   for (const dir of [-1, 1]) {
-    const xo = cx + dir * postOuter, xi = cx + dir * postInner;
+    const xo = cx + dir * postOuter, xb = cx + dir * postBodyEnd, xt = cx + dir * postTip;
     g.save();
     g.fillStyle = halo;
-    g.beginPath(); g.moveTo(xo, cy - postH * 0.5 - 1.0); g.lineTo(xi, cy - postH * 0.5 - 1.0); g.lineTo(xi, cy + postH * 0.5 + 1.0); g.lineTo(xo, cy + postH * 0.5 + 1.0); g.closePath(); g.fill();
+    g.beginPath(); g.moveTo(xo, cy - postH * 0.5 - 1.0); g.lineTo(xb, cy - postH * 0.5 - 1.0); g.lineTo(xt, cy - postH * 0.22 - 1.0); g.lineTo(xt, cy + postH * 0.22 + 1.0); g.lineTo(xb, cy + postH * 0.5 + 1.0); g.lineTo(xo, cy + postH * 0.5 + 1.0); g.closePath(); g.fill();
     g.fillStyle = ink;
-    g.beginPath(); g.moveTo(xo, cy - postH * 0.5); g.lineTo(xi, cy - postH * 0.5); g.lineTo(xi, cy + postH * 0.5); g.lineTo(xo, cy + postH * 0.5); g.closePath(); g.fill();
+    g.beginPath(); g.moveTo(xo, cy - postH * 0.5); g.lineTo(xb, cy - postH * 0.5); g.lineTo(xt, cy - postH * 0.22); g.lineTo(xt, cy + postH * 0.22); g.lineTo(xb, cy + postH * 0.5); g.lineTo(xo, cy + postH * 0.5); g.closePath(); g.fill();
     g.restore();
-    // 空心菱形过渡段（destination-out 真镂空，可透出镜后场景）
-    const dx = cx + dir * (postInner + R * 0.047), dw = R * 0.036, dh = postH * 0.31;
+    // 粗柱内端镂空菱形（destination-out 真透出镜后 8× 场景）
+    const dx = cx + dir * (R * 0.705), dw = R * 0.021, dh = postH * 0.34;
     g.save();
     g.globalCompositeOperation = 'destination-out';
     g.beginPath(); g.moveTo(dx - dw, cy); g.lineTo(dx, cy - dh); g.lineTo(dx + dw, cy); g.lineTo(dx, cy + dh); g.closePath(); g.fillStyle = 'rgba(0,0,0,1)'; g.fill();
     g.restore();
-    g.save(); g.strokeStyle = 'rgba(3,5,6,0.88)'; g.lineWidth = Math.max(1.0, R * 0.003); g.beginPath(); g.moveTo(dx - dw, cy); g.lineTo(dx, cy - dh); g.lineTo(dx + dw, cy); g.lineTo(dx, cy + dh); g.closePath(); g.stroke(); g.restore();
-    // 过渡段后的细长空心三角槽（更靠近中心的第二段细透气孔）
-    const tx = cx + dir * (postInner - R * 0.022), tw = R * 0.018, th = postH * 0.16;
-    g.save(); g.globalCompositeOperation = 'destination-out'; g.beginPath(); g.moveTo(tx - tw, cy); g.lineTo(tx, cy - th); g.lineTo(tx + tw, cy); g.lineTo(tx, cy + th); g.closePath(); g.fillStyle = 'rgba(0,0,0,1)'; g.fill(); g.restore();
+    g.save(); g.strokeStyle = 'rgba(3,5,6,0.85)'; g.lineWidth = Math.max(0.9, R * 0.0026); g.beginPath(); g.moveTo(dx - dw, cy); g.lineTo(dx, cy - dh); g.lineTo(dx + dw, cy); g.lineTo(dx, cy + dh); g.closePath(); g.stroke(); g.restore();
   }
-  // 3b) 贯穿镜片的细十字（中心留极小空隙给琥珀橙点）
-  for (const lw of [thin + 1.1, thin]) {
-    const st = lw > thin ? halo : ink;
-    drawLine(cx - R * 0.41, cy, cx - gap, cy, lw, st); drawLine(cx + gap, cy, cx + R * 0.41, cy, lw, st);
-    drawLine(cx, cy - R, cx, cy - gap, lw, st); drawLine(cx, cy + gap, cx, cy + R, lw, st);
-  }
-  // 3c) 细刻度线（水平密位 + 下方弹道刻度）
-  const step = R * 0.064;
-  for (let k = 1; k <= 6; k++) {
-    for (const sgn of [-1, 1]) {
-      const x = cx + sgn * step * k;
-      const lt = (k % 2 === 0) ? 1.35 : 1.0;
-      drawLine(x, cy - R * 0.014 * lt, x, cy + R * 0.014 * lt, tickW + 0.8, halo);
-      drawLine(x, cy - R * 0.014 * lt, x, cy + R * 0.014 * lt, tickW, ink);
+  // 3d) 下方稀疏密位点阵（与刻度间距对齐；每行向两侧略展开；隔行含小菱形点，贴合参考图）
+  const dotR = Math.max(1.2, R * 0.0034);
+  const dot = (x, y, r = dotR, diamond = false) => {
+    for (const pass of [0, 1]) {
+      g.fillStyle = pass ? ink : halo; const rr = r + (pass ? 0 : 0.6);
+      g.beginPath();
+      if (diamond) { g.moveTo(x, y - rr * 1.35); g.lineTo(x + rr * 1.35, y); g.lineTo(x, y + rr * 1.35); g.lineTo(x - rr * 1.35, y); g.closePath(); }
+      else g.arc(x, y, rr, 0, 6.2832);
+      g.fill();
     }
-  }
-  for (let k = 1; k <= 7; k++) {
-    for (const sgn of [-1, 1]) {
-      if (sgn > 0 && k > 5) continue;
-      const y = cy + sgn * step * k;
-      const lt = (k % 2 === 0) ? 1.5 : 1.0;
-      drawLine(cx - R * 0.013 * lt, y, cx + R * 0.013 * lt, y, tickW + 0.8, halo);
-      drawLine(cx - R * 0.013 * lt, y, cx + R * 0.013 * lt, y, tickW, ink);
-    }
-  }
-  // 3d) 下方宽距密位 / 风偏圆点阵（倒梯形向两侧展开，与参考图一致）
-  const dotR = Math.max(1.15, R * 0.0042), dotStep = R * 0.068;
-  const dot = (x, y, r = dotR) => {
-    g.fillStyle = halo; g.beginPath(); g.arc(x, y, r + 0.65, 0, 6.2832); g.fill();
-    g.fillStyle = ink; g.beginPath(); g.arc(x, y, r, 0, 6.2832); g.fill();
   };
-  for (let row = 1; row <= 5; row++) {
-    dot(cx, cy + row * dotStep, dotR * 0.9);
-    const cols = Math.min(4, row);
-    for (let k = 1; k <= cols; k++) for (const sx of [-1, 1]) dot(cx + sx * k * dotStep * 1.12, cy + row * dotStep, dotR * (row >= 4 ? 0.88 : 1));
+  for (let row = 1; row <= 4; row++) {
+    const y = cy + row * step;
+    const maxJ = row === 1 ? 2 : (row === 2 ? 3 : 4);
+    for (let j = -maxJ; j <= maxJ; j++) {
+      if (Math.abs(j) * step > R * 0.62) continue;
+      // 中轴下方已由竖线刻度覆盖；两侧密位点避开刻度交叉点
+      if (j === 0 && row <= 4) continue;
+      // 上方列稀疏：row1 仅 ±1,±2；row2 仅 ±1,±2,±3 且与刻度线纵坐标错开半格
+      const xx = cx + j * step + (row % 2 === 1 ? 0 : step * 0.5);
+      const isDia = (Math.abs(j) === 2 && row === 1) || (Math.abs(j) === 3 && row === 3) || (Math.abs(j) === 4 && row === 4);
+      dot(xx, y, dotR * (row >= 3 ? 0.92 : 1), isDia);
+    }
   }
-  // 两侧水平风偏点对
-  for (let k = 1; k <= 4; k++) for (const sx of [-1, 1]) for (const sy of [-1, 1]) dot(cx + sx * (R * 0.15 + k * dotStep * 0.86), cy + sy * R * 0.036, dotR * 0.78);
-  // 中心极小琥珀橙点（克制微光 + 极小亮核）
-  const gr = Math.max(5.5, R * 0.018), glow = g.createRadialGradient(cx, cy, 0, cx, cy, gr);
-  glow.addColorStop(0, 'rgba(255,146,46,0.82)'); glow.addColorStop(0.34, 'rgba(255,118,32,0.24)'); glow.addColorStop(1, 'rgba(255,100,24,0)');
+  // 3e) 中心极小琥珀橙点（克制微光 + 极小亮核，尺寸贴近参考图 4–6px）
+  const gr = Math.max(4.2, R * 0.011), glow = g.createRadialGradient(cx, cy, 0, cx, cy, gr);
+  glow.addColorStop(0, 'rgba(255,150,52,0.62)'); glow.addColorStop(0.38, 'rgba(255,118,32,0.16)'); glow.addColorStop(1, 'rgba(255,100,24,0)');
   g.fillStyle = glow; g.beginPath(); g.arc(cx, cy, gr, 0, 6.2832); g.fill();
-  g.fillStyle = 'rgba(255,150,52,0.99)'; g.beginPath(); g.arc(cx, cy, Math.max(1.5, R * 0.0046), 0, 6.2832); g.fill();
-  g.fillStyle = 'rgba(255,234,202,0.96)'; g.beginPath(); g.arc(cx, cy, Math.max(0.7, R * 0.0018), 0, 6.2832); g.fill();
+  g.fillStyle = 'rgba(255,146,46,0.985)'; g.beginPath(); g.arc(cx, cy, Math.max(1.5, R * 0.0042), 0, 6.2832); g.fill();
+  g.fillStyle = 'rgba(255,236,208,0.95)'; g.beginPath(); g.arc(cx, cy, Math.max(0.65, R * 0.0016), 0, 6.2832); g.fill();
   g.restore();
-
-  // ---------- 4) 极弱模式标记（不抢画面） ----------
-  g.font = `600 ${Math.max(10, Math.round(h * 0.0125))}px ui-monospace, Menlo, Consolas, monospace`;
-  g.textAlign = 'right'; g.textBaseline = 'bottom';
-  const label = mode === 'pip' ? 'AX-338  ·  8.0×  ·  TRUE PIP' : 'AX-338  ·  8.0×  ·  CLASSIC';
-  g.fillStyle = 'rgba(2,5,7,0.55)'; g.fillText(label, w - 18, h - 14);
-  g.fillStyle = 'rgba(218,222,214,0.55)'; g.fillText(label, w - 19, h - 15);
+  // 不再绘制模式文字（正版开镜 UI 无此字样）
 }
 function drawScopeReticle(Rold) {
   // 真实画中画：与经典模式共用同一套立体目镜 + 军规密位分划
@@ -906,7 +862,7 @@ function updateScopeView(now) {
     if (scopeBlurRing) scopeBlurRing.style.setProperty('--sr', _sg.R.toFixed(1) + 'px');
     if (scopeReticleCv) { if (scopeReticleCv.style.display !== 'block') scopeReticleCv.style.display = 'block'; drawScopeReticleClassic(now); }
     window.__scopeDebug = { active: true, mode: 'classic', fovMain: +camera.fov.toFixed(3), opticalFov: +optFov.toFixed(3), zoom, baseFov,
-      overlays: 'classicFullscreenZoom+3D eyepiece+28tap bokehBlur+barrel+chromatic+opticalVignette+mildot', lensR: +(_scopeLensR || window.innerHeight * 0.448).toFixed(1), near: camera.near };
+      overlays: 'classicFullscreenZoom+3D eyepiece+28tap bokehBlur+barrel+chromatic+opticalVignette+mildot', lensR: +(_scopeLensR || window.innerHeight * 0.75).toFixed(1), near: camera.near };
     return 'classic';
   }
   // 真实画中画：镜外保持 1× 不放大 + 真实背景散景模糊，镜内 8× 光学视场 + 同一套立体目镜/军规密位分划
@@ -1465,6 +1421,7 @@ function updatePlayerPhysics(dt) {
 // BUILD 63：雨声遮挡检测（屋檐 / 高架桥底 / 集装箱或建筑顶板下方）→ 驱动雨声低通
 let shelterCheckT = 0, shelterNow = 0;
 function computeRainShelter(x, y, z) {
+  if (world && world.isSheltered && world.isSheltered(x, z)) return 1;
   const cols = world.colliders || [];
   for (let i = 0; i < cols.length; i++) {
     const c = cols[i];
@@ -3309,7 +3266,7 @@ function bindSettingsUI() {
   document.querySelectorAll('#segScopeMode button').forEach(b => b.addEventListener('click', () => {
     settings.scopeMode = b.dataset.m === 'pip' ? 'pip' : 'classic'; saveSettings(settings); syncSettingsUI();
     weapons.scopeClassic = settings.scopeMode !== 'pip';
-    showToast('狙击镜模式：' + (settings.scopeMode === 'pip' ? '真实画中画（镜外不放大）' : '经典缩放（默认）')); audio.mech('ui');
+    showToast('狙击镜模式：' + (settings.scopeMode === 'pip' ? '真实画中画（默认 · 镜外 1× 虚化）' : '经典缩放（镜外散景）')); audio.mech('ui');
   }));
   document.querySelectorAll('#segQuality button').forEach(b => b.addEventListener('click', () => { settings.quality = b.dataset.q; saveSettings(settings); syncSettingsUI(); applyQuality(); showToast('画质：' + b.textContent); }));
   // 声音设置：主音量 + 7 个分类音量独立可调，输入即生效并自动保存
@@ -3987,7 +3944,7 @@ function render(now) {
     }
     if (ssaoPass) {
       if (world && world.waveTex) ssaoPass.uniforms.tWave.value = world.waveTex;
-      if (world && world.waveRect) { const wr = world.waveRect; ssaoPass.uniforms.uWaveRect.value.set(wr.cx - wr.half, wr.cz - wr.half, wr.half * 2, 0); ssaoPass.uniforms.uWaveTexel.value = 1 / wr.size; ssaoPass.uniforms.uWaveGain.value = 3 * (wr.size / 256); ssaoPass.uniforms.uWaveDecode.value = wr.byteMode ? 4.0 : 1.0; ssaoPass.uniforms.uWaveBias.value = wr.byteMode ? 0.5 : 0.0; }
+      if (world && world.waveRect) { const wr = world.waveRect; ssaoPass.uniforms.uWaveRect.value.set(wr.cx - wr.half, wr.cz - wr.half, wr.half * 2, 0); ssaoPass.uniforms.uWaveTexel.value = 1 / wr.size; ssaoPass.uniforms.uWaveGain.value = 1.05 * (wr.size / 256); ssaoPass.uniforms.uWaveDecode.value = wr.byteMode ? 4.0 : 1.0; ssaoPass.uniforms.uWaveBias.value = wr.byteMode ? 0.5 : 0.0; }
       if (sceneDepthTex) ssaoPass.uniforms.tDepth.value = sceneDepthTex;
       ssaoPass.uniforms.proj.value.copy(camera.projectionMatrix);
       ssaoPass.uniforms.projInv.value.copy(camera.projectionMatrixInverse);

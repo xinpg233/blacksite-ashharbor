@@ -45,7 +45,7 @@ export const WEAPONS = {
     rpm: 280, dmg: 9, headMul: 1.45, pellets: 12, mag: 12, reserve: 60, reload: 2.6,
     hipSpread: 0.044, adsSpread: 0.024, moveSpread: 0.014, bloom: 0.003, maxBloom: 0.02,
     recoilPitch: 0.036, recoilYaw: 0.02, kick: 1.6, adsFov: 59, adsTime: 0.18,
-    hipPos: [0.185, -0.142, -0.545], hipRot: [0.016, 0.132, -0.075], adsEyeZ: -0.235, flashSize: 0.16,
+    hipPos: [0.185, -0.142, -0.545], hipRot: [0.016, 0.132, -0.075], adsEyeZ: -0.145, flashSize: 0.16,
     desc: '12 颗弹丸的弹匣供弹全自动霰弹枪，近距离压制尸群。',
   },
   vx47: {
@@ -345,11 +345,12 @@ function buildAA12Model() {
     const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(1.6, 1.6); t.anisotropy = 4; return t;
   })();
   // BUILD 63：材质自带明度层级且标记 aa12Own，避免被通用 GLB 调色规则（Satin_Steel×0.45 / attachGunWear）二次压黑
-  const matGun = new THREE.MeshStandardMaterial({ color: 0x474f56, map: wearTex, bumpMap: wearTex, bumpScale: 0.004, roughness: 0.56, metalness: 0.62, envMapIntensity: 0.85 }); matGun.name = 'AA12_Gunmetal';
-  const matSteel = new THREE.MeshStandardMaterial({ color: 0x7d868d, map: wearTex, bumpMap: wearTex, bumpScale: 0.002, roughness: 0.42, metalness: 0.80, envMapIntensity: 1.0 }); matSteel.name = 'AA12_Steel';
-  const matPoly = new THREE.MeshStandardMaterial({ color: 0x343b3e, map: wearTex, bumpMap: wearTex, bumpScale: 0.008, roughness: 0.82, metalness: 0.06, envMapIntensity: 0.52 }); matPoly.name = 'AA12_Polymer';
-  const matRubber = new THREE.MeshStandardMaterial({ color: 0x24282a, roughness: 0.90, metalness: 0.0, envMapIntensity: 0.40 }); matRubber.name = 'AA12_Grip';
-  const matDark = new THREE.MeshStandardMaterial({ color: 0x15191b, roughness: 0.74, metalness: 0.22, envMapIntensity: 0.36 }); matDark.name = 'AA12_Recess';
+  // BUILD 64 1.3：低饱和哑光枪铁灰 —— 抬升基色明度并保留金属度/磨损高光，避免低画质与背光下黑成一块平板
+  const matGun = new THREE.MeshStandardMaterial({ color: 0x58626a, map: wearTex, bumpMap: wearTex, bumpScale: 0.004, roughness: 0.52, metalness: 0.58, envMapIntensity: 0.95 }); matGun.name = 'AA12_Gunmetal';
+  const matSteel = new THREE.MeshStandardMaterial({ color: 0x8e999f, map: wearTex, bumpMap: wearTex, bumpScale: 0.002, roughness: 0.40, metalness: 0.78, envMapIntensity: 1.05 }); matSteel.name = 'AA12_Steel';
+  const matPoly = new THREE.MeshStandardMaterial({ color: 0x454f53, map: wearTex, bumpMap: wearTex, bumpScale: 0.008, roughness: 0.78, metalness: 0.08, envMapIntensity: 0.62 }); matPoly.name = 'AA12_Polymer';
+  const matRubber = new THREE.MeshStandardMaterial({ color: 0x2b3033, roughness: 0.88, metalness: 0.0, envMapIntensity: 0.45 }); matRubber.name = 'AA12_Grip';
+  const matDark = new THREE.MeshStandardMaterial({ color: 0x20262a, roughness: 0.70, metalness: 0.24, envMapIntensity: 0.42 }); matDark.name = 'AA12_Recess';
   const matBrass = new THREE.MeshStandardMaterial({ color: 0x9c7a3c, roughness: 0.40, metalness: 0.82, envMapIntensity: 0.85 }); matBrass.name = 'AA12_Brass';
   const matRed = new THREE.MeshStandardMaterial({ color: 0x7a2620, roughness: 0.58, metalness: 0.08, envMapIntensity: 0.45 }); matRed.name = 'AA12_HullRed';
   for (const mm of [matGun, matSteel, matPoly, matRubber, matDark, matBrass, matRed]) { mm.userData.aa12Own = true; }
@@ -363,6 +364,15 @@ function buildAA12Model() {
   // ---- 1) 方盒机匣（AA-12 标志性的高厚矩形机匣） ----
   box(0.064, 0.072, 0.46, matGun, 0, 0.050, 0.005, 'AA12_ReceiverBody');
   box(0.068, 0.030, 0.44, matGun, 0, 0.088, 0.000, 'AA12_UpperReceiver');
+  // BUILD 64 1.3：机匣上下沿 45° 倒角压条（沿边缘反出金属高光，打破纯黑方盒轮廓）
+  for (const sx of [-1, 1]) {
+    const cTop = box(0.0075, 0.009, 0.445, matGun, sx * 0.0308, 0.099, 0.0, 'AA12_ReceiverChamferTop'); cTop.rotation.z = sx * Math.PI / 4;
+    const cMid = box(0.0045, 0.006, 0.455, matSteel, sx * 0.0342, 0.092, 0.002, 'AA12_ReceiverChamferEdge'); cMid.rotation.z = sx * Math.PI / 5;
+    const cBot = box(0.006, 0.008, 0.43, matGun, sx * 0.0295, 0.016, 0.005, 'AA12_ReceiverChamferBot'); cBot.rotation.z = -sx * Math.PI / 4;
+  }
+  // 机匣前/后端斜切端面
+  box(0.060, 0.018, 0.012, matGun, 0, 0.030, 0.228, 'AA12_RearBevel');
+  box(0.060, 0.020, 0.012, matSteel, 0, 0.070, 0.230, 'AA12_RearBevelLower');
   // 机匣侧面冲压加强筋 / 分块
   for (const sx of [-1, 1]) {
     box(0.004, 0.010, 0.36, matSteel, sx * 0.0335, 0.072, -0.005, 'AA12_ReceiverRib');
@@ -479,8 +489,8 @@ function buildAA12Model() {
   for (const sx of [-1, 1]) box(0.006, 0.032, 0.026, matGun, sx * 0.015, 0.140, 0.145, 'AA12_RearSightWing');
   const peep = add(new THREE.TorusGeometry(0.0062, 0.0018, 6, 14), matSteel, 0, 0.145, 0.145, 'AA12_RearPeep');
   box(0.036, 0.010, 0.028, matGun, 0, 0.102, -0.485, 'AA12_FrontSightBase');
-  for (const sx of [-1, 1]) box(0.005, 0.036, 0.022, matGun, sx * 0.013, 0.121, -0.485, 'AA12_FrontSightWing');
-  box(0.005, 0.030, 0.008, matSteel, 0, 0.122, -0.485, 'AA12_FrontPost');
+  for (const sx of [-1, 1]) box(0.0045, 0.042, 0.020, matGun, sx * 0.014, 0.123, -0.485, 'AA12_FrontSightWing');
+  box(0.0045, 0.029, 0.007, matSteel, 0, 0.128, -0.485, 'AA12_FrontPost');
   const isg = new THREE.Object3D(); isg.name = 'IronSight_Target'; isg.position.set(0, 0.145, 0.145); root.add(isg);
 
   // ---- 8) 战术插槽 ----

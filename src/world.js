@@ -208,7 +208,7 @@ function pushWetWaveUniforms(tex, rect) {
     sh.uniforms.uWaveRect.value.set(wetWaveUniforms.rect[0], wetWaveUniforms.rect[1], wetWaveUniforms.rect[2], 0);
     // BUILD 63 P0：按波场实际分辨率动态计算采样步长（128/256 不再共用 1/256）+ 高度图解码参数
     if (sh.uniforms.uWaveTexel) sh.uniforms.uWaveTexel.value = 1.0 / sz;
-    if (sh.uniforms.uWaveGain) sh.uniforms.uWaveGain.value = 3.0 * (sz / 256);
+    if (sh.uniforms.uWaveGain) sh.uniforms.uWaveGain.value = 1.05 * (sz / 256);
     if (sh.uniforms.uWaveDecode) sh.uniforms.uWaveDecode.value = wetWaveUniforms.decode;
     if (sh.uniforms.uWaveBias) sh.uniforms.uWaveBias.value = wetWaveUniforms.bias;
   }
@@ -321,7 +321,7 @@ function injectWetGround(mat, wetTex) {
     shader.uniforms.uWetHalf = { value: WET_FIELD_HALF };
     shader.uniforms.uWaveTex = { value: wetWaveUniforms.tWave || wetTex };
     shader.uniforms.uWaveRect = { value: new THREE.Vector4(wetWaveUniforms.rect[0], wetWaveUniforms.rect[1], wetWaveUniforms.rect[2], 0) };
-    shader.uniforms.uWaveGain = { value: 3.0 }; shader.uniforms.uWaveTexel = { value: 1.0 / 256.0 };
+    shader.uniforms.uWaveGain = { value: 1.05 }; shader.uniforms.uWaveTexel = { value: 1.0 / 256.0 };
     shader.uniforms.uWaveDecode = { value: 1.0 }; shader.uniforms.uWaveBias = { value: 0.0 };
     wetShaderRefs.push(shader);
     shader.vertexShader = shader.vertexShader
@@ -384,12 +384,12 @@ function injectWetGround(mat, wetTex) {
             float hL = (texture2D(uWaveTex, wuv - vec2(tx, 0.0)).r - uWaveBias) * uWaveDecode, hR = (texture2D(uWaveTex, wuv + vec2(tx, 0.0)).r - uWaveBias) * uWaveDecode;
             float hD = (texture2D(uWaveTex, wuv - vec2(0.0, tx)).r - uWaveBias) * uWaveDecode, hU = (texture2D(uWaveTex, wuv + vec2(0.0, tx)).r - uWaveBias) * uWaveDecode;
             wg = vec2(hR - hL, hU - hD) * uWaveGain * waveIn;
-            float wl = length(wg); if (wl > 0.55) wg *= 0.55 / wl;
+            float wl = length(wg); if (wl > 0.24) wg *= 0.24 / wl;
             // 波峰冷色高光 / 波谷压暗：局部带通高度（去直流）避免整片被正偏移洗白；克制幅度防 Bloom 爆白
-            float wLoc = clamp((waveH - (hL + hR + hD + hU) * 0.25) * 7.0, -0.55, 0.55);
-            float wMag = clamp(abs(wg.x) + abs(wg.y), 0.0, 0.80);
-            diffuseColor.rgb += vec3(0.070, 0.100, 0.140) * wMag * 0.80 * waveIn;
-            diffuseColor.rgb *= 1.0 + wLoc * 0.85 * waveIn;
+            float wLoc = clamp((waveH - (hL + hR + hD + hU) * 0.25) * 3.4, -0.22, 0.22);
+            float wMag = clamp(abs(wg.x) + abs(wg.y), 0.0, 0.30);
+            diffuseColor.rgb += vec3(0.032, 0.048, 0.070) * wMag * 0.62 * waveIn;
+            diffuseColor.rgb *= 1.0 + wLoc * 0.38 * waveIn;
           }
         }
         // 干面/湿膜整体略提亮暗部（冷钢蓝灰天光漫反射），避免死黑
@@ -406,7 +406,7 @@ function injectWetGround(mat, wetTex) {
         normal = normalize(mix(normal, wetUp, clamp(wetMask * 0.26 + wetFilm * 0.18 + wetPuddle * 0.34, 0.0, 0.72)));
         if (waveIn > 0.01) {
           vec3 wgView = mat3(viewMatrix) * vec3(wg.x, 0.0, wg.y);
-          normal = normalize(normal + wgView * 0.28);
+          normal = normalize(normal + wgView * 0.095);
         }`);
   };
   mat.customProgramCacheKey = () => 'wetground63';
@@ -509,7 +509,8 @@ function makeMaterials(maps) {
     const ctex = makeContainerPaintTex(pal);
     M[key] = new THREE.MeshStandardMaterial({
       map: ctex, color: 0xeef1f0, roughness: 0.86, metalness: 0.10,
-      emissive: 0x9ab4c8, emissiveMap: ctex, emissiveIntensity: 0.62,
+      emissive: 0x9ab4c8, emissiveMap: ctex, emissiveIntensity: 0.42, // BUILD 64 2.1：背光面自发光压柔，暗部层次交给 HemisphereLight / IBL
+
       envMapIntensity: 0.85, normalScale: new THREE.Vector2(1, 1),
     });
   }
@@ -608,7 +609,7 @@ export async function buildWorld(renderer, scene, opts = {}) {
   const detailNames = ['fern_02','weed_plant_02','shrub_03','nettle_plant','exterior_aircon_unit','trashbag','old_tyre','planter_box_01'];
   onProgress({ stage: 'sky', p: 0.04 });
   const hdrPromise = new RGBELoader().loadAsync('./assets/hdri/sky.hdr');
-  const skyTexPromise = new THREE.TextureLoader().loadAsync('./assets/tex/sky_overcast.jpg');
+  const skyTexPromise = new THREE.TextureLoader().loadAsync('./assets/tex/sky_overcast.jpg?v=64');
   const hdTex = opts.hdTex ?? !isMobile;
   const texPromise = loadTexMaps(renderer, (p) => onProgress({ stage: 'textures', p: 0.06 + p * 0.28 }), hdTex);
   const protoPromise = (async () => {
@@ -1096,8 +1097,107 @@ export async function buildWorld(renderer, scene, opts = {}) {
 
   // 空心建筑：四面拱窗墙 + 地板 + 屋顶 + 女儿墙
   // faces: {N,S,E,W} 各自 {mat, openings}，door 可放于任意面
+  const roofZones = [];
+  // BUILD 64 1.2：程序化室内陈设（旧木桌/纸箱木箱/货架/工厂设备/积灰杂物）——所有有顶建筑自动补全，不再空荡荡
+  function decorateInterior(x, z, w, d, h, mat, tag) {
+    if (w < 6.5 || d < 6 || h < 3.2) return;
+    const H = (a, b) => bhash(x + a * 3.73, z + b * 2.17, 7.71);
+    const inX0 = x - w / 2 + 0.42, inX1 = x + w / 2 - 0.42, inZ0 = z - d / 2 + 0.42, inZ1 = z + d / 2 - 0.42;
+    const warehouse = /corrugated/i.test(mat) || w * d >= 230;
+    const addTable = (px, pz, ry) => {
+      const cs = Math.cos(ry), sn = Math.sin(ry), tl = 1.55, tw = 0.78, th = 0.76;
+      box('wood', tl, 0.07, tw, px, th, pz, ry, { solid: true, tile: 1.5 });
+      for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
+        const lx = sx * (tl / 2 - 0.09), lz = sz * (tw / 2 - 0.08);
+        box('metalDark', 0.07, th - 0.05, 0.07, px + lx * cs - lz * sn, 0.055, pz + lx * sn + lz * cs, ry, { solid: false });
+      }
+      // 桌下旧木箱
+      box('pbrick', 0.55, 0.34, 0.42, px - 0.28 * cs - 0.02 * sn, 0.06, pz - 0.28 * sn, ry + 0.12, { solid: false, tile: 1.2 });
+      // 桌面杂物：旧纸堆 / 工具盒 / 积灰布
+      box('paintW', 0.34, 0.018, 0.26, px + 0.28 * cs, th + 0.07, pz + 0.28 * sn, ry + 0.25, { solid: false });
+      box('metalGal', 0.30, 0.11, 0.18, px - 0.38 * cs + 0.10 * sn, th + 0.07, pz - 0.38 * sn - 0.10 * cs, ry - 0.2, { solid: false });
+      box('cloth1', 0.52, 0.02, 0.36, px + 0.10 * cs - 0.30 * sn, th + 0.07, pz + 0.10 * sn + 0.30 * cs, ry + 0.4, { solid: false });
+      // 桌旁木凳
+      const sx2 = px + 0.95 * cs, sz2 = pz + 0.95 * sn;
+      box('wood', 0.38, 0.05, 0.34, sx2, 0.45, sz2, ry + 0.2, { solid: false, tile: 1.3 });
+      for (const qx of [-1, 1]) for (const qz of [-1, 1]) box('dark2', 0.045, 0.42, 0.045, sx2 + qx * 0.15, 0.05, sz2 + qz * 0.13, 0, { solid: false });
+    };
+    const addShelf = (px, pz, ry, len = 2.2) => {
+      const cs = Math.cos(ry), sn = Math.sin(ry);
+      for (const sx of [-1, 1]) for (const sz of [-1, 1]) box('metalDark', 0.06, 2.05, 0.06, px + (sx * len / 2) * cs - (sz * 0.26) * sn, 0.055, pz + (sx * len / 2) * sn + (sz * 0.26) * cs, ry, { solid: false });
+      for (const yy of [0.10, 0.72, 1.34, 1.96]) box('metalGal', len, 0.045, 0.56, px, yy, pz, ry, { solid: false });
+      // 货架上杂货箱/罐
+      const goods = ['pbrick', 'wood', 'paintY', 'metalGal', 'cloth1', 'paintW'];
+      for (let row = 0; row < 3; row++) {
+        const yy = [0.15, 0.77, 1.39][row];
+        const n = Math.max(2, Math.floor(len / 0.48));
+        for (let i = 0; i < n; i++) {
+          if (H(row * 7.1, i * 3.3) < 0.22) continue;
+          const u = -len / 2 + 0.28 + i * ((len - 0.5) / Math.max(1, n - 1));
+          const bw = 0.30 + H(row, i + 0.3) * 0.14, bh = 0.22 + H(i, row + 0.7) * 0.26, bd = 0.34 + H(row + 0.5, i) * 0.12;
+          box(goods[(i + row * 2 + ((H(i, row) * 4) | 0)) % goods.length], bw, bh, bd, px + u * cs, yy, pz + u * sn, ry + (H(i, row) - 0.5) * 0.12, { solid: false, tile: 1.2 });
+        }
+      }
+    };
+    const addBoxes = (px, pz, n = 2, s = 1) => {
+      let cy = 0.055;
+      for (let i = 0; i < n; i++) {
+        const bw = (0.62 + H(i * 2.1, 1.7) * 0.30) * s, bh = (0.46 + H(i * 1.3, 4.1) * 0.22) * s, bd = (0.5 + H(i * 3.7, 0.9) * 0.22) * s;
+        const ox = (H(i, 5.5) - 0.5) * 0.28 * s, oz = (H(i + 4.2, i) - 0.5) * 0.28 * s, ry = H(i * 5.1, 2.2) * 0.9;
+        box(i % 3 === 1 ? 'pbrick' : (i % 3 === 2 ? 'paintY' : 'wood'), bw, bh, bd, px + ox, cy, pz + oz, ry, { solid: true, tile: 1.2 });
+        cy += bh; if (i >= 1) break;
+      }
+    };
+    const addMachine = (px, pz, ry) => {
+      const cs = Math.cos(ry), sn = Math.sin(ry);
+      box('metalGal', 1.45, 1.15, 0.82, px, 0.055, pz, ry, { solid: true });
+      box('metalDark', 1.20, 0.26, 0.68, px, 1.205, pz, ry, { solid: false });
+      box('paintY', 1.46, 0.10, 0.84, px, 0.34, pz, ry, { solid: false });
+      box('metalDark', 0.55, 0.52, 0.05, px + 0.38 * cs + 0.42 * sn, 0.30, pz + 0.38 * sn - 0.42 * cs, ry, { solid: false });
+      box('dark2', 0.34, 0.16, 0.02, px + 0.38 * cs + 0.455 * sn, 0.54, pz + 0.38 * sn - 0.455 * cs, ry, { solid: false });
+      box('lampRed', 0.07, 0.05, 0.03, px - 0.42 * cs + 0.43 * sn, 0.96, pz - 0.42 * sn - 0.43 * cs, ry, { solid: false });
+      // 排气/输料管
+      cyl('metalGal', 0.075, 0.075, 1.3, px - 0.32 * cs, 1.25, pz - 0.32 * sn, 8, { solid: false });
+      cyl('metalDark', 0.12, 0.12, 0.5, px + 0.15 * cs, 1.42, pz + 0.15 * sn, 8, { solid: false });
+      // 设备旁油桶
+      cyl('paintY', 0.27, 0.27, 0.82, px + 0.95 * cs, 0.055, pz + 0.95 * sn, 10, { solid: true });
+    };
+    const addBarrel = (px, pz, mat2 = 'metalGal') => { cyl(mat2, 0.27, 0.27, 0.86, px, 0.055, pz, 10, { solid: true }); };
+    const addJunkPile = (px, pz) => {
+      // 积灰帆布 + 散落小箱/砖块/木条
+      box('tarp', 1.25, 0.36, 0.85, px, 0.055, pz, 0.3, { solid: false });
+      box('cloth1', 0.6, 0.05, 0.45, px + 0.45, 0.415, pz - 0.1, -0.2, { solid: false });
+      for (let i = 0; i < 4; i++) {
+        const a = H(i, 8.8) * 6.283, rr2 = 0.75 + H(i + 3, 1.1) * 0.55;
+        box(i % 2 ? 'pbrick' : 'wood', 0.22 + H(i, 2.2) * 0.2, 0.12 + H(i, 6.1) * 0.12, 0.25 + H(i, 0.4) * 0.18, px + Math.cos(a) * rr2, 0.055, pz + Math.sin(a) * rr2, a, { solid: false, tile: 1.1 });
+      }
+    };
+    if (warehouse) {
+      // 仓库 / 厂房：沿墙货架 + 2 台设备 + 多组木箱/油桶 + 杂物堆（避开房间中心，不挡入口）
+      if (w >= 12) addShelf(x - w / 2 + 2.0, inZ0 + 0.55, 0, Math.min(2.8, w * 0.26));
+      if (w >= 14) addShelf(x + w / 2 - 2.0, inZ1 - 0.55, Math.PI, Math.min(2.6, w * 0.23));
+      if (d >= 12) addShelf(inX0 + 0.55, z + (H(1, 2) - 0.5) * d * 0.3, Math.PI / 2, Math.min(2.4, d * 0.25));
+      addMachine(x - w * 0.26, z + d * 0.20, H(2.1, 3.3) < 0.5 ? 0 : Math.PI / 2);
+      if (w * d > 200) addMachine(x + w * 0.24, z - d * 0.14, Math.PI + (H(4, 2) < 0.5 ? 0 : Math.PI / 2));
+      addBoxes(x + w * 0.26, z + d * 0.26, 3, 1.05);
+      addBoxes(x - w * 0.10, z - d * 0.30, 2, 0.95);
+      addBoxes(x + w * 0.31, z + d * 0.05, 2, 0.85);
+      addBarrel(x - w * 0.34, z - d * 0.30, 'metalGal'); addBarrel(x - w * 0.34 + 0.62, z - d * 0.30 + 0.46, 'paintY');
+      addJunkPile(x + w * 0.08, z + d * 0.34);
+    } else {
+      // 商铺 / 民居：旧木桌木凳 + 靠墙货架 + 木箱纸箱堆 + 积灰杂物
+      addTable(x + w * 0.26, z - d * 0.20, (H(0.3, 1.9) - 0.5) * 0.5);
+      if (w >= 9) addShelf(x - w * 0.29, inZ0 + 0.55, 0, Math.min(2.1, w * 0.22));
+      addBoxes(x - w * 0.30, z + d * 0.26, 3, 0.9);
+      addBoxes(x + w * 0.33, z + d * 0.29, 2, 0.8);
+      addBarrel(x - w * 0.36, z - d * 0.27, 'metalGal');
+      addJunkPile(x - w * 0.06, z + d * 0.32);
+    }
+  }
   function hollowBlock(cfg) {
     const { x, z, w, d, h, mat, faces = {}, roofMat = 'concrete', t = 0.36, roofY = h, noRoof = false, mapKind = 'bld' } = cfg;
+    // BUILD 64 1.2：登记有屋顶的室内范围 → 室内雨丝剔除 + 雨声遮蔽 + 室内雨滴水花禁用
+    if (!noRoof) roofZones.push({ x0: x - w / 2 + t * 0.5, x1: x + w / 2 - t * 0.5, z0: z - d / 2 + t * 0.5, z1: z + d / 2 - t * 0.5, h: roofY, cx: x, cz: z, w, d, mat });
     const mats = { N: faces.N?.mat ?? mat, S: faces.S?.mat ?? mat, E: faces.E?.mat ?? mat, W: faces.W?.mat ?? mat };
     const ops = { N: faces.N?.openings ?? [], S: faces.S?.openings ?? [], E: faces.E?.openings ?? [], W: faces.W?.openings ?? [] };
     // N=-z, S=+z (沿 X)；E=+x, W=-x (沿 Z)
@@ -1190,6 +1290,7 @@ export async function buildWorld(renderer, scene, opts = {}) {
       box(mat, pw, ph, d, x + w / 2 + 0.14, roofY + 0.34, z, 0, { solid: true });
     }
     mapRects.push({ x0: x - w / 2, x1: x + w / 2, z0: z - d / 2, z1: z + d / 2, kind: 'bld' });
+    if (!noRoof && cfg.clutter !== false && cfg.interior !== false) { try { decorateInterior(x, z, w, d, h, mat, cfg.interiorTag || ''); } catch (e) { } }
     return cfg;
   }
   // 屋顶杂物
@@ -1241,11 +1342,11 @@ export async function buildWorld(renderer, scene, opts = {}) {
       box('trimDark', 0.66, 0.92, 0.66, px, 0, pz, 0, { solid: false, tile: 1.8 });
       box('trim', 0.50, h - 1.22, 0.50, px, 0.92, pz, 0, { solid: false, tile: 1.8 });
       box('trim', 0.68, 0.26, 0.68, px, h - 0.30, pz, 0, { solid: false, tile: 1.8 });
-      // 砖砌隅石（与壁柱咬合的浅色块）
-      for (let qy = 1.3; qy < h - 0.9; qy += 0.86) {
-        const qw = (qy * 1.7) % 2 > 0.9 ? 0.78 : 0.62;
-        box('trim', 0.18, 0.34, qw, px + sx * 0.31, qy, pz, 0, { solid: false, tile: 1.2 });
-        box('trim', qw, 0.34, 0.18, px, qy, pz + sz * 0.31, 0, { solid: false, tile: 1.2 });
+      // BUILD 64 1.4：隅石改为紧贴壁柱表面的 L 形浅浮雕（原 0.31 外挑的独立方盒在转角歪斜堆叠成 4 块悬空灰方块）
+      for (let qy = 1.32; qy < h - 1.0; qy += 0.86) {
+        const qw = (qy * 1.7) % 2 > 0.9 ? 0.66 : 0.52, qh = 0.30, qf = 0.262;
+        box('trim', 0.05, qh, qw, px + sx * qf, qy, pz + sz * (qw * 0.5), 0, { solid: false, tile: 1.2 });
+        box('trim', qw, qh, 0.05, px + sx * (qw * 0.5), qy, pz + sz * qf, 0, { solid: false, tile: 1.2 });
       }
     }
     // 2) 混凝土地脚 + 鼓线脚 + 楼层腰线 + 挑檐/檐口
@@ -1338,15 +1439,16 @@ export async function buildWorld(renderer, scene, opts = {}) {
   function refineCheckpointStreet() {
     // —— 脚下主街（南部检查站 → 两栋红砖主楼前）精修 ——
     // 路缘石 / 排水沟盖板 / 井盖（遮住地坪与道路硬接缝）
+    // BUILD 64 1.1：移除每 2.2m 凸起于路面的深色 grate 薄盒（积水里像悬空黑矩形板）；只保留贴地路缘石
     for (let z = 60; z <= 100; z += 2.2) {
       for (const sx of [-1, 1]) {
         box('curb', 0.26, 0.17, 2.12, sx * 8.72, 0.02, z, 0, { solid: false, tile: 1.4 });
-        box('grate', 0.52, 0.035, 0.86, sx * 8.08, 0.058, z, 0, { solid: false });
       }
     }
+    // 井盖：圆盖压低到与路面齐平（原顶面高出积水 1cm，在浅水里形成突兀暗盘）
     for (const [mhx, mhz, r] of [[2.6, 79.0, 0.46], [-3.4, 86.5, 0.42], [1.2, 69.5, 0.44], [-1.8, 71.2, 0.36]]) {
-      cyl('metalDark', r, r, 0.045, mhx, 0.056, mhz, 18, { solid: false });
-      cyl('grate', r * 0.72, r * 0.72, 0.052, mhx, 0.056, mhz, 16, { solid: false });
+      cyl('metalDark', r, r, 0.032, mhx, 0.050, mhz, 18, { solid: false });
+      cyl('grate', r * 0.72, r * 0.72, 0.036, mhx, 0.050, mhz, 16, { solid: false });
     }
     // 检查站两侧沙袋掩体（袋体分层交错，贴地）
     const bagPile = (bx, bz, count, ry = 0) => {
@@ -2191,15 +2293,8 @@ export async function buildWorld(renderer, scene, opts = {}) {
         // 门帘翻边 + 暗门洞
         if (ex > 0) { mk(new THREE.PlaneGeometry(0.96, 1.58).rotateY(Math.PI / 2).translate(sx / 2 + 0.020, 0.92, 0), 'tarpIn'); for (const dz of [-0.51, 0.51]) mk(new THREE.BoxGeometry(0.045, 1.70, 0.105).translate(sx / 2 + 0.036, 0.96, dz), 'tarp'); for (const dz of [-0.28, 0, 0.28]) mk(new THREE.BoxGeometry(0.03, 1.58, 0.045).translate(sx / 2 + 0.028, 0.92, dz), 'dark'); }
         if (ex < 0) mk(new THREE.PlaneGeometry(0.96, 1.58).rotateY(-Math.PI / 2).translate(-sx / 2 - 0.020, 0.92, 0), 'tarpIn');
-        // 四角撑杆 + 地钉
-        for (const zz of [-half, half]) mk(new THREE.CylinderGeometry(0.035, 0.04, eave + 0.1, 6).translate(ex * (sx / 2 - 0.05), (eave + 0.1) / 2, zz), 'metalDark');
-        // 拉绳 + 地钉
-        for (const zz of [-half, half]) {
-          const rope = new THREE.CylinderGeometry(0.012, 0.012, 2.0, 5);
-          rope.rotateZ(ex * 0.62); rope.rotateX(zz * 0.2); rope.translate(ex * (sx / 2 + 0.82), eave * 0.62, zz * 1.18);
-          mk(rope, 'dark');
-          mk(new THREE.CylinderGeometry(0.025, 0.032, 0.28, 5).translate(ex * (sx / 2 + 1.42), 0.14, zz * 1.42), 'metalDark');
-        }
+        // BUILD 64 1.1：移除帐篷外露四角细撑杆、斜拉绳与地钉——检查站水坑视角下它们会斜穿水面/像杂杆
+        // （帆布侧墙+山墙已闭环支撑，不再需要外露拉绳）
       }
       // 屋脊木杆与中柱
       mk(new THREE.CylinderGeometry(0.045, 0.045, sx + 0.5, 6).rotateZ(Math.PI / 2).translate(0, ridge + 0.02, 0), 'wood');
@@ -2918,7 +3013,7 @@ export async function buildWorld(renderer, scene, opts = {}) {
   {
     // 大仓库 W1（可进入，南侧+东侧开口）
     const wx = -60, wz = -78, ww = 28, wd = 28, wh = 8.8;
-    hollowBlock({ x: wx, z: wz, w: ww, d: wd, h: wh, mat: 'corrugated', roofMat: 'corrugated', faces: {
+    hollowBlock({ x: wx, z: wz, w: ww, d: wd, h: wh, mat: 'corrugated', roofMat: 'corrugated', interior: false, faces: {
       S: { mat: 'corrugated', openings: [{ x: -7, w: 5.2, h: 4.8, sill: 0, arch: false, pass: true }, { x: 2, w: 5.2, h: 4.8, sill: 0, arch: false, pass: true }, ...wins(ww, 3, { w: 1.8, h: 1.4, sill: 5.2, arch: false, count: 3 }).filter(o => Math.abs(o.x + 7) > 4 && Math.abs(o.x - 2) > 4)] },
       E: { mat: 'corrugated', openings: [{ x: 0, w: 5.2, h: 4.8, sill: 0, arch: false, pass: true }, ...wins(wd, 3, { w: 1.8, h: 1.4, sill: 5.2, arch: false, count: 3 }).filter(o => Math.abs(o.x) > 4)] },
       N: { mat: 'corrugated', openings: wins(ww, 3, { w: 1.8, h: 1.4, sill: 5.2, arch: false }) },
@@ -2927,7 +3022,8 @@ export async function buildWorld(renderer, scene, opts = {}) {
     decalPlane('TIDE LOGISTICS', 12, 1.7, wx, 6.9, wz + wd / 2 + 0.21, 0, { color: '#d9d2bd', size: 86 });
     for (const sx of [-9, -2.5, 4, 10]) for (const sz of [-9, -2, 5]) {
       const hh = rr(2.4, 5.0);
-      box('metalDark', 2.4, hh, 1.2, wx + sx, 0.05, wz + sz, 0.04, { solid: true, uv: false });
+      box('metalGal', 2.4, hh, 1.2, wx + sx, 0.05, wz + sz, 0.04, { solid: true, uv: false }); // BUILD 64：仓库重型货架改用浅镀锌钢，低画质室内不再黑成剪影
+      box('metalDark', 2.4, 0.9, 1.22, wx + sx, 0.09, wz + sz, 0.04, { solid: false, uv: false });
       box(i2c(sx) ? 'wood' : 'pbrick', 2.2, 0.6, 1.1, wx + sx, 0.05 + hh * 0.5, wz + sz, 0.04, { solid: false, tile: 1.3 });
     }
     function i2c(v) { return Math.abs(Math.round(v)) % 2 === 0; }
@@ -3970,7 +4066,8 @@ export async function buildWorld(renderer, scene, opts = {}) {
         const hh = 0.105 + bhash(z * 1.7, side, 1.2) * 0.045;
         box('curb', 0.26, hh, 1.17, cx + (bhash(z, side, 8.1) - 0.5) * 0.025, 0.012, z, 0, { solid: false, tile: 1.05 });
       }
-      for (const z of [-96, -72, -44, 0, 20, 42, 64, 88, 103]) drainGrate(side * 8.34, z);
+      // BUILD 64 1.1：主干道检查站段（z 58–96）积水旁的两块扁平黑矩形板 = 这里的雨水篦子，整段移除（保留北段正常排水篦子）
+      for (const z of [-96, -72, -44, 0, 20, 42]) drainGrate(side * 8.34, z);
     }
     // 港口路（东西向）路缘
     for (const side of [-1, 1]) {
@@ -4556,6 +4653,46 @@ export async function buildWorld(renderer, scene, opts = {}) {
     for (const [hx, hy, hz] of _rls) addLampGlow(hx, hy, hz, 5.0, 13.0, 0xd9c3a0, false);
     addLampGlow(60.0, 9.6, -44.0, 7.2, 17, 0xd0c8bc);
   }
+  // BUILD 64 1.2：室内基础照明 —— 每个可进入的有顶建筑在顶下挂 1–2 盏暖钨丝灯/冷白荧光灯（自发光灯罩 + 小型光晕 + 加入最近光源池）
+  const interiorLowGlow = [];
+  {
+    const warmMat = new THREE.MeshBasicMaterial({ color: 0xffe0b4, toneMapped: false, fog: false });
+    const coolMat = new THREE.MeshBasicMaterial({ color: 0xdce9f5, toneMapped: false, fog: false });
+    const houseMat = new THREE.MeshStandardMaterial({ color: 0x23282a, roughness: 0.62, metalness: 0.45, envMapIntensity: 0.35 });
+    const rodGeo = new THREE.CylinderGeometry(0.018, 0.018, 1, 6);
+    // BUILD 64：低画质点光源池关闭 → 用克制的加法混合地面光斑 + 柔光晕补出室内亮度，避免仓库/民居在手机低画质下黑成一片
+    const poolTex = (() => { const c = document.createElement('canvas'); c.width = c.height = 128; const g = c.getContext('2d'); const gr = g.createRadialGradient(64, 64, 2, 64, 64, 62); gr.addColorStop(0, 'rgba(255,255,255,0.92)'); gr.addColorStop(0.34, 'rgba(255,255,255,0.48)'); gr.addColorStop(0.68, 'rgba(255,255,255,0.16)'); gr.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = gr; g.fillRect(0, 0, 128, 128); return new THREE.CanvasTexture(c); })();
+    const poolGeo = new THREE.PlaneGeometry(1, 1);
+    for (const rz of roofZones) {
+      if (rz.w < 6.5 || rz.d < 6) continue;
+      const warehouse = /corrugated/i.test(rz.mat) || rz.w * rz.d >= 230;
+      const nL = rz.w * rz.d > 560 ? 4 : ((rz.w * rz.d > 240 || rz.w >= 18) ? 2 : 1);
+      for (let li = 0; li < nL; li++) {
+        const lx = rz.cx + (nL === 1 ? 0 : (nL === 4 ? ((li & 1) ? 1 : -1) : (li === 0 ? -1 : 1)) * rz.w * (nL === 4 ? 0.23 : 0.21));
+        const lz = rz.cz + (nL === 1 ? 0 : (nL === 4 ? ((li & 2) ? 1 : -1) : (li === 0 ? -1 : 1)) * rz.d * 0.08);
+        const fy = Math.min(rz.h - 0.95, warehouse ? rz.h - 1.25 : 3.15);
+        const cool = warehouse;
+        const col = cool ? 0xd2e2f2 : 0xffc98a;
+        lampDefs.push({ x: lx, y: fy - 0.22, z: lz, inten: cool ? 8.6 : 7.2, dist: cool ? 14.5 : 10.5, color: col });
+        // 灯杆
+        const rod = new THREE.Mesh(rodGeo, houseMat); const rodLen = Math.max(0.12, rz.h - fy); rod.scale.y = rodLen; rod.position.set(lx, fy + 0.08 + rodLen / 2, lz); scene.add(rod);
+        // 吊灯罩
+        const shade = new THREE.Mesh(new THREE.ConeGeometry(0.26, 0.16, 12, 1, true), houseMat); shade.position.set(lx, fy + 0.05, lz); scene.add(shade);
+        // 发光灯管/灯泡
+        const bulb = new THREE.Mesh(cool ? new THREE.BoxGeometry(0.62, 0.045, 0.075) : new THREE.SphereGeometry(0.075, 10, 8), cool ? coolMat : warmMat);
+        bulb.position.set(lx, fy - 0.02, lz); scene.add(bulb);
+        // 克制小光晕
+        const halo = new THREE.Sprite(new THREE.SpriteMaterial({ map: lampHaloTex, color: cool ? 0xd7e6f4 : 0xffd2a0, transparent: true, opacity: cool ? 0.26 : 0.30, blending: THREE.AdditiveBlending, depthWrite: false, fog: false, toneMapped: true }));
+        halo.position.set(lx, fy - 0.04, lz); halo.scale.setScalar(cool ? 1.15 : 1.0); halo.renderOrder = 4; scene.add(halo);
+        // 低画质补光（仅 low 可见）：地面光斑 + 大范围柔光（4 灯大仓按灯数摊薄，避免叠加把地面洗成死白）
+        const glowK = nL === 4 ? 0.56 : (nL === 2 ? 0.82 : 1.0);
+        const pool = new THREE.Mesh(poolGeo, new THREE.MeshBasicMaterial({ map: poolTex, color: cool ? 0x9fc0dd : 0xffb877, transparent: true, opacity: (cool ? 0.44 : 0.38) * glowK, blending: THREE.AdditiveBlending, depthWrite: false, fog: false, toneMapped: true, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }));
+        pool.rotation.x = -Math.PI / 2; pool.position.set(lx, 0.082, lz); pool.scale.set(cool ? (nL === 4 ? 9.4 : 8.6) : 6.8, cool ? (nL === 4 ? 9.4 : 8.6) : 6.8, 1); pool.renderOrder = 3; scene.add(pool); interiorLowGlow.push(pool);
+        const soft = new THREE.Sprite(new THREE.SpriteMaterial({ map: lampHaloTex, color: cool ? 0xb9d2e8 : 0xffc98e, transparent: true, opacity: (cool ? 0.17 : 0.16) * glowK, blending: THREE.AdditiveBlending, depthWrite: false, fog: false, toneMapped: true }));
+        soft.position.set(lx, fy - 0.18, lz); soft.scale.setScalar(cool ? (nL === 4 ? 5.8 : 5.2) : 4.2); soft.renderOrder = 3; scene.add(soft); interiorLowGlow.push(soft);
+      }
+    }
+  }
   let lampPoolPX = Infinity, lampPoolPZ = Infinity;
   const lampPoolSlotDef = new Array(LAMP_LIGHT_SLOTS).fill(-1);
   function updateLampPool(px, pz, force = false) {
@@ -4614,22 +4751,72 @@ export async function buildWorld(renderer, scene, opts = {}) {
   dropGeo.setAttribute('aSize', new THREE.BufferAttribute(dropSize, 1));
   dropGeo.setAttribute('aAlpha', new THREE.BufferAttribute(dropAlpha, 1));
   const dropMat = new THREE.ShaderMaterial({
-    uniforms: { uPx: { value: 480.0 }, uBoost: { value: isMobile ? 1.55 : 1.0 } },
+    uniforms: { uPx: { value: 480.0 }, uBoost: { value: isMobile ? 1.62 : 1.38 } },
     precision: 'highp',
     vertexShader: `precision highp float; attribute float aSize; attribute float aAlpha; uniform float uPx; uniform float uBoost; varying float vA;
-      void main(){ vA = aAlpha; vec4 mv = modelViewMatrix * vec4(position, 1.0); float d = max(0.25, -mv.z); gl_PointSize = clamp(aSize * uBoost * uPx * 0.92 / d, 2.0, 26.0); gl_Position = projectionMatrix * mv; }`,
+      void main(){ vA = aAlpha; vec4 mv = modelViewMatrix * vec4(position, 1.0); float d = max(0.25, -mv.z); gl_PointSize = clamp(aSize * uBoost * uPx * 0.80 / d, 2.2, 26.0); gl_Position = projectionMatrix * mv; }`,
     fragmentShader: `precision highp float; varying float vA;
-      void main(){ vec2 p = gl_PointCoord - 0.5; p.y *= 0.82; float r = length(p); if (r > 0.5) discard; float a = exp(-r * r * 15.0) * (1.0 - smoothstep(0.36, 0.5, r)); gl_FragColor = vec4(0.315, 0.435, 0.565, clamp(vA, 0.45, 0.65) * a); }`,
+      void main(){ vec2 p = gl_PointCoord - 0.5; p.y *= 0.72; float r = length(p); if (r > 0.5) discard; float a = exp(-r * r * 11.0) * (1.0 - smoothstep(0.34, 0.5, r)); gl_FragColor = vec4(0.395, 0.585, 0.760, clamp(vA, 0.16, 0.72) * a); }`,
     transparent: true, depthWrite: false, blending: THREE.NormalBlending, toneMapped: true, fog: false,
   });
   const dropPts = new THREE.Points(dropGeo, dropMat); dropPts.frustumCulled = false; dropPts.renderOrder = 6; scene.add(dropPts);
   let dropIdx = 0, dropActiveCount = 0;
+  // BUILD 64 1.1：击水冷灰蓝水花片层（半透明水幕/水柱剪影 Sprite 池）—— 替代刺眼白色碎点，冲击力一眼可见
+  const PLUME_MAX = 20;
+  const splashSheetTex = (() => {
+    const c = document.createElement('canvas'); c.width = 128; c.height = 128; const g = c.getContext('2d');
+    g.clearRect(0, 0, 128, 128);
+    // 底部柔和水雾
+    const bg = g.createRadialGradient(64, 110, 2, 64, 106, 56); bg.addColorStop(0, 'rgba(186,216,240,0.66)'); bg.addColorStop(0.55, 'rgba(142,185,220,0.34)'); bg.addColorStop(1, 'rgba(112,160,200,0)');
+    g.fillStyle = bg; g.beginPath(); g.ellipse(64, 108, 52, 18, 0, 0, Math.PI * 2); g.fill();
+    // 半透明冷蓝水幕片层（宽三角扇面，缩放后仍有实体体积，不再是亚像素细丝）
+    const fans = [[-34, 34, 26, 0.48], [-18, 20, 22, 0.58], [0, 12, 24, 0.66], [18, 24, 22, 0.58], [34, 40, 26, 0.46]];
+    for (const [dx, yTop, bw, al] of fans) {
+      const lg = g.createLinearGradient(64, 112, 64 + dx, yTop);
+      lg.addColorStop(0, `rgba(138,186,222,${al * 1.10})`); lg.addColorStop(0.45, `rgba(166,205,235,${al})`); lg.addColorStop(0.85, `rgba(188,220,242,${al * 0.72})`); lg.addColorStop(1, 'rgba(200,228,246,0)');
+      g.fillStyle = lg; g.beginPath(); g.moveTo(64 + dx * 0.18 - bw * 0.5, 112); g.quadraticCurveTo(64 + dx * 0.62 - bw * 0.30, 72, 64 + dx, yTop); g.quadraticCurveTo(64 + dx * 0.62 + bw * 0.30, 72, 64 + dx * 0.18 + bw * 0.5, 112); g.closePath(); g.fill();
+    }
+    // 向上扇形粗水柱拉丝（高对比冷蓝核心）
+    const strands = [[64, 18, 9.5, 0.94], [54, 34, 8.0, 0.82], [74, 30, 8.5, 0.86], [44, 56, 7.0, 0.70], [84, 52, 7.5, 0.72], [34, 78, 6.0, 0.56], [94, 74, 6.5, 0.58], [25, 94, 4.6, 0.44], [103, 90, 5.0, 0.46], [59, 48, 5.2, 0.58], [69, 58, 5.6, 0.54]];
+    for (const [x0, yTop, lw, al] of strands) {
+      const lg = g.createLinearGradient(x0, 112, x0, yTop);
+      lg.addColorStop(0, `rgba(126,178,218,${al * 0.52})`); lg.addColorStop(0.32, `rgba(162,204,234,${al})`); lg.addColorStop(0.80, `rgba(188,220,244,${al * 0.78})`); lg.addColorStop(1, 'rgba(204,230,248,0)');
+      g.strokeStyle = lg; g.lineWidth = lw; g.lineCap = 'round';
+      g.beginPath(); g.moveTo(64 + (x0 - 64) * 0.42, 110); g.quadraticCurveTo(64 + (x0 - 64) * 0.80, 74, x0, yTop); g.stroke();
+    }
+    // 甩出的冷蓝水珠/水丝末梢（较粗，缩放后仍可读）
+    let sd = 2411; const R = () => { sd = (sd * 1664525 + 1013904223) >>> 0; return sd / 4294967296; };
+    for (let i = 0; i < 26; i++) {
+      const t = R(), a = Math.PI + t * Math.PI, rx = 64 + Math.cos(a) * (16 + R() * 34), ry = 108 - Math.abs(Math.sin(a)) * (22 + R() * 68), rr = 2.2 + R() * 2.4;
+      g.fillStyle = `rgba(168,208,238,${0.46 + R() * 0.38})`; g.beginPath(); g.ellipse(rx, ry, rr, rr * 1.55, 0, 0, Math.PI * 2); g.fill();
+    }
+    const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
+  })();
+  const plumePool = [];
+  for (let i = 0; i < PLUME_MAX; i++) {
+    const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: splashSheetTex, color: 0x8ebcde, transparent: true, opacity: 0, depthWrite: false, depthTest: true, blending: THREE.NormalBlending, fog: false, toneMapped: true }));
+    sp.visible = false; sp.renderOrder = 5; scene.add(sp);
+    plumePool.push({ sp, active: false, t: 0, delay: 0, life: 0.46, x: 0, y: 0, z: 0, h: 0.55, w: 0.42, strength: 1, seed: 0, rot: 0, rotV: 0 });
+  }
+  let plumeIdx = 0;
+  function spawnWaterPlume(x, y, z, strength = 1) {
+    const n = isMobile ? 2 : 2;
+    for (let k = 0; k < n; k++) {
+      const p = plumePool[plumeIdx]; plumeIdx = (plumeIdx + 1) % PLUME_MAX;
+      p.active = true; p.t = 0; p.delay = k * 0.050; p.life = (k === 0 ? 0.54 : 0.42) + 0.09 * Math.min(1.5, strength);
+      p.x = x + (k === 0 ? 0 : (Math.random() - 0.5) * 0.18); p.y = y; p.z = z + (k === 0 ? 0 : (Math.random() - 0.5) * 0.14);
+      p.h = (k === 0 ? 0.86 : 0.60) * (0.86 + 0.16 * strength) * (isMobile ? 1.12 : 1.0);
+      p.w = (k === 0 ? 0.64 : 0.74) * (0.86 + 0.16 * strength);
+      p.strength = strength; p.seed = Math.random(); p.rot = (Math.random() - 0.5) * 0.16; p.rotV = (Math.random() - 0.5) * 0.10;
+      p.sp.visible = false; p.sp.material.opacity = 0;
+    }
+  }
   function spawnDrop(x, y, z, vx, vy, vz, size, life, alpha) {
     if (isMobile) size *= 1.35;
     const j = dropIdx; dropIdx = (dropIdx + 1) % DROP_MAX;
     dropPos[j * 3] = x; dropPos[j * 3 + 1] = y; dropPos[j * 3 + 2] = z;
     dropVel[j * 3] = vx; dropVel[j * 3 + 1] = vy; dropVel[j * 3 + 2] = vz;
-    dropLife[j] = life; dropMaxLife[j] = life; dropBaseS[j] = size; dropBaseA[j] = Math.max(0.45, Math.min(0.65, alpha)); dropSize[j] = size; dropAlpha[j] = dropBaseA[j];
+    dropLife[j] = life; dropMaxLife[j] = life; dropBaseS[j] = size; dropBaseA[j] = Math.max(0.14, Math.min(0.76, alpha)); dropSize[j] = size; dropAlpha[j] = dropBaseA[j];
   }
 
   // ---- BUILD 51：逐滴涟漪事件演算（每个雨滴/子弹独立产生向外扩散的衰减波包，多个波源叠加干涉） ----
@@ -4808,6 +4995,15 @@ export async function buildWorld(renderer, scene, opts = {}) {
     rippleSpawnedTotal++;
     return ev;
   }
+  // 是否处于有屋顶建筑/室内（忽略高度）
+  const isSheltered = (x, z) => {
+    for (let i = 0; i < roofZones.length; i++) { const r = roofZones[i]; if (x > r.x0 && x < r.x1 && z > r.z0 && z < r.z1) return true; }
+    return false;
+  };
+  const isRoofedAt = (x, y, z) => {
+    for (let i = 0; i < roofZones.length; i++) { const r = roofZones[i]; if (y < r.h + 0.35 && x > r.x0 && x < r.x1 && z > r.z0 && z < r.z1) return true; }
+    return false;
+  };
   const groundYAt = (x, z) => {
     if (Math.abs(x) < 9.5 && z > -108 && z < 112) return 0.068;             // 主权大道柏油
     if (x > 9.5 && z < -22) return 0.074;                                    // 港区混凝土
@@ -4858,11 +5054,11 @@ export async function buildWorld(renderer, scene, opts = {}) {
     const [wx, wz] = randomPointInPuddle(pick);
     // BUILD 63 P1：常驻雨滴涟漪改“细而脆”——更高波数 k、更短寿命、更陡前沿，叠多圈细高光脊
     const w = _quality === 'cinematic' ? 1.12 : 1.0;
-    const amp = (1.35 + Math.random() * 0.65) * w;
-    const maxR = (0.20 + Math.random() * 0.20) * w;
-    addRipple(wx, wz, amp, maxR, 0.55 + Math.random() * 0.25, 108 + Math.random() * 52, 0.62 + Math.random() * 0.34, 1);
+    const amp = (0.92 + Math.random() * 0.42) * w;
+    const maxR = (0.15 + Math.random() * 0.17) * w;
+    addRipple(wx, wz, amp, maxR, 0.50 + Math.random() * 0.22, 118 + Math.random() * 48, 0.52 + Math.random() * 0.28, 1);
     // 小雨滴也向高度场注入轻微冲量，多源相遇时在波场中自然干涉/衍射（提高触发率，微法线高频更清晰）
-    if (Math.random() < 0.55) queueWaveImpulse(wx, wz, 0.32 + Math.random() * 0.16, 0.11 + Math.random() * 0.06);
+    if (Math.random() < 0.42) queueWaveImpulse(wx, wz, 0.14 + Math.random() * 0.08, 0.09 + Math.random() * 0.05);
     const n = 2 + ((Math.random() * 2) | 0);
     for (let k = 0; k < n; k++) {
       const ang = Math.random() * 6.283, sp = 0.18 + Math.random() * 0.5;
@@ -4877,7 +5073,7 @@ export async function buildWorld(renderer, scene, opts = {}) {
     else {
       const a = Math.random() * 6.283, rr2 = 1.2 + Math.pow(Math.random(), 0.78) * 13.5;
       x = px + Math.cos(a) * rr2; z = pz + Math.sin(a) * rr2;
-      if (_inAnyCollider(x, z)) return false;
+      if (_inAnyCollider(x, z) || isSheltered(x, z)) return false;
       const pd = puddleAt(x, z);
       y = pd ? pd.y : groundYAt(x, z);
     }
@@ -4912,28 +5108,27 @@ export async function buildWorld(renderer, scene, opts = {}) {
     // BUILD 63：每颗弹丸（含霰弹每粒）独立占溅射对象池槽位 + 各自写入 2D 波场，互不覆盖刷新；
     // 多个波源在同一高度场线性叠加产生真实干涉；mask 边界做反射回弹并限制不溢出干地。
     acquireSplash(x, z, y, strength);
-    queueWaveImpulse(x, z, Math.min(1.7, 1.45 * strength), 0.20 + 0.045 * strength);
-    queueWaveImpulse(x, z, Math.min(1.1, 0.82 * strength), 0.42 + 0.07 * strength);
-    addRipple(x, z, 3.2 * strength, 1.50 + 0.28 * strength, 1.00, 44, 1.70, 4);
-    addRipple(x, z, 1.25 * strength, 0.86, 0.64, 78, 1.22, 3);
-    // 克制水花：低高度、冷灰蓝半透明（opacity 0.45–0.65），不再炸成白米花/雪花喷泉
-    const nJet = Math.max(2, Math.round((isMobile ? 6.5 : 5) * strength)); // BUILD 63 P0：移动端水花可清楚辨识
+    // BUILD 64 1.1：击水只产生局部细小涟漪 —— 波场冲量/涟漪振幅/半径全面收小，不再把整片水坑顶成巨浪
+    queueWaveImpulse(x, z, Math.min(0.28, 0.23 * strength), 0.085 + 0.022 * strength);
+    queueWaveImpulse(x, z, Math.min(0.14, 0.11 * strength), 0.17 + 0.03 * strength);
+    addRipple(x, z, 0.74 * strength, 0.34 + 0.075 * strength, 0.86, 62, 1.05, 4);
+    addRipple(x, z, 0.30 * strength, 0.19, 0.56, 104, 0.72, 3);
+    // BUILD 64 1.1：明显冷灰蓝水花 —— 半透明水幕/水柱片层 + 冷蓝上溅水珠 + 柔边水雾，全部冷色、无亮白碎点
+    spawnWaterPlume(x, y, z, strength);
+    const nJet = Math.max(3, Math.round((isMobile ? 7 : 5.2) * strength));
     for (let k = 0; k < nJet; k++) {
-      const ang = Math.random() * 6.283, rad = Math.random() * 0.075, sp = Math.random() * 0.26;
-      spawnDrop(x + Math.cos(ang) * rad, y, z + Math.sin(ang) * rad, Math.cos(ang) * sp, (0.82 + Math.random() * 1.05) * (0.85 + 0.15 * strength), Math.sin(ang) * sp, 0.013 + Math.random() * 0.014, 0.42 + Math.random() * 0.20, 0.55 + Math.random() * 0.10);
+      const ang = Math.random() * 6.283, rad = Math.random() * 0.045, sp = Math.random() * 0.26;
+      spawnDrop(x + Math.cos(ang) * rad, y, z + Math.sin(ang) * rad, Math.cos(ang) * sp + dx * 0.12, (0.98 + Math.random() * 0.86) * (0.85 + 0.15 * strength), Math.sin(ang) * sp + dz * 0.12, 0.020 + Math.random() * 0.015, 0.44 + Math.random() * 0.20, 0.46 + Math.random() * 0.18);
     }
-    for (let k = 0; k < Math.max(1, Math.round(2 * strength)); k++) {
-      const ang = Math.random() * 6.283, sp = Math.random() * 0.16;
-      spawnDrop(x + Math.cos(ang) * 0.035, y + 0.015, z + Math.sin(ang) * 0.035, Math.cos(ang) * sp, 0.95 + Math.random() * 0.75, Math.sin(ang) * sp, 0.024 + Math.random() * 0.013, 0.38 + Math.random() * 0.18, 0.50 + Math.random() * 0.08);
+    // 细长向上水柱拉丝（较慢较淡的冷蓝水雾颗粒叠在水幕前后）
+    for (let k = 0; k < Math.max(2, Math.round(2.6 * strength)); k++) {
+      const ang = Math.random() * 6.283, sp = 0.05 + Math.random() * 0.10;
+      spawnDrop(x + Math.cos(ang) * 0.03, y + 0.02, z + Math.sin(ang) * 0.03, Math.cos(ang) * sp, 0.32 + Math.random() * 0.26, Math.sin(ang) * sp, 0.036 + Math.random() * 0.018, 0.36 + Math.random() * 0.20, 0.20 + Math.random() * 0.10);
     }
-    const nOut = Math.max(5, Math.round(11 * strength));
+    const nOut = Math.max(4, Math.round((isMobile ? 9 : 7.2) * strength));
     for (let k = 0; k < nOut; k++) {
-      const ang = Math.random() * 6.283, sp = (0.38 + Math.random() * 0.92) * strength;
-      spawnDrop(x + Math.cos(ang) * 0.055, y, z + Math.sin(ang) * 0.055, Math.cos(ang) * sp + dx * 0.35, (0.42 + Math.random() * 0.62) * (0.85 + 0.15 * strength), Math.sin(ang) * sp + dz * 0.35, 0.012 + Math.random() * 0.014, 0.36 + Math.random() * 0.22, 0.50 + Math.random() * 0.12);
-    }
-    for (let k = 0; k < 3; k++) {
-      const ang = Math.random() * 6.283, sp = 0.22 + Math.random() * 0.45;
-      spawnDrop(x + Math.cos(ang) * 0.09, y + 0.03, z + Math.sin(ang) * 0.09, Math.cos(ang) * sp, 0.42 + Math.random() * 0.50, Math.sin(ang) * sp, 0.022 + Math.random() * 0.015, 0.32 + Math.random() * 0.16, 0.45 + Math.random() * 0.06);
+      const ang = Math.random() * 6.283, sp = (0.26 + Math.random() * 0.56) * strength;
+      spawnDrop(x + Math.cos(ang) * 0.035, y, z + Math.sin(ang) * 0.035, Math.cos(ang) * sp + dx * 0.28, (0.44 + Math.random() * 0.56) * (0.85 + 0.15 * strength), Math.sin(ang) * sp + dz * 0.28, 0.014 + Math.random() * 0.012, 0.34 + Math.random() * 0.22, 0.42 + Math.random() * 0.16);
     }
     return true;
   }
@@ -5003,7 +5198,10 @@ export async function buildWorld(renderer, scene, opts = {}) {
         if (x - px > L.range) x -= L.range * 2; else if (x - px < -L.range) x += L.range * 2;
         if (z - pz > L.range) z -= L.range * 2; else if (z - pz < -L.range) z += L.range * 2;
         L.base[i * 3] = x; L.base[i * 3 + 1] = y; L.base[i * 3 + 2] = z;
-        const k = i * 6; L.pos[k] = x; L.pos[k + 1] = y; L.pos[k + 2] = z;
+        const k = i * 6;
+        // BUILD 64 1.2：雨丝进入室内/屋檐下（y 低于屋顶高度）直接剔除，室内不再淋脸
+        if (isRoofedAt(x, y, z) || isRoofedAt(x, y - L.len, z)) { L.pos[k] = x; L.pos[k + 1] = -60; L.pos[k + 2] = z; L.pos[k + 3] = x; L.pos[k + 4] = -60.3; L.pos[k + 5] = z; continue; }
+        L.pos[k] = x; L.pos[k + 1] = y; L.pos[k + 2] = z;
         L.pos[k + 3] = x + 0.055 * sl; L.pos[k + 4] = y - L.len; L.pos[k + 5] = z - 0.02 * sl;
       }
       L.geo.setDrawRange(0, activeN * 2);
@@ -5017,7 +5215,8 @@ export async function buildWorld(renderer, scene, opts = {}) {
     // 溅射对象池计时老化（各槽独立生命周期，互不打断）
     for (let i = 0; i < SPLASH_MAX; i++) { const b = splashPool[i]; if (!b.active) continue; b.t += dt; if (b.t >= b.life) b.active = false; }
     // BUILD 51：逐滴涟漪事件推进 + 雨滴落水/干地水花生成
-    if (_quality !== 'low') {
+    const _indoorPlayer = isSheltered(px, pz);
+    if (_quality !== 'low' && !_indoorPlayer) {
       rippleAcc += dt * rippleRate;
       let rs = 0; while (rippleAcc >= 1 && rs < 10) { rippleAcc -= 1; spawnRainRipple(px, pz); rs++; }
       splashAcc += dt * splashRate;
@@ -5051,6 +5250,21 @@ export async function buildWorld(renderer, scene, opts = {}) {
       dropActiveCount = act;
       dropGeo.attributes.position.needsUpdate = true; dropGeo.attributes.aSize.needsUpdate = true; dropGeo.attributes.aAlpha.needsUpdate = true;
     }
+    // 击水水幕/水柱片层：快速上冲拉伸 → 顶部散开变淡（冷灰蓝、半透明、无白棉球）
+    for (const p of plumePool) {
+      if (!p.active) continue;
+      if (p.delay > 0) { p.delay -= dt; continue; }
+      p.t += dt;
+      const k = p.t / p.life;
+      if (k >= 1) { p.active = false; p.sp.visible = false; p.sp.material.opacity = 0; continue; }
+      const rise = Math.pow(k, 0.48), spread = 0.55 + 0.65 * Math.pow(k, 0.7);
+      const curW = p.w * spread, curH = p.h * (0.42 + 0.92 * rise - 0.28 * k * k);
+      p.sp.visible = true;
+      p.sp.position.set(p.x, p.y + 0.012 + curH * 0.54, p.z);
+      p.sp.scale.set(curW, curH, 1);
+      p.sp.material.opacity = Math.sin(Math.min(1, k * 1.10) * Math.PI) * 0.95 * (0.86 + 0.14 * Math.min(1, p.strength));
+      p.sp.material.rotation = p.rot + p.rotV * k;
+    }
     // 贴地雨雾漂移
     if (mist.visible) {
       const mp = mistGeo.attributes.position;
@@ -5079,8 +5293,9 @@ export async function buildWorld(renderer, scene, opts = {}) {
     sun.shadow.mapSize.set(sz, sz);
     if (sun.shadow.map) { sun.shadow.map.dispose(); sun.shadow.map = null; }
     sun.castShadow = !low;
-    // 点光源池在低画质关闭，避免低端机前向光照过重
+    // 点光源池在低画质关闭，避免低端机前向光照过重；室内改用预置加法光斑/柔光
     for (const pl of lampLights) pl.visible = !low;
+    for (const gl of interiorLowGlow) gl.visible = low;
     // ---- BUILD 50：按画质档调整雨量 / 飞溅 / 水膜 / 环境反射 / 天空云层细节 ----
     // 雨丝密度按档位裁剪；远近两层同比例，opacity 始终在 0.20–0.38 区间（冷灰蓝细线、绝不泛白）
     const rainTotal = low ? 560 : (q === 'medium' ? (isMobile ? 820 : 1050) : (high ? (isMobile ? 1500 : 2300) : (isMobile ? 2400 : 3000)));
@@ -5137,5 +5352,5 @@ export async function buildWorld(renderer, scene, opts = {}) {
   }
 
   onProgress({ stage: 'map', p: 0.9 });
-  return { colliders, mapRects, spawnPoints, districts: DISTRICTS, sun, hemi, fill, rim, dust, lampLights, lampDefs, update, setQuality, districtAt, sunDir: SUN_DIR, FOG_COLOR, triCount, staticChunkCount, instChunkCount, protoPrimCount, rawProtoPrimCount, mergedProtoCount, mats: M, puddleMat, rippleTex, ssrMaskTex, wetFieldTex: M._wetFieldTex, ssrMaskHalf: 160, outerSeaMat, puddleAt, wetFieldAt, waterBulletImpact, puddleShapes, rippleA, rippleB, setViewportH, waterDebug, lampRefPos, get quality() { return _quality; }, get waveTex() { return waveSim && waveSim.ready ? waveSim.cur.texture : null; }, setColliderDebug, warmWave, get colliderDebug() { return colliderDebugGroup; }, get waveRect() { return waveSim ? { cx: waveSim.cx, cz: waveSim.cz, half: waveSim.half, size: waveSim.size, byteMode: !!waveSim.byteMode } : null; }, queueWaveImpulse, get waveSimInfo() { return waveSim ? { size: waveSim.size, impulses: waveSim.impulses, frames: waveSim.frames, half: waveSim.half } : null; } };
+  return { colliders, mapRects, spawnPoints, districts: DISTRICTS, sun, hemi, fill, rim, dust, lampLights, lampDefs, update, setQuality, districtAt, sunDir: SUN_DIR, FOG_COLOR, triCount, staticChunkCount, instChunkCount, protoPrimCount, rawProtoPrimCount, mergedProtoCount, mats: M, puddleMat, rippleTex, ssrMaskTex, wetFieldTex: M._wetFieldTex, ssrMaskHalf: 160, outerSeaMat, puddleAt, wetFieldAt, waterBulletImpact, isSheltered, roofZones, puddleShapes, rippleA, rippleB, setViewportH, waterDebug, lampRefPos, get quality() { return _quality; }, get waveTex() { return waveSim && waveSim.ready ? waveSim.cur.texture : null; }, setColliderDebug, warmWave, get colliderDebug() { return colliderDebugGroup; }, get waveRect() { return waveSim ? { cx: waveSim.cx, cz: waveSim.cz, half: waveSim.half, size: waveSim.size, byteMode: !!waveSim.byteMode } : null; }, queueWaveImpulse, get waveSimInfo() { return waveSim ? { size: waveSim.size, impulses: waveSim.impulses, frames: waveSim.frames, half: waveSim.half } : null; } };
 }

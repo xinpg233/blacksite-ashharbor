@@ -8,7 +8,7 @@
 // ============================================================
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { buildFPGloves, buildFPSleeve, collapseOriginalHands, stripOriginalForearms, decorateFPArms } from './fp_hands.js?v=63';
+import { buildFPGloves, buildFPSleeve, collapseOriginalHands, stripOriginalForearms, decorateFPArms } from './fp_hands.js?v=64';
 
 const V3 = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -73,15 +73,29 @@ const ARM_TUNE = {
   aa12:  { ly: -0.40, lx: 0.24, lz: 0.10, ry: 0.40, rx: 0.24, rz: -0.10 },
 };
 function makeMuzzleSmokeTex() {
-  const c = document.createElement('canvas'); c.width = c.height = 128; const g = c.getContext('2d');
+  // BUILD 64 1.4：极淡细长灰烟缕贴图（竖向 96×192，中轴轻微 S 弯、上端稀薄散开；不是圆棉花团）
+  const c = document.createElement('canvas'); c.width = 96; c.height = 192; const g = c.getContext('2d');
   let sd = 9151; const R = () => { sd = (sd * 1664525 + 1013904223) >>> 0; return sd / 4294967296; };
-  for (let i = 0; i < 22; i++) {
-    const a = R() * 6.283, d = R() * 24, x = 64 + Math.cos(a) * d, y = 64 + Math.sin(a) * d, r = 16 + R() * 22;
-    const gr = g.createRadialGradient(x, y, 0, x, y, r);
-    gr.addColorStop(0, `rgba(255,255,255,${0.20 + R() * 0.14})`); gr.addColorStop(1, 'rgba(255,255,255,0)');
-    g.fillStyle = gr; g.beginPath(); g.arc(x, y, r, 0, 6.283); g.fill();
+  g.clearRect(0, 0, 96, 192);
+  // 主烟丝：自下而上逐渐变细变淡并轻微左右摆动
+  for (let i = 0; i < 34; i++) {
+    const t = i / 33;
+    const yy = 184 - t * 170;
+    const xx = 48 + Math.sin(t * 5.6) * 7.5 * (0.25 + t * 0.85) + (R() - 0.5) * 5.0 * (0.4 + t);
+    const rr = 5.0 + t * 13.0 + R() * 3.0;
+    const a = (0.470 + R() * 0.180) * (1.0 - t * 0.26) * (0.66 + 0.34 * t);
+    const gr = g.createRadialGradient(xx, yy, 0, xx, yy, rr);
+    gr.addColorStop(0, `rgba(255,255,255,${a})`); gr.addColorStop(0.55, `rgba(255,255,255,${a * 0.42})`); gr.addColorStop(1, 'rgba(255,255,255,0)');
+    g.fillStyle = gr; g.beginPath(); g.ellipse(xx, yy, rr * 0.72, rr * 1.18, (R() - 0.5) * 0.35, 0, 6.283); g.fill();
   }
-  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
+  // 外侧极淡散丝（让烟缕边缘不规则、不出现硬圆边）
+  for (let i = 0; i < 10; i++) {
+    const t = R(), yy = 178 - t * 160, xx = 48 + Math.sin(t * 5.6) * 8.0 + (R() - 0.5) * 22 * (0.3 + t), rr = 9 + R() * 9;
+    const gr = g.createRadialGradient(xx, yy, 0, xx, yy, rr);
+    gr.addColorStop(0, `rgba(255,255,255,${0.175 + R() * 0.075})`); gr.addColorStop(1, 'rgba(255,255,255,0)');
+    g.fillStyle = gr; g.beginPath(); g.arc(xx, yy, rr, 0, 6.283); g.fill();
+  }
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping; return t;
 }
 export class PlayerModel {
   constructor() {
@@ -134,17 +148,17 @@ export class PlayerModel {
     const tex = makeMuzzleSmokeTex();
     this._smokePool = []; this._smokeIdx = 0;
     for (let i = 0; i < 16; i++) {
-      const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, opacity: 0, depthWrite: false, depthTest: false, color: 0xdedfdc, fog: false, toneMapped: true }));
+      const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, opacity: 0, depthWrite: false, depthTest: false, color: 0x99a2a7, fog: false, toneMapped: true }));
       sp.visible = false; sp.renderOrder = 6; this.root.add(sp);
-      this._smokePool.push({ sp, life: 0, max: 0.7, peak: 0.3, s0: 0.04, s1: 0.11, vel: new THREE.Vector3() });
+      this._smokePool.push({ sp, life: 0, max: 0.7, peak: 0.3, s0: 0.04, s1: 0.11, aspect: 0.46, vel: new THREE.Vector3() });
     }
   }
 
   _spawnMuzzleSmoke(localPos, s0, peak, life, vel) {
     const sm = this._smokePool[this._smokeIdx++ % this._smokePool.length]; if (!sm) return;
     sm.sp.position.copy(localPos); sm.life = sm.max = life; sm.peak = peak; sm.s0 = s0; sm.s1 = s0 * 2.9;
-    sm.vel.copy(vel); sm.sp.material.rotation = Math.random() * 6.283;
-    sm.sp.scale.setScalar(s0); sm.sp.visible = true; sm.sp.material.opacity = 0;
+    sm.s1 = s0 * 2.4; sm.vel.copy(vel); sm.sp.material.rotation = (Math.random() - 0.5) * 0.30;
+    sm.sp.scale.set(s0 * (sm.aspect || 0.46), s0, 1); sm.sp.visible = true; sm.sp.material.opacity = 0;
   }
 
   _updateMuzzleSmoke(dt) {
@@ -154,11 +168,14 @@ export class PlayerModel {
       sm.life -= dt;
       if (sm.life <= 0) { sm.sp.visible = false; continue; }
       sm.sp.position.addScaledVector(sm.vel, dt);
-      sm.vel.multiplyScalar(Math.max(0.3, 1 - 1.4 * dt)); sm.vel.y += dt * 0.06;
+      sm.vel.multiplyScalar(Math.max(0.3, 1 - 1.2 * dt)); sm.vel.y += dt * 0.010;
       const k = sm.life / sm.max, grow = 1 - k * k;
-      sm.sp.scale.setScalar(sm.s0 + grow * (sm.s1 - sm.s0));
-      sm.sp.material.opacity = sm.peak * (Math.sin(Math.min(1, k * 0.9 + 0.10) * Math.PI) * 0.65 + k * 0.35);
-      sm.sp.material.rotation += dt * 0.28;
+      const curS = sm.s0 + grow * (sm.s1 - sm.s0);
+      sm.sp.scale.set(curS * (sm.aspect || 0.46), curS, 1);
+      // 极淡烟缕：前 10% 快速淡入，随后随寿命平滑消散（峰值仅 0.10–0.17，不再成白团）
+      const fadeIn = Math.min(1, (1 - k) * 14 + 0.12);
+      sm.sp.material.opacity = sm.peak * fadeIn * Math.pow(k, 0.9);
+      sm.sp.material.rotation += dt * 0.10 * (sm.aspect > 0.6 ? 1 : -1);
     }
   }
 
@@ -470,7 +487,13 @@ export class PlayerModel {
       }
       const optic = clone.getObjectByName('Optic_Socket');
       const rigParts = this._setupGunRig(clone, id, rig.def);
-      this.guns[id] = { pivot, root: clone, rs, ls, muzzle, optic, rim, reticle, def: rig.def, adsLocal: rig.adsLocal.clone(), scopeHide, scopeMeshes, parts: rigParts.parts, ejectCasing: rigParts.ejectCasing, ejectBase: rigParts.ejectBase, engrave: clone.getObjectByName('GS_EngravingPlate') || null };
+      // BUILD 64 1.3：AA-12 ADS 只保留觇孔护翼/小圆环/前柱/细导轨，机匣、枪托、弹鼓、枪管全部退出视野
+      let adsHide = null;
+      if (id === 'aa12') {
+        adsHide = [];
+        clone.traverse(o => { if (o.isMesh && !/RearSight|RearPeep|FrontSight|FrontPost/.test(o.name || '')) adsHide.push(o); });
+      }
+      this.guns[id] = { pivot, root: clone, rs, ls, muzzle, optic, rim, reticle, def: rig.def, adsLocal: rig.adsLocal.clone(), scopeHide, scopeMeshes, adsHide, parts: rigParts.parts, ejectCasing: rigParts.ejectCasing, ejectBase: rigParts.ejectBase, engrave: clone.getObjectByName('GS_EngravingPlate') || null };
       done++; onProgress && onProgress(0.5 + 0.5 * done / total);
     }
     // BUILD 55：第一人称视图模型（枪模 / 镜筒 / 特战兵手臂 / 手套 / 袖子）全部放到 layer 2，
@@ -634,8 +657,9 @@ export class PlayerModel {
         const wp = g.muzzle.getWorldPosition(_v);
         this.root.updateMatrixWorld(true);
         const lp = this.root.worldToLocal(wp.clone());
-        this._spawnMuzzleSmoke(lp.clone().add(new THREE.Vector3(0.0, 0.035, -0.12)), 0.050, 0.42, 0.68 + Math.random() * 0.18, new THREE.Vector3((Math.random() - 0.5) * 0.035, 0.15 + Math.random() * 0.05, -0.16 - Math.random() * 0.05));
-        this._spawnMuzzleSmoke(lp.clone().add(new THREE.Vector3(0.135, 0.075, -0.04)), 0.032, 0.24, 0.52 + Math.random() * 0.16, new THREE.Vector3(0.06 + Math.random() * 0.03, 0.12 + Math.random() * 0.04, -0.06));
+        // 枪口：单缕细长灰烟缓慢上飘；抛壳口：仅剩极微量淡烟（峰值 0.05）
+        this._spawnMuzzleSmoke(lp.clone().add(new THREE.Vector3(0.0, 0.032, -0.100)), 0.115, 0.720, 1.20 + Math.random() * 0.25, new THREE.Vector3((Math.random() - 0.5) * 0.018, 0.13 + Math.random() * 0.04, -0.10 - Math.random() * 0.03));
+        this._spawnMuzzleSmoke(lp.clone().add(new THREE.Vector3(0.128, 0.070, -0.03)), 0.034, 0.110, 0.55 + Math.random() * 0.15, new THREE.Vector3(0.035 + Math.random() * 0.02, 0.09 + Math.random() * 0.03, -0.04));
       }
     } catch (e) { }
   }
@@ -753,8 +777,8 @@ export class PlayerModel {
     } else if (id === 'aa12') {
       const bounce = pulse(0.74, 0.92) * 0.035;
       // AA-12：整枪沉甸甸下坠，插入弹鼓有惯性回弹
-      p.x = 0.030 * env; p.y = -0.085 * env - bounce; p.z = 0.048 * env;
-      p.pitch = 0.26 * env; p.yaw = 0.20 * env; p.roll = 0.32 * env;
+      p.x = -0.085 * env; p.y = 0.055 * env - bounce; p.z = 0.045 * env;
+      p.pitch = 0.18 * env; p.yaw = 0.10 * env; p.roll = 0.16 * env;
     }
     return p;
   }
@@ -845,7 +869,7 @@ export class PlayerModel {
       // AA-12 开膛待击 + 大弹鼓：明显重量惯性下沉，垂直拔出/顶入；空仓无挂机钮，需拉顶部拉机柄挂住枪机
       if (reload < 0.12) { out.handOut = 0.15; }
       else if (reload < 0.38) { const k = sm01(seg(0.12, 0.38)); out.magDrop = k * 1.05; out.handOut = k; out.handY = -k * 0.115; out.handZ = k * 0.015; }
-      else if (reload < 0.52) { out.magDrop = 1.05; out.magVis = false; out.handOut = 1; out.handY = -0.120; out.handZ = 0.015; }
+      else if (reload < 0.52) { out.magDrop = 1.05; out.magVis = true; out.handOut = 1; out.handY = -0.120; out.handZ = 0.015; } // BUILD 64：弹鼓拔出后仍握在左手，不再凭空消失
       else if (reload < 0.78) { const k = sm01(seg(0.52, 0.78)); out.magDrop = (1 - k) * 1.05; out.handOut = 1 - k; out.handY = -0.120 * (1 - k); out.handZ = 0.015 * (1 - k); }
       else if (reload < 0.86) { const k = seg(0.78, 0.86); out.magDrop = 0.04 * Math.sin(k * Math.PI); out.handY = 0.010 * Math.sin(k * Math.PI); }
       else if (empty) { out.rack = sm01(seg(0.86, 0.96)); } // 拉到位后挂住枪机保持不回位
@@ -868,7 +892,7 @@ export class PlayerModel {
     for (const p of P.mag) {
       const drum = /DrumMag/i.test(p.o.name);
       const synth = /^Synthetic/i.test(p.o.name);
-      const dropDist = drum ? 0.21 : (synth ? (id === 'k50' ? 0.088 : 0.16) : 0.20);
+      const dropDist = id === 'aa12' ? 0.135 : (drum ? 0.21 : (synth ? (id === 'k50' ? 0.088 : 0.16) : 0.20));
       p.o.position.y = p.base.y - mech.magDrop * dropDist;
       if (id !== 'mp9' && id !== 'aa12') p.o.position.z = p.base.z + mech.magDrop * (drum ? 0.0 : (id === 'ax338' ? 0.020 : 0.028));
       _q.setFromEuler(new THREE.Euler(mech.magTilt * (id === 'ax338' ? 0.55 : 0.8), 0, drum ? 0 : mech.magTilt * 0.30));
@@ -934,6 +958,14 @@ export class PlayerModel {
         lp.x += mech.handX + mech.handOut * 0.025;
         lp.y += mech.handY;
         lp.z += mech.handZ + (id === 'm890' && rstate && rstate.kind === 'shell' ? -pumpTotal * 0.095 : 0);
+        // BUILD 64 1.4：AA-12 换弹左手真正离开护木，绕到枪身左侧抓住大弹鼓侧缘，随弹鼓整体下移抽出/顶入
+        if (id === 'aa12' && reload > 0.07 && reload < 0.88) {
+          const grab = clamp(mech.handOut, 0, 1);
+          const drumTarget = new THREE.Vector3(-0.078, -0.060 - mech.magDrop * 0.132, -0.085 + mech.magTilt * 1.2);
+          lp.lerp(drumTarget, grab);
+          lp.x -= grab * 0.018; lp.z -= grab * 0.012;
+          le.set(at.lx + grab * 0.34, at.ly + grab * 0.12, at.lz - grab * 0.34);
+        }
         const off = handC.clone().applyEuler(le);
         this.armsLeft.position.copy(lp).sub(off);
         this.armsLeft.rotation.copy(le);
@@ -943,10 +975,23 @@ export class PlayerModel {
         this.armsRight.scale.setScalar(1.0);
         const re = new THREE.Euler(at.rx, at.ry, at.rz);
         const rp = (g.rs ? g.rs.position.clone() : new THREE.Vector3(0.0, -0.07, 0.06));
-        if (id === 'ax338' && empty && reload > 0.76) {
-          // 右手离开握把，握住栓柄：提栓 → 后拉到底 → 前推 → 下压
+        if (id === 'aa12' && empty && reload > 0.835) {
+          // AA-12 空仓换弹末段：右手离开握把，抓住顶部拉机柄向后拉到挂机位（贴住 knob 实际位置）
+          const reach = sm01(clamp((reload - 0.835) / 0.05, 0, 1));
+          const knobT = new THREE.Vector3(0.012, 0.150, 0.030 + rackTotal * 0.064);
+          rp.lerp(knobT, reach * 0.94);
+          re.set(at.rx - reach * 0.14, at.ry - reach * 0.18, at.rz + reach * 0.12);
+        } else if (id === 'ax338' && ((boltPull > 0.01 || boltLift > 0.01) || (empty && reload > 0.76))) {
+          // BUILD 64 1.4：AX-338 拉栓——右手离开握把按到右侧栓柄球头，随提栓/后拉/前推/下压全程联动
           const bl = Math.max(boltPull, mech.emptyBoltPull), lf = Math.max(boltLift, mech.emptyBoltLift);
-          rp.x += -0.020 * bl; rp.y += 0.095 * lf + 0.020 * bl; rp.z += 0.085 * bl;
+          const grab = clamp(Math.max(bl, lf), 0, 1);
+          const kn = g.root.getObjectByName('Sniper_BoltKnob');
+          if (kn) {
+            g.root.updateMatrixWorld(true);
+            const kp = g.root.worldToLocal(kn.getWorldPosition(V3()));
+            rp.lerp(kp, grab * 0.94);
+          } else { rp.x += -0.020 * bl; rp.y += 0.095 * lf + 0.020 * bl; rp.z += 0.085 * bl; }
+          re.set(at.rx - grab * 0.38, at.ry - grab * 0.52 + lf * 18 * 0.01, at.rz + grab * 0.48);
         } else if (rackTotal > 0.01) {
           // 右手随拉机柄/枪机/套筒运动（AA-12 顶部拉机柄向上+向后）
           rp.x += rackTotal * 0.036;
@@ -1073,6 +1118,12 @@ export class PlayerModel {
       if (this.boltT >= this.boltDur) { this.boltActive = false; this.boltT = 0; boltPull = 0; boltLift = 0; }
     }
     this._animateGunRig(g, reload, boltPull, boltLift, dt, fp, ads, rstate);
+    // BUILD 64 1.3：AA-12 贴镜开镜只留护翼+觇孔圆环+前柱，隐藏机匣/枪托/弹鼓与手臂，彻底清空下半屏遮挡
+    if (def.id === 'aa12' && g.adsHide) {
+      const sightOnly = ads > 0.62;
+      for (const m of g.adsHide) m.visible = !sightOnly;
+      if (this.armsModel) this.armsModel.visible = fp && !classicScope && !sightOnly;
+    }
 
     // 后坐力弹簧
     const rRotX = (ws.recoilRot || 0) * 0.06, rRotY = (ws.recoilRot || 0) * 0.012 * (Math.sin(performance.now() * 0.05) * 0.5), rPosZ = (ws.recoil || 0) * 0.028;
@@ -1084,12 +1135,12 @@ export class PlayerModel {
     const ht = this._hipTune || { x: 0, y: 0, z: 0, yaw: 0 };
     const boltAmt = boltPull;
     const rpk = hipF;
-    const hx = hp[0] + bobX + this._lookSwayX * 0.25 + rp.x * rpk + ht.x * hipF + sprint * 0.036 + boltAmt * 0.020;
-    const hy = hp[1] + bobY + breatheY - (1 - eq) * 0.24 - sprint * 0.100 + rp.y * rpk - (player.landDip || 0) * 0.05 + ht.y * hipF - boltAmt * 0.022;
+    const hx = hp[0] + bobX + this._lookSwayX * 0.25 + rp.x * rpk + ht.x * hipF + sprint * 0.036 + boltAmt * 0.020 - (def.mode === 'bolt' ? boltAmt * 0.105 : 0);
+    const hy = hp[1] + bobY + breatheY - (1 - eq) * 0.24 - sprint * 0.100 + rp.y * rpk - (player.landDip || 0) * 0.05 + ht.y * hipF - boltAmt * 0.022 + (def.mode === 'bolt' ? boltAmt * 0.030 : 0);
     const hz = hp[2] + rPosZ - sprint * 0.020 + rp.z * rpk + ht.z * hipF + boltAmt * 0.014;
     const hipPitch = def.hipRot[0] + this._lookSwayY * 0.9 - sprint * 0.50 + rp.pitch * rpk - (1 - eq) * 0.55 + boltAmt * 0.055;
-    const hipYaw = def.hipRot[1] + this._lookSwayX * 1.0 + sprint * 0.24 + rp.yaw * rpk + ht.yaw * hipF - boltAmt * 0.075;
-    const hipRoll = def.hipRot[2] - this._lookSwayX * 0.6 - sprint * 0.32 + rp.roll * rpk - this._strafeRoll + boltAmt * 0.12;
+    const hipYaw = def.hipRot[1] + this._lookSwayX * 1.0 + sprint * 0.24 + rp.yaw * rpk + ht.yaw * hipF - boltAmt * 0.075 + (def.mode === 'bolt' ? boltAmt * 0.12 : 0);
+    const hipRoll = def.hipRot[2] - this._lookSwayX * 0.6 - sprint * 0.32 + rp.roll * rpk - this._strafeRoll + boltAmt * 0.12 + (def.mode === 'bolt' ? boltAmt * 0.20 : 0);
 
     // ADS 位姿：把 adsLocal 瞄具中心精确对齐到相机中心（考虑摆动/后坐）
     const adsEuler = new THREE.Euler(this._lookSwayY * 0.55 + rRotX * 0.4, this._lookSwayX * 0.50 + rRotY, 0, 'YXZ');

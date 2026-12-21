@@ -40,6 +40,22 @@ export const TOUCH_ACT = {
   pause: { n: '暂停', ic: 'Ⅱ' },
 };
 
+// BUILD 63 1.6：全屏触控 HUD 元素自由布局（位置/缩放/透明度，本机持久化）
+export const TOUCH_HUD = {
+  stick:     { n: '移动摇杆', sel: '#stickZone',    def: { x: .20, y: .76, scale: 1.0, opacity: 1.0, vis: true } },
+  minimap:   { n: '小地图',   sel: '#minimapWrap',  def: { x: .075, y: .282, scale: 1.0, opacity: 1.0, vis: true } },
+  hp:        { n: '血量/等级', sel: '#hudTL',       def: { x: .130, y: .112, scale: 1.0, opacity: 1.0, vis: true } },
+  compass:   { n: '罗盘/区域', sel: '#hudTop',      def: { x: .50, y: .085, scale: 1.0, opacity: 1.0, vis: true } },
+  wave:      { n: '波次信息',  sel: '#hudTR',       def: { x: .80, y: .105, scale: 1.0, opacity: 1.0, vis: true } },
+  weaponBar: { n: '武器切换栏', sel: '#wBar',       def: { x: .86, y: .95, scale: 1.0, opacity: 1.0, vis: true } },
+  ammo:      { n: '弹药显示',  sel: '#hudBR',       def: { x: .885, y: .805, scale: 1.0, opacity: 1.0, vis: true } },
+};
+export function defaultTouchHud() {
+  const o = {};
+  for (const [k, m] of Object.entries(TOUCH_HUD)) o[k] = { ...m.def };
+  return o;
+}
+
 export function defaultTouchBtns() {
   return [
     { id: 'b_fire', act: 'fire', x: .875, y: .60, size: 92, vis: true },
@@ -68,7 +84,7 @@ export const DEFAULT_SETTINGS = {
   gyro: false, gyroSens: 1.0,
   fov: 78, volume: 0.8, killVol: 1.0, gunVol: 1.0, enemyVol: 1.0, sfxVol: 1.0, stepVol: 1.0, ambVol: 1.0, uiVol: 1.0, quality: 'high', bloom: true, grain: true, shadow: true, scopeMode: 'classic', dof: true,
   keys: { ...DEFAULT_KEYS },
-  touch: { globalScale: 1.0, stickSize: 1.0, btns: defaultTouchBtns() },
+  touch: { globalScale: 1.0, stickSize: 1.0, btns: defaultTouchBtns(), hud: defaultTouchHud() },
   crosshair: { ...DEFAULT_CROSSHAIR },
 };
 
@@ -124,8 +140,23 @@ export function normalizeSettings(raw) {
       const seen = new Set();
       s.touch.btns = raw.touch.btns.filter(b => b && typeof b.act === 'string' && TOUCH_ACT[b.act]).slice(0, 40).map((b, i) => {
         let id = String(b.id || ('b_' + i)).slice(0, 40); if (seen.has(id)) id = 'b_' + i + '_' + Date.now(); seen.add(id);
-        return { id, act: b.act, x: Math.max(0.03, Math.min(0.97, numIn(b.x, 0.03, 0.97, 0.5))), y: Math.max(0.05, Math.min(0.95, numIn(b.y, 0.05, 0.95, 0.5))), size: Math.max(28, Math.min(160, numIn(b.size, 28, 160, 50))), vis: b.vis !== false };
+        return { id, act: b.act, x: Math.max(0.03, Math.min(0.97, numIn(b.x, 0.03, 0.97, 0.5))), y: Math.max(0.05, Math.min(0.95, numIn(b.y, 0.05, 0.95, 0.5))), size: Math.max(28, Math.min(160, numIn(b.size, 28, 160, 50))), scale: numIn(b.scale, 0.6, 1.6, 1.0), opacity: numIn(b.opacity, 0.2, 1.0, 1.0), vis: b.vis !== false };
       });
+    }
+    // BUILD 63：全屏 HUD 元素自定义（位置/缩放/透明度），旧存档自动补默认值
+    if (raw.touch.hud && typeof raw.touch.hud === 'object') {
+      for (const k of Object.keys(TOUCH_HUD)) {
+        const src = raw.touch.hud[k]; if (!src || typeof src !== 'object') continue;
+        const d = s.touch.hud[k];
+        // BUILD 63 迁移：旧默认武器栏 x=.905 在 844px 横屏右缘轻微裁切，自动挪回 .86（用户自定义值保持）
+        let sx = src.x;
+        if (k === 'weaponBar' && Math.abs(numIn(src.x, 0, 9, -9) - 0.905) < 0.004 && Math.abs(numIn(src.y, 0, 9, -9) - 0.95) < 0.02) sx = 0.86;
+        d.x = Math.max(0.02, Math.min(0.98, numIn(sx, 0.02, 0.98, d.x)));
+        d.y = Math.max(0.03, Math.min(0.97, numIn(src.y, 0.03, 0.97, d.y)));
+        d.scale = numIn(src.scale, 0.6, 1.6, d.scale);
+        d.opacity = numIn(src.opacity, 0.2, 1.0, d.opacity);
+        if (typeof src.vis === 'boolean') d.vis = src.vis;
+      }
     }
   }
   return s;

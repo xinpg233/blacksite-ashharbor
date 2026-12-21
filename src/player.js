@@ -8,7 +8,7 @@
 // ============================================================
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { buildFPGloves, buildFPSleeve, collapseOriginalHands, stripOriginalForearms, decorateFPArms } from './fp_hands.js?v=62';
+import { buildFPGloves, buildFPSleeve, collapseOriginalHands, stripOriginalForearms, decorateFPArms } from './fp_hands.js?v=63';
 
 const V3 = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -72,6 +72,17 @@ const ARM_TUNE = {
   m890:  { ly: -0.42, lx: 0.24, lz: 0.10, ry: 0.42, rx: 0.24, rz: -0.10 },
   aa12:  { ly: -0.40, lx: 0.24, lz: 0.10, ry: 0.40, rx: 0.24, rz: -0.10 },
 };
+function makeMuzzleSmokeTex() {
+  const c = document.createElement('canvas'); c.width = c.height = 128; const g = c.getContext('2d');
+  let sd = 9151; const R = () => { sd = (sd * 1664525 + 1013904223) >>> 0; return sd / 4294967296; };
+  for (let i = 0; i < 22; i++) {
+    const a = R() * 6.283, d = R() * 24, x = 64 + Math.cos(a) * d, y = 64 + Math.sin(a) * d, r = 16 + R() * 22;
+    const gr = g.createRadialGradient(x, y, 0, x, y, r);
+    gr.addColorStop(0, `rgba(255,255,255,${0.20 + R() * 0.14})`); gr.addColorStop(1, 'rgba(255,255,255,0)');
+    g.fillStyle = gr; g.beginPath(); g.arc(x, y, r, 0, 6.283); g.fill();
+  }
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
+}
 export class PlayerModel {
   constructor() {
     this.root = new THREE.Group(); this.root.name = 'PlayerSoldier';
@@ -102,6 +113,7 @@ export class PlayerModel {
     this.boltActive = false; this.boltT = 0; this.boltDur = 0.82; this.boltEjectDone = false;
     this._prewarmAll = false;
     this._buildFlash();
+    this._buildMuzzleSmoke();
   }
 
   _buildFlash() {
@@ -115,6 +127,39 @@ export class PlayerModel {
     // 点光源强度 6.0→2.35（-60.8%）、照射距离 9→3.6（-60%），避免瞬间过曝整片雨幕与墙面
     this.flashLight = new THREE.PointLight(0xffb35c, 0, 3.6, 2.0); this.flashLight.castShadow = false;
     this.root.add(this.flashGroup, this.flashLight);
+  }
+
+  _buildMuzzleSmoke() {
+    // BUILD 63：枪口/抛壳口极淡余烟（挂在第一人称 root、layer 2，随枪手模型真实渲染；旧 weapons.scene sprite 从不参与渲染）
+    const tex = makeMuzzleSmokeTex();
+    this._smokePool = []; this._smokeIdx = 0;
+    for (let i = 0; i < 16; i++) {
+      const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, opacity: 0, depthWrite: false, depthTest: false, color: 0xdedfdc, fog: false, toneMapped: true }));
+      sp.visible = false; sp.renderOrder = 6; this.root.add(sp);
+      this._smokePool.push({ sp, life: 0, max: 0.7, peak: 0.3, s0: 0.04, s1: 0.11, vel: new THREE.Vector3() });
+    }
+  }
+
+  _spawnMuzzleSmoke(localPos, s0, peak, life, vel) {
+    const sm = this._smokePool[this._smokeIdx++ % this._smokePool.length]; if (!sm) return;
+    sm.sp.position.copy(localPos); sm.life = sm.max = life; sm.peak = peak; sm.s0 = s0; sm.s1 = s0 * 2.9;
+    sm.vel.copy(vel); sm.sp.material.rotation = Math.random() * 6.283;
+    sm.sp.scale.setScalar(s0); sm.sp.visible = true; sm.sp.material.opacity = 0;
+  }
+
+  _updateMuzzleSmoke(dt) {
+    const pool = this._smokePool; if (!pool) return;
+    for (const sm of pool) {
+      if (sm.life <= 0) continue;
+      sm.life -= dt;
+      if (sm.life <= 0) { sm.sp.visible = false; continue; }
+      sm.sp.position.addScaledVector(sm.vel, dt);
+      sm.vel.multiplyScalar(Math.max(0.3, 1 - 1.4 * dt)); sm.vel.y += dt * 0.06;
+      const k = sm.life / sm.max, grow = 1 - k * k;
+      sm.sp.scale.setScalar(sm.s0 + grow * (sm.s1 - sm.s0));
+      sm.sp.material.opacity = sm.peak * (Math.sin(Math.min(1, k * 0.9 + 0.10) * Math.PI) * 0.65 + k * 0.35);
+      sm.sp.material.rotation += dt * 0.28;
+    }
   }
 
   _captureRest() {
@@ -470,7 +515,7 @@ export class PlayerModel {
       if (/^(SMG_Bolt|SMG_CHArm|SMG_CHKnob|Merged_Charging_Handle|AA12_Charging|Charging_Handle|CHArm|CHKnob|Merged_Bolt_Carrier|Bolt_Body|Bolt_Handle|Slide_Body|Merged_Slide|Merged_Slide_)|^(P_Slide|K50_Slide)/i.test(n)) { rec(parts.bolt, o, 'bolt'); return; }
       if (/^Sniper_338/i.test(n)) rec(parts.brass, o, 'brass');
     });
-    // BUILD 62 修复：AA-12 程序化模型的弹鼓是 Group（P_Mag_AA12_Drum），其子网格名不以 P_Mag 开头；
+    // BUILD 63 修复：AA-12 程序化模型的弹鼓是 Group（P_Mag_AA12_Drum），其子网格名不以 P_Mag 开头；
     // 必须把整个弹鼓组登记为换弹运动件，否则会被误判为"无弹匣"再叠一个 SyntheticDrumMag。
     if (id === 'aa12' && !parts.mag.length) {
       const dg = clone.getObjectByName('P_Mag_AA12_Drum');
@@ -582,6 +627,17 @@ export class PlayerModel {
     // BUILD 59：火焰尺寸收紧 14%，暖琥珀、短促锐利，不过曝泛白
     this.flashGroup.scale.setScalar((g.def.flashSize || 0.11) * 0.90 * (0.88 + Math.random() * 0.22));
     this.flashLight.intensity = 2.35;
+    // BUILD 63：开火后枪口一小缕 + 抛壳口更淡的一丝余烟（极淡、上飘扩散）
+    try {
+      if (g.muzzle && this._smokePool) {
+        g.muzzle.updateWorldMatrix(true, false);
+        const wp = g.muzzle.getWorldPosition(_v);
+        this.root.updateMatrixWorld(true);
+        const lp = this.root.worldToLocal(wp.clone());
+        this._spawnMuzzleSmoke(lp.clone().add(new THREE.Vector3(0.0, 0.035, -0.12)), 0.050, 0.42, 0.68 + Math.random() * 0.18, new THREE.Vector3((Math.random() - 0.5) * 0.035, 0.15 + Math.random() * 0.05, -0.16 - Math.random() * 0.05));
+        this._spawnMuzzleSmoke(lp.clone().add(new THREE.Vector3(0.135, 0.075, -0.04)), 0.032, 0.24, 0.52 + Math.random() * 0.16, new THREE.Vector3(0.06 + Math.random() * 0.03, 0.12 + Math.random() * 0.04, -0.06));
+      }
+    } catch (e) { }
   }
 
   _aimBone(bone, restQ, restDirParent, targetDirWorld) {
@@ -907,6 +963,7 @@ export class PlayerModel {
 
   update(dt, player, weapons, visible = true, alive = true, opts = {}) {
     if (!this.loaded) return;
+    this._updateMuzzleSmoke(dt);
     this.root.visible = visible && alive;
     if (!this.root.visible) return;
     const ws = weapons;

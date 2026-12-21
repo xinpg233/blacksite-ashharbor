@@ -16,7 +16,7 @@ import { WeaponView, WEAPONS, WEAPON_ORDER, weaponStats, weaponLevelDesc } from 
 import { PlayerModel } from 'app/player';
 import { EnemySystem, ENEMY_TYPES, raycastWorld, raySphere, colliderOverlapCircle } from 'app/enemies';
 import { GameAudio } from 'app/audio';
-import { ACTIONS, TOUCH_ACT, DEFAULT_SETTINGS, loadSettings, saveSettings, keyLabel, keyShort, bindAction, defaultTouchBtns, exportSettingsCode, exportSettingsJson, importSettingsText, getSettingsLoadInfo } from 'app/settings';
+import { ACTIONS, TOUCH_ACT, TOUCH_HUD, DEFAULT_SETTINGS, loadSettings, saveSettings, keyLabel, keyShort, bindAction, defaultTouchBtns, exportSettingsCode, exportSettingsJson, importSettingsText, getSettingsLoadInfo } from 'app/settings';
 
 const $ = (id) => document.getElementById(id);
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -147,14 +147,14 @@ const GradeShader = {
       vec3 cc = clamp(col, 0.0, 1.0);
       col = mix(col, cc * cc * (3.0 - 2.0 * cc), 0.42 + 0.045 * cine);
       col = mix(col, col * 1.06 + 0.012, 0.5);
-      // 分离调色：高光偏暖金、暗部偏冷青蓝（电影档加宽冷暖对比并略提饱和）
+      // BUILD 63 冷暖光色：大环境统一冷钢蓝灰；高光只保留极轻的暖色分离（暖琥珀局部灯由场景真实光源/小光晕负责），消除全屏过饱和橙调
       float l = dot(col, vec3(0.299, 0.587, 0.114));
-      float splitHi = warm * (0.82 + 0.10 * cine), splitLo = warm * (0.72 + 0.20 * cine);
-      col = mix(col, col * vec3(1.10, 1.0, 0.86), smoothstep(0.40, 0.98, l) * splitHi);
-      col = mix(col, col * vec3(0.92, 0.99, 1.07), (1.0 - smoothstep(0.03, 0.42, l)) * splitLo);
+      float splitHi = warm * (0.46 + 0.07 * cine), splitLo = warm * (0.84 + 0.16 * cine);
+      col = mix(col, col * vec3(1.055, 1.005, 0.925), smoothstep(0.46, 0.98, l) * splitHi);
+      col = mix(col, col * vec3(0.905, 0.985, 1.085), (1.0 - smoothstep(0.03, 0.44, l)) * splitLo);
       float l2 = dot(col, vec3(0.299, 0.587, 0.114));
-      col = mix(vec3(l2), col, 0.92 + 0.02 * cine);
-      col = mix(col, col * vec3(1.02, 1.0, 0.96), 0.3);
+      col = mix(vec3(l2), col, 0.91 + 0.02 * cine);
+      col = mix(col, col * vec3(0.975, 1.0, 1.045), 0.36);
       col = (col - 0.5) * (1.22 + 0.04 * cine) + 0.5;
       // 暗角 + 边角冷色压暗 + 电影档轻微上下遮幅暗角
       float v = smoothstep(0.30, 0.95, length(c) * (1.35 + 0.12 * cine));
@@ -178,7 +178,7 @@ const SSAOShader = {
     ssrStrength: { value: 0.82 }, ssrSteps: { value: 18 },
     tSSRMask: { value: null }, ssrMaskHalf: { value: 160.0 }, tWetField: { value: null }, wetHalf: { value: 104.0 }, time: { value: 0 }, cine: { value: 0 },
     uRipA: { value: null }, uRipB: { value: null }, uLampPos: { value: null }, // BUILD 51：逐滴涟漪事件 + 路灯水面倒影
-    tWave: { value: null }, uWaveRect: { value: new THREE.Vector4(-42, 48, 84, 0) }, uWaveGain: { value: 3.0 }, uWaveTexel: { value: 1 / 256 }, // BUILD 61：2D 波动方程高度场（R 高度）
+    tWave: { value: null }, uWaveRect: { value: new THREE.Vector4(-42, 48, 84, 0) }, uWaveGain: { value: 3.0 }, uWaveTexel: { value: 1 / 256 }, uWaveDecode: { value: 1.0 }, uWaveBias: { value: 0.0 }, // BUILD 61/63：2D 波场高度场（R 高度；移动端可能 RGBA8 缩放编码）
   },
   vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
   fragmentShader: `
@@ -186,7 +186,7 @@ const SSAOShader = {
     uniform float cameraNear, cameraFar, radius, intensity, ssrStrength, ssrSteps, ssrMaskHalf, wetHalf, time, cine;
     uniform mat4 projInv, proj, view, camWorld; uniform vec3 camPos;
     uniform vec4 uRipA[28]; uniform vec4 uRipB[28]; uniform vec4 uLampPos[8];
-    uniform sampler2D tWave; uniform vec4 uWaveRect; uniform float uWaveGain; uniform float uWaveTexel;
+    uniform sampler2D tWave; uniform vec4 uWaveRect; uniform float uWaveGain; uniform float uWaveTexel; uniform float uWaveDecode; uniform float uWaveBias;
     varying vec2 vUv;
     float readD(vec2 uv){ return texture2D(tDepth, uv).x; }
     vec3 viewPos(vec2 uv, float d){ vec4 p = projInv * vec4(uv * 2.0 - 1.0, d * 2.0 - 1.0, 1.0); return p.xyz / p.w; }
@@ -248,7 +248,7 @@ const SSAOShader = {
         vec3 wn = normalize(mat3(camWorld) * n);
         float ground = smoothstep(0.62, 0.90, wn.y) * smoothstep(0.58, 0.12, wp.y);
         if (ground > 0.012) {
-          // BUILD 62：积水/薄水膜反射完全由各向同性 FBM 干湿场驱动（与湿地面材质同一张 uWetField，软边岸线）
+          // BUILD 63：积水/薄水膜反射完全由各向同性 FBM 干湿场驱动（与湿地面材质同一张 uWetField，软边岸线）
           // 多边形遮罩 tSSRMask 只保留金属井盖；不再用硬多边形做积水反射（那是“斜条纹创可贴”的根源）
           vec2 muv = (wp.xz + ssrMaskHalf) / (ssrMaskHalf * 2.0);
           float mask = 0.0;
@@ -258,24 +258,27 @@ const SSAOShader = {
           float wfld = 0.0;
           if (wuv.x >= 0.0 && wuv.x <= 1.0 && wuv.y >= 0.0 && wuv.y <= 1.0) wfld = texture2D(tWetField, wuv).r;
           float wetN = wfld + (wN - 0.5) * 0.07;
-          float puddleW = smoothstep(0.68, 0.88, wetN + 0.01);
-          float puddle = max(puddleW, smoothstep(0.30, 0.72, mask));
+          // BUILD 63 2.2：更宽的软边过渡（岸线不再是硬阈值切边）+ 屏幕边缘淡出，消除近景路缘 SSR 锯齿直角接缝
+          float puddleW = smoothstep(0.64, 0.90, wetN + 0.01);
+          float puddle = max(puddleW, smoothstep(0.28, 0.76, mask));
           // 二级薄水膜：与湿地面材质的 wetFilm 同阈值，低强度柔反射（不形成全地面镜面）
-          float film = smoothstep(0.46, 0.63, wetN) * (1.0 - puddle);
+          float film = smoothstep(0.44, 0.62, wetN) * (1.0 - puddle);
+          float screenFade = smoothstep(0.0, 0.065, vUv.x) * smoothstep(0.0, 0.065, vUv.y) * smoothstep(0.0, 0.065, 1.0 - vUv.x) * smoothstep(0.0, 0.065, 1.0 - vUv.y);
           float wet = max(puddle * (0.95 + 0.05 * wN), film * 0.20);
           // BUILD 51：真实逐滴涟漪——每个雨滴/子弹命中都是一个独立向外扩散的衰减波包（含多圈波峰），叠加干涉
           vec2 ripN = vec2(0.0);
-          float waveCrest = 0.0, waveGradMag = 0.0; // BUILD 62b：2D 波场高度/梯度（供 SSR 合成后仍清晰可见）
+          float waveCrest = 0.0, waveGradMag = 0.0; // BUILD 63b：2D 波场高度/梯度（供 SSR 合成后仍清晰可见）
           if (puddle > 0.01) {
             // BUILD 61：采样 2D 波动方程高度场梯度——多波源在同一场中线性叠加（干涉/衍射），干区边界已由 mask 钳制
             vec2 wuv2 = (wp.xz - uWaveRect.xy) / max(uWaveRect.z, 1.0);
             if (wuv2.x > 0.006 && wuv2.x < 0.994 && wuv2.y > 0.006 && wuv2.y < 0.994) {
-              vec2 txw = vec2(uWaveTexel * 3.0, 0.0);
-              float hC = texture2D(tWave, wuv2).r;
-              float hL = texture2D(tWave, wuv2 - vec2(txw.x, 0.0)).r;
-              float hR = texture2D(tWave, wuv2 + vec2(txw.x, 0.0)).r;
-              float hU = texture2D(tWave, wuv2 - vec2(0.0, txw.x)).r;
-              float hD = texture2D(tWave, wuv2 + vec2(0.0, txw.x)).r;
+              // BUILD 63 P0：动态 texel 步长（128/256 各自 2 texel）+ 高度解码
+              vec2 txw = vec2(uWaveTexel * 2.0, 0.0);
+              float hC = (texture2D(tWave, wuv2).r - uWaveBias) * uWaveDecode;
+              float hL = (texture2D(tWave, wuv2 - vec2(txw.x, 0.0)).r - uWaveBias) * uWaveDecode;
+              float hR = (texture2D(tWave, wuv2 + vec2(txw.x, 0.0)).r - uWaveBias) * uWaveDecode;
+              float hU = (texture2D(tWave, wuv2 - vec2(0.0, txw.x)).r - uWaveBias) * uWaveDecode;
+              float hD = (texture2D(tWave, wuv2 + vec2(0.0, txw.x)).r - uWaveBias) * uWaveDecode;
               vec2 wgrad = vec2(hR - hL, hD - hU) * uWaveGain * puddle;
               float wl = length(wgrad); if (wl > 2.0) wgrad *= 2.0 / wl;
               ripN += wgrad * 0.16; // 波场法线只轻微扰动 SSR 反射方向，主视觉由局部带通波峰明暗层承担
@@ -294,7 +297,7 @@ const SSAOShader = {
                 float envR = exp(-max(inside, 0.0) * B.w / Np);
                 float envT = smoothstep(0.0, 0.045, age) * pow(lifeK, 1.35) * smoothstep(0.0, 0.055, front) * smoothstep(-0.035, 0.015, inside);
                 float ph = inside * B.w;
-                float grad = -B.x * envR * envT * cos(ph) * B.w * 0.0072;
+                float grad = -B.x * envR * envT * cos(ph) * B.w * 0.0105; // BUILD 63 P1：雨滴微法线更细更脆
                 vec2 dv = wp.xz - A.xy;
                 ripN += (dv / max(r, 0.018)) * grad;
               }
@@ -308,7 +311,7 @@ const SSAOShader = {
           float cosT = max(dot(N, V), 0.0);
           float fres = 0.34 + 0.66 * pow(1.0 - cosT, 2.6); // 俯视也保留阴天水面基础反射，避免水坑在脚下变成死黑
           // 湿膜层只保留低强度柔反射，积水层保持高反射；干地完全无反射
-          float rAmt = ((0.22 + 0.78 * fres) * wet) * ground * ssrStrength;
+          float rAmt = ((0.22 + 0.78 * fres) * wet) * ground * ssrStrength * mix(0.28, 1.0, screenFade);
           if (rAmt > 0.012) {
             float jitter = hash21(vUv * res + 17.0) - 0.5;
             // BUILD 48：把 view/proj 变换提到循环外（视空间起点 + 视空间方向），步进内每步只做 1 次矩阵乘法，
@@ -343,9 +346,9 @@ const SSAOShader = {
               if (dif > 3.6) break;
             }
             if (hit > 0.5) {
-              vec2 ed = smoothstep(vec2(0.0), vec2(0.085), hitUv) * smoothstep(vec2(0.0), vec2(0.085), 1.0 - hitUv);
+              vec2 ed = smoothstep(vec2(0.0), vec2(0.145), hitUv) * smoothstep(vec2(0.0), vec2(0.145), 1.0 - hitUv);
               float fadeFar = smoothstep(40.0, 13.0, distCam);
-              // BUILD 62c：对 HDR 命中色先做钳制（天空/亮云在线性缓冲里可 >1.5，直接反射会把浅水变成雪白）+ 冷钢蓝灰压暗
+              // BUILD 63c：对 HDR 命中色先做钳制（天空/亮云在线性缓冲里可 >1.5，直接反射会把浅水变成雪白）+ 冷钢蓝灰压暗
               vec3 hc = min(hitCol, vec3(0.80));
               vec3 refl = hc * (0.42 + 0.22 * wet) * vec3(0.74, 0.83, 0.97);
               col = mix(col, col * 0.76 + refl * 1.0, clamp(rAmt * ed.x * ed.y * fadeFar * (0.84 + 0.30 * wet), 0.0, 0.74));
@@ -355,21 +358,22 @@ const SSAOShader = {
               // 反射天空：冷钢蓝灰阴雨天光（压低亮度，保持深色水面观感）
               float ry = clamp(R.y, 0.0, 1.0);
               float skyBand = 1.0 - smoothstep(0.04, 0.56, ry);
-              vec3 skyLow = vec3(0.055, 0.072, 0.094), skyHor = vec3(0.165, 0.192, 0.222);
+              // BUILD 63 P1：压暗通透深水反射，去掉“奶白发雾”；保留冷钢蓝灰天光层次
+              vec3 skyLow = vec3(0.026, 0.038, 0.055), skyHor = vec3(0.092, 0.116, 0.142);
               vec3 skyRefl = mix(skyLow, skyHor, skyBand * skyBand);
-              skyRefl *= 0.68 + 0.36 * cloud;
-              // 水坑：冷钢蓝灰天光反射 + 波浪法线反射差异；薄水膜仅柔和天光湿光
-              col = mix(col, col * 0.70 + skyRefl * 0.72, clamp(rAmt * (puddle * 1.0 + film * 0.46), 0.0, 0.68));
-              col += vec3(0.014, 0.020, 0.027) * (puddle * 0.30 + film * 0.22) * rAmt * (0.9 + 0.2 * cine);
-              col += vec3(0.030, 0.042, 0.056) * clamp(length(ripN) * 0.34, 0.0, 0.45) * puddle;
+              skyRefl *= 0.62 + 0.32 * cloud;
+              // 水坑：通透深水镜面 + 雨滴细高光；薄水膜仅柔和天光湿光
+              col = mix(col, col * 0.68 + skyRefl * 0.58, clamp(rAmt * (puddle * 1.0 + film * 0.34), 0.0, 0.62));
+              col += vec3(0.007, 0.010, 0.014) * (puddle * 0.26 + film * 0.12) * rAmt * (0.9 + 0.2 * cine);
+              col += vec3(0.038, 0.052, 0.068) * clamp(length(ripN) * 0.42, 0.0, 0.52) * puddle;
             }
-            // BUILD 62b：2D 波场的波峰冷亮脊 / 波谷压暗——在 SSR 合成之后叠加，确保高度场干涉/回弹肉眼清晰可辨
+            // BUILD 63b：2D 波场的波峰冷亮脊 / 波谷压暗——在 SSR 合成之后叠加，确保高度场干涉/回弹肉眼清晰可辨
             {
               float wP = puddle * ground;
               float wc = clamp(waveCrest, -0.60, 0.60);
               float crestP = max(wc, 0.0), crestN = max(-wc, 0.0);
               col *= 1.0 + wc * 0.70 * wP;
-              col += vec3(0.085, 0.120, 0.166) * (crestP * 0.42 + clamp(waveGradMag * 0.06, 0.0, 0.14)) * wP;
+              col += vec3(0.068, 0.098, 0.138) * (crestP * 0.42 + clamp(waveGradMag * 0.06, 0.0, 0.14)) * wP;
               col -= vec3(0.034, 0.047, 0.064) * crestN * 0.55 * wP;
             }
             // BUILD 51：路灯在水面的真实镜面高光——反射方向与灯方向对齐时产生暖色光柱，涟漪法线会让光斑碎成闪动的光点/光环
@@ -379,7 +383,7 @@ const SSAOShader = {
               vec3 dl = LP.xyz - wp; float d2 = dot(dl.xz, dl.xz);
               vec3 Ld = normalize(dl);
               float sd = max(dot(R, Ld), 0.0);
-              // BUILD 62：路灯反射收敛为冷灰蓝白高光（去掉橙色激光/火柱拉丝），强度降至原来的约 16%
+              // BUILD 63：路灯反射收敛为冷灰蓝白高光（去掉橙色激光/火柱拉丝），强度降至原来的约 16%
               float gl = pow(sd, 38.0) * 0.10 + pow(sd, 220.0) * 0.36;
               lampTint += vec3(0.72, 0.79, 0.87) * gl * (18.0 / (d2 + 42.0));
             }
@@ -484,14 +488,14 @@ const DoFShader = {
 };
 
 // ============================================================
-// BUILD 62 · AX-338 真实光学目镜后处理（经典缩放）
+// BUILD 63 · AX-338 真实光学目镜后处理（经典缩放）
 //  · 镜内：轻微桶形畸变 + 外圈 10–15% 径向暗角 + RGB 色散（边缘 0.5–1.5px）
 //  · 镜外：28-tap 圆盘真实散景模糊 + 冷灰压暗（不是半透明黑遮罩）
 // ============================================================
 let scopeOpticsPass = null;
 const ScopeOpticsShader = {
   uniforms: {
-    tDiffuse: { value: null }, uActive: { value: 0 }, uAspect: { value: 16 / 9 }, uRadius: { value: 0.445 },
+    tDiffuse: { value: null }, uActive: { value: 0 }, uAspect: { value: 16 / 9 }, uRadius: { value: 0.522 },
     uRes: { value: new THREE.Vector2(1152, 648) }, uTime: { value: 0 },
   },
   vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }`,
@@ -510,20 +514,20 @@ const ScopeOpticsShader = {
         // ---- 镜内光学：轻微桶形畸变（边缘采样外扩 → 直线微微外鼓）+ 径向色散 ----
         float rr = clamp(r, 0.0, 1.0);
         vec2 d = vUv - c;
-        float barrel = 0.036 * rr * rr;             // 边缘约 3.6% 桶形
+        float barrel = 0.028 * rr * rr;             // BUILD 63：边缘约 2.8% 桶形，贴近参考图贴眼锐利镜片
         vec2 suv = c + d * (1.0 + barrel);
         // 采样限制在镜片以内，避免把镜外模糊背景拉进镜片
         vec2 ps = (suv - c) * vec2(uAspect, 1.0); float rs = length(ps) / uRadius;
         if (rs > 0.992) { suv = c + (ps * (0.992 / max(rs, 1e-4))) / vec2(uAspect, 1.0); }
-        float edgeK = smoothstep(0.70, 1.0, rr);
+        float edgeK = smoothstep(0.80, 1.0, rr);
         float ca = (0.0006 + 0.0013 * rr * rr) * edgeK;
         vec2 dir = normalize(d + vec2(1e-5));
         col.r = samp(suv + dir * ca * 0.60).r;
         col.g = samp(suv).g;
         col.b = samp(suv - dir * ca * 0.60).b;
         // 外圈 10–15% 环带：径向暗角 + 极淡冷玻璃色偏
-        float vig = smoothstep(0.78, 1.0, rr);
-        col *= 1.0 - 0.58 * vig * vig;
+        float vig = smoothstep(0.82, 1.0, rr);
+        col *= 1.0 - 0.50 * vig * vig;
         col = mix(col, col * vec3(0.90, 0.96, 1.05), vig * 0.55);
         // 内沿一线克制金属/玻璃反光（左上亮、右下暗）
         float rim = exp(-pow((rr - 0.984) / 0.012, 2.0));
@@ -668,13 +672,14 @@ function resizeScopeReticle() {
 
 let _scopeLensR = 0;
 // ============================================================
-// BUILD 62 · 真实光学目镜叠加层（AX-338 经典缩放 & 真实画中画共用）
+// BUILD 63 · 真实光学目镜叠加层（AX-338 经典缩放 & 真实画中画共用）
 //  · 前景：三维目镜筒层次（内圈金属倒角/螺纹环/外层橡胶眼罩暗部）+ 眼瞳视差黑影
 //  · 包络：眼睛贴在镜后，四周暗角柔和过渡；镜外散景由 WebGL pass（经典）或 CSS 背景模糊（PIP）实现
 //  · 分划：军规密位 MIL-DOT —— 外侧粗黑导向柱 → 中段细刻度 → 下方风偏/弹道点阵 → 中心克制小琥珀点
 // ============================================================
 function _scopeGeom(w, h) {
-  const cx = w * 0.5, cy = h * 0.5, R = Math.min(w * 0.48, h * 0.448);
+  // BUILD 63 2.3：AX-338 1:1 贴眼全高镜 —— 圆镜上下略裁极边（直径 ≈ 1.075×屏高），左右留出宽厚目镜筒壁
+  const cx = w * 0.5, cy = h * 0.5, R = Math.min(w * 0.492, h * 0.522);
   return { cx, cy, R };
 }
 function drawScopeOpticalOverlay(now, mode) {
@@ -687,142 +692,185 @@ function drawScopeOpticalOverlay(now, mode) {
   const swx = Math.sin(t * 0.72) * 0.012 + Math.sin(t * 1.9) * 0.004;
   const swy = Math.cos(t * 0.58) * 0.010;
   _scopeLensR = R;
-
-  // ---------- 1) 外层橡胶眼罩 + 金属镜筒壁（多层立体径向剖面）----------
-  // 从内沿 R*0.985 到外沿 R*1.16：内倒角 → 哑光黑金属壁 → 细螺纹高光 → 凹槽 → 外层橡胶眼罩渐隐
-  const ey = g.createRadialGradient(cx, cy, R * 0.985, cx, cy, R * 1.165);
-  ey.addColorStop(0.000, 'rgba(6,8,9,0)');
-  ey.addColorStop(0.012, 'rgba(48,54,56,0.90)');   // 内圈金属倒角亮边
-  ey.addColorStop(0.028, 'rgba(18,21,22,0.96)');
-  ey.addColorStop(0.085, 'rgba(7,9,10,0.985)');    // 哑光黑金属内壁
-  ey.addColorStop(0.17, 'rgba(23,26,27,0.985)');   // 镜筒壁中段微受光
-  ey.addColorStop(0.235, 'rgba(36,40,41,0.96)');   // 环形螺纹肩部
-  ey.addColorStop(0.250, 'rgba(10,12,13,0.99)');
-  ey.addColorStop(0.275, 'rgba(31,35,36,0.95)');   // 第二道细螺纹
-  ey.addColorStop(0.292, 'rgba(6,8,9,0.99)');
-  ey.addColorStop(0.42, 'rgba(19,22,23,0.98)');    // 金属筒外壁斜面
-  ey.addColorStop(0.50, 'rgba(4,5,6,0.995)');      // 橡胶眼罩内缝深阴影
-  ey.addColorStop(0.68, 'rgba(12,14,15,0.985)');   // 橡胶眼罩
-  ey.addColorStop(0.86, 'rgba(6,7,8,0.97)');
-  ey.addColorStop(0.955, 'rgba(2,3,4,0.72)');
-  ey.addColorStop(1.000, 'rgba(1,2,3,0)');         // 向外自然融入散景背景
-  g.fillStyle = ey; g.fillRect(0, 0, w, h);
-
-  // 金属环形螺纹/倒角细线（只在环带上，营造多层镜筒结构）
   const ringStroke = (rad, lw, style, a0 = 0, a1 = Math.PI * 2) => { g.save(); g.strokeStyle = style; g.lineWidth = lw; g.beginPath(); g.arc(cx, cy, rad, a0, a1); g.stroke(); g.restore(); };
-  g.save(); g.beginPath(); g.arc(cx, cy, R * 1.168, 0, Math.PI * 2); g.clip();
-  ringStroke(R * 1.003, Math.max(1.2, h * 0.0026), 'rgba(188,198,200,0.36)');
-  ringStroke(R * 1.008, Math.max(0.8, h * 0.0014), 'rgba(0,0,0,0.72)');
-  ringStroke(R * 1.022, Math.max(1.0, h * 0.0020), 'rgba(0,0,0,0.60)');
-  ringStroke(R * 1.026, Math.max(0.9, h * 0.0016), 'rgba(128,138,142,0.20)');
-  ringStroke(R * 1.041, Math.max(1.6, h * 0.0030), 'rgba(0,0,0,0.72)');
-  ringStroke(R * 1.046, Math.max(1.0, h * 0.0018), 'rgba(138,146,148,0.18)');
-  ringStroke(R * 1.072, Math.max(2.2, h * 0.0040), 'rgba(0,0,0,0.62)');
-  ringStroke(R * 1.100, Math.max(2.6, h * 0.0046), 'rgba(3,4,5,0.70)');
-  // 左上受光弧（螺纹与倒角的克制环境反光）
-  ringStroke(R * 1.024, Math.max(1.4, h * 0.0030), 'rgba(175,186,188,0.30)', Math.PI * 0.86, Math.PI * 1.42);
-  ringStroke(R * 1.044, Math.max(1.2, h * 0.0024), 'rgba(160,170,172,0.22)', Math.PI * 0.90, Math.PI * 1.38);
-  ringStroke(R * 1.094, Math.max(1.4, h * 0.0028), 'rgba(105,113,116,0.22)', Math.PI * 0.92, Math.PI * 1.36);
-  // 右下极弱反射弧
-  ringStroke(R * 1.024, Math.max(1.0, h * 0.0022), 'rgba(90,100,110,0.16)', Math.PI * 0.08, Math.PI * 0.42);
-  ringStroke(R * 1.100, Math.max(1.4, h * 0.0026), 'rgba(80,90,100,0.12)', Math.PI * 0.06, Math.PI * 0.38);
-  g.restore();
 
-  // ---------- 2) 镜片内部：边缘暗角 + 眼瞳视差黑影（Eye-box Shadow）----------
-  g.save(); g.beginPath(); g.arc(cx, cy, R - 1.0, 0, Math.PI * 2); g.clip();
-  const vg = g.createRadialGradient(cx, cy, R * 0.72, cx, cy, R * 1.005);
-  vg.addColorStop(0, 'rgba(0,0,0,0)'); vg.addColorStop(0.68, 'rgba(1,3,5,0.04)'); vg.addColorStop(0.88, 'rgba(1,3,5,0.26)'); vg.addColorStop(1, 'rgba(0,0,0,0.86)');
-  g.fillStyle = vg; g.fillRect(cx - R, cy - R, R * 2, R * 2);
-  // 眼瞳黑影：随呼吸/移动偏移，在对侧边缘形成克制的月牙形暗影
-  const shx = cx - swx * R * 2.2, shy = cy - swy * R * 2.2;
-  const sg = g.createRadialGradient(shx, shy, R * 0.58, shx, shy, R * 1.055);
-  sg.addColorStop(0, 'rgba(0,0,0,0)'); sg.addColorStop(0.78, 'rgba(0,0,0,0.0)'); sg.addColorStop(0.93, 'rgba(0,0,0,0.26)'); sg.addColorStop(1, 'rgba(0,0,0,0.72)');
-  g.fillStyle = sg; g.fillRect(cx - R, cy - R, R * 2, R * 2);
-  // 极轻微镜内右下枪身/镜环虚影（高度虚化，增加贴眼空间感）
-  const ghost = g.createRadialGradient(cx + R * 0.70, cy + R * 0.74, 0, cx + R * 0.70, cy + R * 0.74, R * 0.48);
-  ghost.addColorStop(0, 'rgba(3,5,7,0.24)'); ghost.addColorStop(0.55, 'rgba(3,5,7,0.10)'); ghost.addColorStop(1, 'rgba(3,5,7,0)');
-  g.fillStyle = ghost; g.fillRect(cx - R, cy - R, R * 2, R * 2);
-  // 内沿玻璃折射边（细亮线，下一圈深色）
-  ringStroke(R - Math.max(2.0, R * 0.010), Math.max(1.0, R * 0.0042), 'rgba(0,0,0,0.55)');
-  ringStroke(R - Math.max(3.4, R * 0.015), Math.max(1.0, R * 0.0032), 'rgba(190,202,206,0.24)', Math.PI * 0.82, Math.PI * 1.46);
-  g.restore();
+  // ---------- 1) 镜外先整体压暗（角落不再是亮散景），再画宽厚深邃的斜向金属目镜筒壁 ----------
+  // 只在镜片圆外压暗；镜内保持原亮度与锐度
+  g.save(); g.beginPath(); g.rect(0, 0, w, h); g.arc(cx, cy, R, 0, Math.PI * 2, true); g.fillStyle = 'rgba(2,4,6,0.42)'; g.fill('evenodd'); g.restore();
+  const outer = R * 1.70;
+  const ey = g.createRadialGradient(cx, cy, R * 0.984, cx, cy, outer);
+  // 内沿金属倒角 → 深黑内壁 → 多道螺纹环 → 斜向宽金属筒身 → 深槽 → 外层橡胶眼罩
+  const eyStops = [
+    [0.000, 'rgba(6,8,9,0)'],
+    [0.006, 'rgba(96,105,108,0.94)'],
+    [0.016, 'rgba(15,18,19,0.975)'],
+    [0.050, 'rgba(5,7,8,0.996)'],
+    [0.076, 'rgba(31,35,37,0.992)'],
+    [0.092, 'rgba(8,10,11,0.996)'],
+    [0.108, 'rgba(48,53,55,0.985)'],
+    [0.122, 'rgba(11,13,14,0.996)'],
+    [0.165, 'rgba(6,8,9,0.996)'],
+    [0.235, 'rgba(17,20,22,0.996)'],
+    [0.300, 'rgba(7,9,10,0.996)'],
+    [0.365, 'rgba(25,28,30,0.994)'],
+    [0.430, 'rgba(9,11,12,0.996)'],
+    [0.520, 'rgba(16,19,20,0.994)'],
+    [0.630, 'rgba(6,8,9,0.99)'],
+    [0.760, 'rgba(12,14,15,0.98)'],
+    [0.880, 'rgba(5,6,7,0.94)'],
+    [1.000, 'rgba(2,3,4,0)'],
+  ];
+  for (const [p, c] of eyStops) ey.addColorStop(p, c);
+  g.fillStyle = ey; g.beginPath(); g.arc(cx, cy, outer + 2, 0, Math.PI * 2); g.fill();
 
-  // ---------- 3) 军规密位 MIL-DOT 分划板 ----------
-  g.save(); g.beginPath(); g.arc(cx, cy, R - 2.0, 0, Math.PI * 2); g.clip();
-  const ink = 'rgba(4,6,7,0.96)';
-  const halo = 'rgba(216,224,222,0.26)';
-  const thin = Math.max(1.15, R * 0.0050);       // 主细线 ~1.5px
-  const tickW = Math.max(1.0, R * 0.0044);
-  const postH = Math.max(5.0, R * 0.024);        // 外侧粗黑导向柱 ~7px
-  const gap = Math.max(5.0, R * 0.020);
-  const postOuter = R * 0.955, postInner = R * 0.405;
-  const drawLine = (x0, y0, x1, y1, lw, style) => { g.strokeStyle = style; g.lineWidth = lw; g.beginPath(); g.moveTo(x0, y0); g.lineTo(x1, y1); g.stroke(); };
-  // 3a) 外侧粗黑导向柱（左右水平；内端做斜切收尖，像真实蚀刻金属分划）
-  const post = (dir) => {
-    const xo = cx + dir * postOuter, xi = cx + dir * postInner;
-    const tip = Math.max(4.0, R * 0.018) * dir;
-    g.save();
-    // 克制浅色描边，避免在黑背景里完全消失
-    g.fillStyle = halo;
-    g.beginPath(); g.moveTo(xo, cy - postH * 0.5 - 1.0); g.lineTo(xi - tip, cy - postH * 0.5 - 1.0); g.lineTo(xi + dir * 1.5, cy - 1.0); g.lineTo(xi + dir * 1.5, cy + 1.0); g.lineTo(xi - tip, cy + postH * 0.5 + 1.0); g.lineTo(xo, cy + postH * 0.5 + 1.0); g.closePath(); g.fill();
-    g.fillStyle = ink;
-    g.beginPath(); g.moveTo(xo, cy - postH * 0.5); g.lineTo(xi - tip, cy - postH * 0.5); g.lineTo(xi, cy); g.lineTo(xi - tip, cy + postH * 0.5); g.lineTo(xo, cy + postH * 0.5); g.closePath(); g.fill();
-    g.restore();
+  // 金属筒壁的弧形反光 / 棱角（只画在镜片外环带）
+  g.save();
+  g.beginPath(); g.arc(cx, cy, outer, 0, Math.PI * 2); g.arc(cx, cy, R * 0.994, 0, Math.PI * 2, true); g.clip('evenodd');
+  const gradMetal = g.createLinearGradient(0, 0, w, h);
+  gradMetal.addColorStop(0.0, 'rgba(150,162,166,0.34)');
+  gradMetal.addColorStop(0.28, 'rgba(96,106,110,0.18)');
+  gradMetal.addColorStop(0.55, 'rgba(26,30,32,0.06)');
+  gradMetal.addColorStop(0.82, 'rgba(90,99,103,0.18)');
+  gradMetal.addColorStop(1.0, 'rgba(146,158,162,0.26)');
+  const gradCool = g.createLinearGradient(0, h, w, 0);
+  gradCool.addColorStop(0.0, 'rgba(118,132,140,0.20)');
+  gradCool.addColorStop(0.5, 'rgba(30,35,38,0.04)');
+  gradCool.addColorStop(1.0, 'rgba(132,142,146,0.20)');
+  // 斜向宽金属带（左右两侧的厚重筒壁主体）
+  ringStroke(R * 1.105, R * 0.075, gradMetal, Math.PI * 0.58, Math.PI * 1.46);
+  ringStroke(R * 1.105, R * 0.075, gradCool, -Math.PI * 0.44, Math.PI * 0.46);
+  ringStroke(R * 1.245, R * 0.125, gradMetal, Math.PI * 0.52, Math.PI * 1.50);
+  ringStroke(R * 1.245, R * 0.125, gradCool, -Math.PI * 0.48, Math.PI * 0.50);
+  ringStroke(R * 1.415, R * 0.165, gradMetal, Math.PI * 0.60, Math.PI * 1.42);
+  // 筒壁斜向棱线高光（左上受光、右下弱反）
+  ringStroke(R * 1.018, Math.max(1.2, R * 0.0055), 'rgba(205,216,218,0.42)', Math.PI * 0.78, Math.PI * 1.44);
+  ringStroke(R * 1.030, Math.max(0.9, R * 0.0030), 'rgba(0,0,0,0.76)', Math.PI * 0.70, Math.PI * 1.50);
+  ringStroke(R * 1.072, Math.max(1.8, R * 0.009), 'rgba(175,188,192,0.32)', Math.PI * 0.84, Math.PI * 1.38);
+  ringStroke(R * 1.092, Math.max(1.2, R * 0.004), 'rgba(0,0,0,0.78)', Math.PI * 0.72, Math.PI * 1.50);
+  ringStroke(R * 1.160, Math.max(2.0, R * 0.010), 'rgba(0,0,0,0.62)', Math.PI * 0.55, Math.PI * 1.55);
+  ringStroke(R * 1.168, Math.max(1.4, R * 0.006), 'rgba(138,150,154,0.26)', Math.PI * 0.86, Math.PI * 1.36);
+  ringStroke(R * 1.318, Math.max(2.4, R * 0.013), 'rgba(2,3,4,0.78)', Math.PI * 0.50, Math.PI * 1.58);
+  ringStroke(R * 1.326, Math.max(1.5, R * 0.006), 'rgba(118,128,132,0.22)', Math.PI * 0.90, Math.PI * 1.32);
+  ringStroke(R * 1.505, Math.max(3.0, R * 0.020), 'rgba(3,4,5,0.62)', Math.PI * 0.46, Math.PI * 1.60);
+  ringStroke(R * 1.030, Math.max(1.0, R * 0.0032), 'rgba(110,122,132,0.20)', -Math.PI * 0.42, -Math.PI * 0.04);
+  ringStroke(R * 1.232, Math.max(1.8, R * 0.008), 'rgba(118,132,142,0.18)', -Math.PI * 0.40, -Math.PI * 0.02);
+  ringStroke(R * 1.430, Math.max(1.6, R * 0.006), 'rgba(102,114,122,0.15)', -Math.PI * 0.36, -Math.PI * 0.05);
+  // 左右两侧斜切棱面（大块低对比多边形受光）
+  const facet = (pts, c0, c1) => {
+    const xs = pts.map(p => p[0]), ys = pts.map(p => p[1]);
+    const lg = g.createLinearGradient(Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys));
+    lg.addColorStop(0, c0); lg.addColorStop(1, c1);
+    g.fillStyle = lg; g.beginPath(); g.moveTo(pts[0][0], pts[0][1]); for (let i = 1; i < pts.length; i++) g.lineTo(pts[i][0], pts[i][1]); g.closePath(); g.fill();
   };
-  post(-1); post(1);
-  // 3b) 贯穿镜片的细十字（中心留极小空隙给红点）
-  drawLine(cx - R, cy, cx - gap, cy, thin + 1.3, halo); drawLine(cx + gap, cy, cx + R, cy, thin + 1.3, halo);
-  drawLine(cx, cy - R, cx, cy - gap, thin + 1.3, halo); drawLine(cx, cy + gap, cx, cy + R, thin + 1.3, halo);
-  drawLine(cx - R, cy, cx - gap, cy, thin, ink); drawLine(cx + gap, cy, cx + R, cy, thin, ink);
-  drawLine(cx, cy - R, cx, cy - gap, thin, ink); drawLine(cx, cy + gap, cx, cy + R, thin, ink);
-  // 3c) 中段细刻度线：水平密位刻度 / 垂直下坠刻度
-  const step = R * 0.072;
+  facet([[0, h * 0.02], [cx - R * 0.72, cy - R * 0.62], [cx - R * 0.52, cy - R * 0.42], [0, h * 0.30]], 'rgba(128,140,146,0.22)', 'rgba(30,35,38,0.0)');
+  facet([[0, h * 0.72], [cx - R * 0.60, cy + R * 0.50], [cx - R * 0.44, cy + R * 0.34], [0, h * 1.0]], 'rgba(88,99,105,0.22)', 'rgba(16,19,21,0.0)');
+  facet([[w, h * 0.06], [cx + R * 0.74, cy - R * 0.58], [cx + R * 0.55, cy - R * 0.40], [w, h * 0.34]], 'rgba(132,144,150,0.20)', 'rgba(30,35,38,0.0)');
+  facet([[w, h * 0.82], [cx + R * 0.64, cy + R * 0.52], [cx + R * 0.48, cy + R * 0.36], [w, h * 1.0]], 'rgba(84,94,100,0.18)', 'rgba(14,17,19,0.0)');
+  g.restore();
+
+  // ---------- 2) 镜片内部：边缘暗角 + 眼瞳视差黑影 + 右下极淡虚化枪身/镜环 ----------
+  g.save(); g.beginPath(); g.arc(cx, cy, R - 1.0, 0, Math.PI * 2); g.clip();
+  const vg = g.createRadialGradient(cx, cy, R * 0.76, cx, cy, R * 1.004);
+  vg.addColorStop(0, 'rgba(0,0,0,0)'); vg.addColorStop(0.72, 'rgba(1,3,5,0.035)'); vg.addColorStop(0.90, 'rgba(1,3,5,0.20)'); vg.addColorStop(1, 'rgba(0,0,0,0.78)');
+  g.fillStyle = vg; g.fillRect(cx - R, cy - R, R * 2, R * 2);
+  const shx = cx - swx * R * 2.0, shy = cy - swy * R * 2.0;
+  const sg = g.createRadialGradient(shx, shy, R * 0.62, shx, shy, R * 1.05);
+  sg.addColorStop(0, 'rgba(0,0,0,0)'); sg.addColorStop(0.80, 'rgba(0,0,0,0)'); sg.addColorStop(0.94, 'rgba(0,0,0,0.22)'); sg.addColorStop(1, 'rgba(0,0,0,0.64)');
+  g.fillStyle = sg; g.fillRect(cx - R, cy - R, R * 2, R * 2);
+  // 右下微弱虚化枪身 / 镜环暗影（斜向长条，更贴近参考图右下角的深色虚影）
+  g.save();
+  g.translate(cx + R * 0.56, cy + R * 0.66); g.rotate(-0.42);
+  const ghost = g.createLinearGradient(-R * 0.46, 0, R * 0.46, 0);
+  ghost.addColorStop(0, 'rgba(3,5,7,0)'); ghost.addColorStop(0.35, 'rgba(3,5,7,0.17)'); ghost.addColorStop(0.68, 'rgba(2,4,6,0.30)'); ghost.addColorStop(1, 'rgba(2,4,6,0)');
+  g.fillStyle = ghost; g.beginPath(); g.ellipse(0, 0, R * 0.46, R * 0.15, 0, 0, Math.PI * 2); g.fill();
+  g.restore();
+  ringStroke(R - Math.max(2.2, R * 0.010), Math.max(1.1, R * 0.0044), 'rgba(0,0,0,0.56)');
+  ringStroke(R - Math.max(3.8, R * 0.015), Math.max(1.1, R * 0.0032), 'rgba(194,206,210,0.24)', Math.PI * 0.80, Math.PI * 1.46);
+  ringStroke(R - Math.max(4.6, R * 0.018), Math.max(1.0, R * 0.0026), 'rgba(140,152,158,0.14)', -Math.PI * 0.30, -Math.PI * 0.02);
+  g.restore();
+
+  // ---------- 3) 军规密位 MIL-DOT 分划板（按参考图 1:1：粗黑导向柱 → 空心菱形过渡 → 细刻度十字 → 下方宽距密位/风偏点阵 → 中心极小琥珀橙点） ----------
+  g.save(); g.beginPath(); g.arc(cx, cy, R - 2.0, 0, Math.PI * 2); g.clip();
+  const ink = 'rgba(4,6,7,0.975)';
+  const halo = 'rgba(222,228,224,0.22)';
+  const thin = Math.max(1.3, R * 0.0042);
+  const tickW = Math.max(1.05, R * 0.0034);
+  const postH = Math.max(7.0, R * 0.032);
+  const gap = Math.max(5.0, R * 0.017);
+  const postOuter = R * 1.025, postInner = R * 0.410;
+  const drawLine = (x0, y0, x1, y1, lw, style) => { g.strokeStyle = style; g.lineWidth = lw; g.beginPath(); g.moveTo(x0, y0); g.lineTo(x1, y1); g.stroke(); };
+  // 3a) 左右粗黑导向柱
+  for (const dir of [-1, 1]) {
+    const xo = cx + dir * postOuter, xi = cx + dir * postInner;
+    g.save();
+    g.fillStyle = halo;
+    g.beginPath(); g.moveTo(xo, cy - postH * 0.5 - 1.0); g.lineTo(xi, cy - postH * 0.5 - 1.0); g.lineTo(xi, cy + postH * 0.5 + 1.0); g.lineTo(xo, cy + postH * 0.5 + 1.0); g.closePath(); g.fill();
+    g.fillStyle = ink;
+    g.beginPath(); g.moveTo(xo, cy - postH * 0.5); g.lineTo(xi, cy - postH * 0.5); g.lineTo(xi, cy + postH * 0.5); g.lineTo(xo, cy + postH * 0.5); g.closePath(); g.fill();
+    g.restore();
+    // 空心菱形过渡段（destination-out 真镂空，可透出镜后场景）
+    const dx = cx + dir * (postInner + R * 0.047), dw = R * 0.036, dh = postH * 0.31;
+    g.save();
+    g.globalCompositeOperation = 'destination-out';
+    g.beginPath(); g.moveTo(dx - dw, cy); g.lineTo(dx, cy - dh); g.lineTo(dx + dw, cy); g.lineTo(dx, cy + dh); g.closePath(); g.fillStyle = 'rgba(0,0,0,1)'; g.fill();
+    g.restore();
+    g.save(); g.strokeStyle = 'rgba(3,5,6,0.88)'; g.lineWidth = Math.max(1.0, R * 0.003); g.beginPath(); g.moveTo(dx - dw, cy); g.lineTo(dx, cy - dh); g.lineTo(dx + dw, cy); g.lineTo(dx, cy + dh); g.closePath(); g.stroke(); g.restore();
+    // 过渡段后的细长空心三角槽（更靠近中心的第二段细透气孔）
+    const tx = cx + dir * (postInner - R * 0.022), tw = R * 0.018, th = postH * 0.16;
+    g.save(); g.globalCompositeOperation = 'destination-out'; g.beginPath(); g.moveTo(tx - tw, cy); g.lineTo(tx, cy - th); g.lineTo(tx + tw, cy); g.lineTo(tx, cy + th); g.closePath(); g.fillStyle = 'rgba(0,0,0,1)'; g.fill(); g.restore();
+  }
+  // 3b) 贯穿镜片的细十字（中心留极小空隙给琥珀橙点）
+  for (const lw of [thin + 1.1, thin]) {
+    const st = lw > thin ? halo : ink;
+    drawLine(cx - R * 0.41, cy, cx - gap, cy, lw, st); drawLine(cx + gap, cy, cx + R * 0.41, cy, lw, st);
+    drawLine(cx, cy - R, cx, cy - gap, lw, st); drawLine(cx, cy + gap, cx, cy + R, lw, st);
+  }
+  // 3c) 细刻度线（水平密位 + 下方弹道刻度）
+  const step = R * 0.064;
   for (let k = 1; k <= 6; k++) {
     for (const sgn of [-1, 1]) {
       const x = cx + sgn * step * k;
-      const longTick = (k % 2 === 0) ? 1.35 : 1.0;
-      drawLine(x, cy - R * 0.016 * longTick, x, cy + R * 0.016 * longTick, tickW + 0.9, halo);
-      drawLine(x, cy - R * 0.016 * longTick, x, cy + R * 0.016 * longTick, tickW, ink);
+      const lt = (k % 2 === 0) ? 1.35 : 1.0;
+      drawLine(x, cy - R * 0.014 * lt, x, cy + R * 0.014 * lt, tickW + 0.8, halo);
+      drawLine(x, cy - R * 0.014 * lt, x, cy + R * 0.014 * lt, tickW, ink);
     }
   }
-  for (let k = 1; k <= 6; k++) {
+  for (let k = 1; k <= 7; k++) {
     for (const sgn of [-1, 1]) {
       if (sgn > 0 && k > 5) continue;
       const y = cy + sgn * step * k;
-      const longTick = (k % 2 === 0) ? 1.5 : 1.0;
-      drawLine(cx - R * 0.015 * longTick, y, cx + R * 0.015 * longTick, y, tickW + 0.9, halo);
-      drawLine(cx - R * 0.015 * longTick, y, cx + R * 0.015 * longTick, y, tickW, ink);
+      const lt = (k % 2 === 0) ? 1.5 : 1.0;
+      drawLine(cx - R * 0.013 * lt, y, cx + R * 0.013 * lt, y, tickW + 0.8, halo);
+      drawLine(cx - R * 0.013 * lt, y, cx + R * 0.013 * lt, y, tickW, ink);
     }
   }
-  // 3d) 下方密位点阵 / 风偏点阵（倒三角展开，参照参考图的蚀刻小黑点）
-  const dotR = Math.max(1.35, R * 0.0056), dotStep = R * 0.074;
+  // 3d) 下方宽距密位 / 风偏圆点阵（倒梯形向两侧展开，与参考图一致）
+  const dotR = Math.max(1.15, R * 0.0042), dotStep = R * 0.068;
   const dot = (x, y, r = dotR) => {
-    g.fillStyle = halo; g.beginPath(); g.arc(x, y, r + 0.75, 0, 6.2832); g.fill();
+    g.fillStyle = halo; g.beginPath(); g.arc(x, y, r + 0.65, 0, 6.2832); g.fill();
     g.fillStyle = ink; g.beginPath(); g.arc(x, y, r, 0, 6.2832); g.fill();
   };
-  for (let row = 1; row <= 4; row++) {
-    const cols = Math.min(4, row + 1);
-    for (let k = -cols; k <= cols; k++) {
-      if (Math.abs(k) === 0) continue; // 垂直线上有点，避免叠加重影
-      dot(cx + k * dotStep * 0.92, cy + row * dotStep, dotR * (row >= 3 ? 0.92 : 1.0));
-    }
+  for (let row = 1; row <= 5; row++) {
+    dot(cx, cy + row * dotStep, dotR * 0.9);
+    const cols = Math.min(4, row);
+    for (let k = 1; k <= cols; k++) for (const sx of [-1, 1]) dot(cx + sx * k * dotStep * 1.12, cy + row * dotStep, dotR * (row >= 4 ? 0.88 : 1));
   }
-  // 两侧风偏点（水平线上下成对小点）
-  for (let k = 1; k <= 4; k++) for (const sx of [-1, 1]) for (const sy of [-1, 1]) dot(cx + sx * (R * 0.26 + k * dotStep * 0.72), cy + sy * R * 0.038, dotR * 0.82);
-  // 中心微光点：仅保留一颗克制的琥珀-红小点（细光晕 + 1px 亮核）
-  const gr = Math.max(7.5, R * 0.026), glow = g.createRadialGradient(cx, cy, 0, cx, cy, gr);
-  glow.addColorStop(0, 'rgba(255,62,28,0.82)'); glow.addColorStop(0.38, 'rgba(255,48,18,0.26)'); glow.addColorStop(1, 'rgba(255,40,16,0)');
+  // 两侧水平风偏点对
+  for (let k = 1; k <= 4; k++) for (const sx of [-1, 1]) for (const sy of [-1, 1]) dot(cx + sx * (R * 0.15 + k * dotStep * 0.86), cy + sy * R * 0.036, dotR * 0.78);
+  // 中心极小琥珀橙点（克制微光 + 极小亮核）
+  const gr = Math.max(5.5, R * 0.018), glow = g.createRadialGradient(cx, cy, 0, cx, cy, gr);
+  glow.addColorStop(0, 'rgba(255,146,46,0.82)'); glow.addColorStop(0.34, 'rgba(255,118,32,0.24)'); glow.addColorStop(1, 'rgba(255,100,24,0)');
   g.fillStyle = glow; g.beginPath(); g.arc(cx, cy, gr, 0, 6.2832); g.fill();
-  g.fillStyle = 'rgba(255,72,34,0.98)'; g.beginPath(); g.arc(cx, cy, Math.max(2.0, R * 0.0078), 0, 6.2832); g.fill();
-  g.fillStyle = 'rgba(255,230,206,0.95)'; g.beginPath(); g.arc(cx, cy, Math.max(0.9, R * 0.0028), 0, 6.2832); g.fill();
+  g.fillStyle = 'rgba(255,150,52,0.99)'; g.beginPath(); g.arc(cx, cy, Math.max(1.5, R * 0.0046), 0, 6.2832); g.fill();
+  g.fillStyle = 'rgba(255,234,202,0.96)'; g.beginPath(); g.arc(cx, cy, Math.max(0.7, R * 0.0018), 0, 6.2832); g.fill();
   g.restore();
 
-  // ---------- 4) 极弱模式标记（不抢画面）----------
-  g.font = `600 ${Math.max(10, Math.round(h * 0.014))}px ui-monospace, Menlo, Consolas, monospace`;
+  // ---------- 4) 极弱模式标记（不抢画面） ----------
+  g.font = `600 ${Math.max(10, Math.round(h * 0.0125))}px ui-monospace, Menlo, Consolas, monospace`;
   g.textAlign = 'right'; g.textBaseline = 'bottom';
   const label = mode === 'pip' ? 'AX-338  ·  8.0×  ·  TRUE PIP' : 'AX-338  ·  8.0×  ·  CLASSIC';
-  g.fillStyle = 'rgba(2,5,7,0.55)'; g.fillText(label, w - 26, h - 20);
-  g.fillStyle = 'rgba(218,222,214,0.58)'; g.fillText(label, w - 27, h - 21);
+  g.fillStyle = 'rgba(2,5,7,0.55)'; g.fillText(label, w - 18, h - 14);
+  g.fillStyle = 'rgba(218,222,214,0.55)'; g.fillText(label, w - 19, h - 15);
 }
 function drawScopeReticle(Rold) {
   // 真实画中画：与经典模式共用同一套立体目镜 + 军规密位分划
@@ -970,7 +1018,7 @@ const combat = {
   clock: 0, weaponId: 'k50', owned: { k50: true, mp9: false, m890: false, vx47: false, ax338: false, aa12: false },
   levels: { k50: 1, mp9: 1, m890: 1, vx47: 1, ax338: 1, aa12: 1 },
   ammo: {}, nextShotAt: 0, lastShotAt: -10, reload: null, equipLock: 0, semiLatch: false, bloom: 0,
-  recoilDebt: 0, reloadSfx: 0,
+  recoilDebt: 0, reloadSfx: 0, recSpring: { y: 0, yv: 0, x: 0, xv: 0 },
   skills: { dash: { unlocked: false, lvl: 1 }, pulse: { unlocked: false, lvl: 1 }, focus: { unlocked: false, lvl: 1 }, overload: { unlocked: false, lvl: 1 } },
   drone: { unlocked: false, lvl: 1, deployed: true },
   cds: { dash: 0, pulse: 0, focus: 0, overload: 0 },
@@ -1401,8 +1449,40 @@ function updatePlayerPhysics(dt) {
   if (player.onGround && player.speedNow > 1.2) {
     player.bobPhase += dt * (5.2 + 3.2 * mv);
     player.stepAcc += dt * player.speedNow;
-    if (player.stepAcc > 2.5) { player.stepAcc = 0; audio.step(true, 0.2 + 0.1 * mv); }
+    if (player.stepAcc > 2.5) {
+      player.stepAcc = 0;
+      // BUILD 63：按脚下材质切换脚步（干沥青清脆 / 二级薄水膜发潮 / 深积水溅水）
+      let surf = 'dry';
+      const pf = world.wetFieldAt ? world.wetFieldAt(player.x, player.z) : 0;
+      if (world.puddleAt && world.puddleAt(player.x, player.z)) surf = 'puddle';
+      else if (pf > 0.64) surf = 'puddle';
+      else if (pf > 0.44) surf = 'wet';
+      player.stepSurface = surf; window.__lastStepSurface = surf;
+      audio.step(surf, 0.2 + 0.1 * mv);
+    }
   }
+}
+// BUILD 63：雨声遮挡检测（屋檐 / 高架桥底 / 集装箱或建筑顶板下方）→ 驱动雨声低通
+let shelterCheckT = 0, shelterNow = 0;
+function computeRainShelter(x, y, z) {
+  const cols = world.colliders || [];
+  for (let i = 0; i < cols.length; i++) {
+    const c = cols[i];
+    if (c.type === 'circle') { if (c.y0 > y + 1.45 && c.y0 < y + 5.5 && (x - c.cx) ** 2 + (z - c.cz) ** 2 < (c.r + 0.35) ** 2) return 1; continue; }
+    const ex = c.type === 'obb' ? 0.35 : 0;
+    if (c.y0 > y + 1.45 && c.y0 < y + 5.5 && x > c.x0 - ex && x < c.x1 + ex && z > c.z0 - ex && z < c.z1 + ex) return 1;
+  }
+  // 已知有顶棚区域：出生检查站雨棚 / 断桥下方 / 龙门吊下
+  if (Math.abs(x) < 5.5 && z > 92 && z < 98.5) return 1;
+  if (x > 36 && x < 44 && z > -9 && z < -1) return 1;
+  return 0;
+}
+function updateRainShelter(dt) {
+  shelterCheckT -= dt; if (shelterCheckT > 0) return;
+  shelterCheckT = 0.16;
+  shelterNow = computeRainShelter(player.x, player.y, player.z);
+  if (audio && audio.setRainShelter) audio.setRainShelter(shelterNow);
+  window.__rainShelter = { on: !!shelterNow, x: player.x, z: player.z, cut: 6500 * Math.pow(360 / 6500, shelterNow) };
 }
 
 // ============================================================
@@ -1472,8 +1552,9 @@ const RELOAD_CUES = {
   aa12:  [{ p: 0.14, sfx: 'drumOut', shake: 0.035 }, { p: 0.64, sfx: 'heavyLock', shake: 0.05 }, { p: 0.80, sfx: 'magLock', shake: 0.065 }, { p: 0.89, sfx: 'charge', req: 'empty', shake: 0.045 }],
 };
 
-// ---- 视觉池：曳光 / 弹孔 / 火花 ----
-const pTracers = [], pHoles = [], sparks = []; let tracerI = 0, holeI = 0, sparkI = 0;
+// ---- 视觉池：曳光 / 弹孔 / 闪光 / 材质命中粒子（BUILD 63 2.1：取消圆形火光球） ----
+const pTracers = [], pHoles = [], sparks = [], dustPool = [], chipPool = [], streakPool = [];
+let tracerI = 0, holeI = 0, sparkI = 0, dustI = 0, chipI = 0, streakI = 0;
 function initFxPools() {
   for (let i = 0; i < 24; i++) {
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(new Float32Array(6), 3));
@@ -1488,13 +1569,36 @@ function initFxPools() {
     const m = new THREE.Mesh(new THREE.PlaneGeometry(0.17, 0.17), new THREE.MeshBasicMaterial({ map: htex, transparent: true, depthWrite: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2, toneMapped: false }));
     m.visible = false; m.renderOrder = 1; scene.add(m); pHoles.push({ mesh: m, life: 0 });
   }
+  // BUILD 63 2.1：金属极小短促闪点（硬核小点，不再是覆盖半屏的圆形火光精灵）
   const sc = document.createElement('canvas'); sc.width = sc.height = 64; const sg = sc.getContext('2d');
-  const sgr = sg.createRadialGradient(32, 32, 0, 32, 32, 32); sgr.addColorStop(0, 'rgba(255,250,220,1)'); sgr.addColorStop(0.35, 'rgba(255,190,90,0.8)'); sgr.addColorStop(1, 'rgba(255,120,30,0)');
+  const sgr = sg.createRadialGradient(32, 32, 0, 32, 32, 30); sgr.addColorStop(0, 'rgba(255,248,225,1)'); sgr.addColorStop(0.22, 'rgba(255,205,128,0.85)'); sgr.addColorStop(0.55, 'rgba(255,150,60,0.25)'); sgr.addColorStop(1, 'rgba(255,120,30,0)');
   sg.fillStyle = sgr; sg.fillRect(0, 0, 64, 64);
   const stex = new THREE.CanvasTexture(sc);
-  for (let i = 0; i < 10; i++) {
+  for (let i = 0; i < 14; i++) {
     const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: stex, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false, opacity: 0 }));
-    sp.visible = false; scene.add(sp); sparks.push({ sp, t: 0 });
+    sp.visible = false; scene.add(sp); sparks.push({ sp, t: 0, max: 0.08 });
+  }
+  // 灰白粉尘（普通混合，低透明度软团，非发光）
+  const dc = document.createElement('canvas'); dc.width = dc.height = 64; const dg = dc.getContext('2d');
+  const dgr = dg.createRadialGradient(32, 32, 3, 32, 32, 31); dgr.addColorStop(0, 'rgba(228,228,220,0.75)'); dgr.addColorStop(0.45, 'rgba(196,196,188,0.45)'); dgr.addColorStop(1, 'rgba(160,160,152,0)');
+  dg.fillStyle = dgr; dg.fillRect(0, 0, 64, 64);
+  const dtex = new THREE.CanvasTexture(dc);
+  for (let i = 0; i < 32; i++) {
+    const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: dtex, color: 0xc9c9c2, transparent: true, blending: THREE.NormalBlending, depthWrite: false, toneMapped: true, opacity: 0 }));
+    sp.visible = false; scene.add(sp); dustPool.push({ sp, t: 0, max: 0.3, s0: 0.12, s1: 0.5, v: new THREE.Vector3(), o: 0.32 });
+  }
+  // 碎屑（细小深灰颗粒）
+  const chipGeo = new THREE.BoxGeometry(0.028, 0.02, 0.042);
+  for (let i = 0; i < 26; i++) {
+    const m = new THREE.Mesh(chipGeo, new THREE.MeshBasicMaterial({ color: 0x4a463f, transparent: true, opacity: 1, depthWrite: true, toneMapped: true }));
+    m.visible = false; scene.add(m); chipPool.push({ m, t: 0, max: 0.45, v: new THREE.Vector3(), spin: 0, active: false });
+  }
+  // 金属细线火星（LineSegments，沿反弹方向拉丝）
+  for (let i = 0; i < 22; i++) {
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(new Float32Array(6), 3));
+    const m = new THREE.LineBasicMaterial({ color: 0xffd8a4, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false });
+    const l = new THREE.Line(g, m); l.frustumCulled = false; l.visible = false; scene.add(l);
+    streakPool.push({ line: l, t: 0, max: 0.2, v: new THREE.Vector3(), active: false, col: new THREE.Color(0xffd8a4) });
   }
 }
 function spawnTracer(from, to, color = 0xffe2a8) {
@@ -1516,9 +1620,73 @@ function spawnBulletHole(p, dir) {
   const sc = rand(0.7, 1.35); h.mesh.scale.setScalar(sc);
   h.mesh.visible = true; h.life = 16;
 }
-function spawnSpark(p) {
+function spawnSpark(p, sc = 1) {
   const s = sparks[sparkI]; sparkI = (sparkI + 1) % sparks.length;
-  s.sp.position.copy(p); s.sp.scale.setScalar(rand(0.35, 0.6)); s.sp.material.opacity = 1; s.sp.visible = true; s.t = 0.1;
+  s.max = 0.06; s.t = s.max; s.sp.position.copy(p); s.sp.scale.setScalar(rand(0.055, 0.10) * sc); s.sp.material.opacity = 0.95; s.sp.visible = true;
+}
+function spawnDust(pt, normal, dir, n = 3, tint = 0xc9c9c2, scale = 1) {
+  for (let k = 0; k < n; k++) {
+    const d = dustPool[dustI]; dustI = (dustI + 1) % dustPool.length;
+    d.t = d.max = rand(0.22, 0.42);
+    const nx = normal.x + rand(-0.55, 0.55), ny = Math.max(0.05, normal.y + rand(-0.15, 0.65)), nz = normal.z + rand(-0.55, 0.55);
+    d.v.set(nx * rand(0.35, 1.0), ny * rand(0.35, 0.9), nz * rand(0.35, 1.0)).addScaledVector(dir, rand(0.15, 0.55));
+    d.sp.position.copy(pt).addScaledVector(normal, 0.035).add(new THREE.Vector3(rand(-0.05, 0.05), rand(0, 0.06), rand(-0.05, 0.05)));
+    d.s0 = rand(0.10, 0.18) * scale; d.s1 = rand(0.42, 0.72) * scale; d.o = rand(0.22, 0.34) * (scale < 0.8 ? 0.75 : 1);
+    d.sp.material.color.setHex(tint); d.sp.material.rotation = Math.random() * 6.28;
+    d.sp.scale.setScalar(d.s0); d.sp.material.opacity = d.o; d.sp.visible = true;
+  }
+}
+function spawnChips(pt, normal, dir, n = 3) {
+  for (let k = 0; k < n; k++) {
+    const c = chipPool[chipI]; chipI = (chipI + 1) % chipPool.length;
+    c.active = true; c.t = c.max = rand(0.32, 0.58); c.spin = rand(6, 15);
+    c.v.set(rand(-1, 1), rand(0.5, 1.6), rand(-1, 1)).addScaledVector(normal, rand(0.6, 1.5)).addScaledVector(dir, rand(0.2, 0.8));
+    c.m.position.copy(pt).addScaledVector(normal, 0.04); c.m.rotation.set(Math.random() * 6, Math.random() * 6, Math.random() * 6);
+    c.m.scale.setScalar(rand(0.65, 1.3)); c.m.material.opacity = 1; c.m.visible = true;
+    c.m.material.color.setHex(rand(0, 1) < 0.5 ? 0x4a463f : 0x5b564d);
+  }
+}
+function spawnStreaks(pt, normal, dir, n = 6, lifeMin = 0.10, lifeMax = 0.22) {
+  // 细线火星：沿反弹方向（法线反射）加散布飞出，寿命 <0.08 的短促跳弹仅用于干地偶发
+  const rd = dir.clone().addScaledVector(normal, -2 * dir.dot(normal));
+  if (rd.lengthSq() < 0.01) rd.copy(normal);
+  rd.normalize();
+  for (let k = 0; k < n; k++) {
+    const s = streakPool[streakI]; streakI = (streakI + 1) % streakPool.length;
+    s.active = true; s.t = s.max = rand(lifeMin, lifeMax);
+    s.v.copy(rd).multiplyScalar(rand(2.8, 6.2)).add(new THREE.Vector3(rand(-1.8, 1.8), rand(-0.4, 2.0), rand(-1.8, 1.8)));
+    s.line.position.copy(pt).addScaledVector(normal, 0.025);
+    s.col.setHex(rand(0, 1) < 0.75 ? 0xffdfae : 0xffb368); s.line.material.color.copy(s.col); s.line.material.opacity = 1;
+    s.line.geometry.attributes.position.setXYZ(0, 0, 0, 0); s.line.geometry.attributes.position.setXYZ(1, -s.v.x * 0.018, -s.v.y * 0.018, -s.v.z * 0.018);
+    s.line.geometry.attributes.position.needsUpdate = true; s.line.visible = true;
+  }
+}
+function impactKindAt(pt, hitGround, wetHit) {
+  if (hitGround) return wetHit ? 'water' : 'ground';
+  if (pt.y > 0.08 && pt.y < 3.3) {
+    for (const r of world.mapRects) if (r.kind === 'cont' && pt.x >= r.x0 - 0.35 && pt.x <= r.x1 + 0.35 && pt.z >= r.z0 - 0.35 && pt.z <= r.z1 + 0.35) return 'metal';
+  }
+  // 红砖主楼范围 / 其余水泥墩、墙体
+  if (pt.y > 0.3 && pt.x > -32 && pt.x < 34 && pt.z > 58 && pt.z < 116) return 'brick';
+  return 'concrete';
+}
+function spawnImpactFx(pt, normal, kind, dir) {
+  if (kind === 'water') return;
+  if (audio && audio.impact) audio.impact(kind);
+  if (kind === 'metal') {
+    spawnStreaks(pt, normal, dir, 5 + Math.floor(Math.random() * 4), 0.10, 0.24);
+    spawnSpark(pt);
+    return;
+  }
+  if (kind === 'brick') {
+    spawnDust(pt, normal, dir, 3, 0xb97862, 1.05); spawnChips(pt, normal, dir, 4);
+    if (Math.random() < 0.22) spawnStreaks(pt, normal, dir, 1, 0.045, 0.07);
+    return;
+  }
+  // ground / concrete：小股灰白粉尘 + 少量碎屑；偶发 1-2 根极细短促跳弹火星（<0.08s）
+  spawnDust(pt, normal, dir, kind === 'concrete' ? 4 : 3, kind === 'concrete' ? 0xd2d0c8 : 0xbdbdb6, kind === 'concrete' ? 1.05 : 0.95);
+  spawnChips(pt, normal, dir, 3 + Math.floor(Math.random() * 2));
+  if (Math.random() < 0.26) spawnStreaks(pt, normal, dir, 1 + (Math.random() < 0.4 ? 1 : 0), 0.045, 0.075);
 }
 
 function tryShoot() {
@@ -1568,12 +1736,16 @@ function fireWeaponShot(def) {
     if (playerModel && playerModel.startBoltAction) playerModel.startBoltAction();
   }
   combat.equipLock = 0;
-  // 后坐力（视角上抬 + 自动部分回弹 + 武器动画）
+  // BUILD 63：弹簧阻尼后坐力 —— 冲击给弹簧速度，逐帧阻尼回正 + 轻微随机左右抖动（不再线性硬回弹）
   const adsMul = lerp(1, 0.72, weapons.adsBlend);
   const kick = def.recoilPitch * rand(0.86, 1.14) * adsMul * (overloaded ? 0.85 : 1);
-  player.pitch = clamp(player.pitch + kick, -1.45, 1.45);
-  combat.recoilDebt += kick * 0.5;
-  player.yaw += (Math.random() - 0.5) * 2 * def.recoilYaw * adsMul;
+  const sp = combat.recSpring || (combat.recSpring = { y: 0, yv: 0, x: 0, xv: 0 });
+  sp.yv += kick * 86;
+  const yawKick = (Math.random() * 2 - 1) * def.recoilYaw * adsMul;
+  sp.xv += yawKick * 86;
+  combat.recoilDebt = 0;
+  window.__recoilDebug = window.__recoilDebug || { pitchOffset: 0, yawOffset: 0, yv: 0, xv: 0, shots: 0 };
+  window.__recoilDebug.shots++; window.__recoilDebug.lastImpulse = { pitch: kick, yaw: yawKick };
   combat.bloom = Math.min(def.maxBloom, combat.bloom + def.bloom);
   shake = Math.min(0.5, shake + def.kick * 0.05);
 
@@ -1638,8 +1810,10 @@ function fireWeaponShot(def) {
       const pt = origin.clone().addScaledVector(dir, wallT);
       if (hitGround) pt.y = groundSurfaceY(pt.x, pt.z) + 0.004;
       const wetHit = hitGround && world && world.waterBulletImpact ? world.waterBulletImpact(pt.x, pt.z, dir.x, dir.z, shotgun ? 0.8 : 1.0) : false;
-      if (p < holeLimit && !wetHit) { spawnBulletHole(pt, hitGround ? _groundNormal : dir); if (p < 3) spawnSpark(pt); hitWallAny = true; }
-      // 入水命中：不再叠加橙白色火花精灵（那会在水花中心形成一团白黄亮核），水花/波场由 world.waterBulletImpact 负责
+      const hitNormal = hitGround ? _groundNormal : dir.clone().negate();
+      const fxKind = impactKindAt(pt, hitGround, wetHit);
+      if (p < holeLimit && !wetHit) { spawnBulletHole(pt, hitNormal); if (p < 3) spawnImpactFx(pt, hitNormal, fxKind, dir); hitWallAny = true; }
+      // 入水命中：纯冷灰蓝水花与波纹（world.waterBulletImpact），严禁火光/橙黄光晕
     }
   }
   let killedAny = false, headAny = false;
@@ -1650,7 +1824,7 @@ function fireWeaponShot(def) {
     if (!killed) spawnDmgText(e.x, e.root.position.y + (e.spec.flying ? 0.4 : e.spec.height * 0.78), e.z, Math.round(h.dmg), h.head ? 'head' : (h.crit ? 'crit' : ''));
     if (killed) { killedAny = true; if (h.head) headAny = true; }
   }
-  if (hits.size) { showHitmarker(killedAny ? (headAny ? 'kill kill-head' : 'kill') : (headAny ? 'head' : '')); if (!killedAny) audio.mech(headAny ? 'head' : 'hit'); }
+  if (hits.size) { showHitmarker(killedAny ? (headAny ? 'kill kill-head' : 'kill') : (headAny ? 'head' : '')); audio.hitmarker(killedAny ? 'kill' : (headAny ? 'head' : 'normal')); }
   else if (hitWallAny && Math.random() < 0.35) audio.mech('hit');
 
   updateWeaponHUD(false);
@@ -1717,9 +1891,23 @@ function handleCombatInputs(dt) {
   }
   // 散布/后坐力回收
   combat.bloom = Math.max(0, combat.bloom - dt * (0.035 + combat.bloom * 2.2));
-  if (combat.recoilDebt > 0 && combat.clock - combat.lastShotAt > 0.07) {
-    const rec = Math.min(combat.recoilDebt, dt * 0.32);
-    combat.recoilDebt -= rec; player.pitch = clamp(player.pitch - rec, -1.45, 1.45);
+  // BUILD 63：积分弹簧阻尼后坐力（120Hz 子步进，帧率无关），把弹簧位移增量加到视角并自然回正
+  {
+    const sp = combat.recSpring;
+    if (sp) {
+      const n = Math.max(1, Math.ceil(dt / (1 / 120))), h = dt / n;
+      const py0 = sp.y, px0 = sp.x;
+      for (let i = 0; i < n; i++) {
+        const ay = -420 * sp.y - 34 * sp.yv; sp.yv += ay * h; sp.y += sp.yv * h;
+        const ax = -500 * sp.x - 39 * sp.xv; sp.xv += ax * h; sp.x += sp.xv * h;
+      }
+      player.pitch = clamp(player.pitch + (sp.y - py0), -1.45, 1.45);
+      player.yaw += (sp.x - px0);
+      const rd = window.__recoilDebug || (window.__recoilDebug = { pitchOffset: 0, yawOffset: 0, yv: 0, xv: 0, shots: 0 });
+      rd.pitchOffset = sp.y; rd.yawOffset = sp.x; rd.yv = sp.yv; rd.xv = sp.xv;
+      if (Math.abs(sp.y) < 1e-4 && Math.abs(sp.yv) < 1e-3) { sp.y = 0; sp.yv = 0; }
+      if (Math.abs(sp.x) < 1e-4 && Math.abs(sp.xv) < 1e-3) { sp.x = 0; sp.xv = 0; }
+    }
   }
   // 技能 CD
   for (const k of SKILL_KEYS) {
@@ -2358,10 +2546,17 @@ function addFeed(entry = {}) {
   setTimeout(() => { el.style.transition = 'opacity .4s'; el.style.opacity = '0'; setTimeout(() => el.remove(), 420); }, 4200);
   return el;
 }
-let hitTimer = 0;
+let hitTimer = 0, xhKickTimer = 0;
 function showHitmarker(cls) {
   const hm = $('hitmarker'); if (!hm) return;
   hm.className = ''; void hm.offsetWidth; hm.className = ('show ' + (cls || '')).trim();
+  // BUILD 63：准星微动（普通/爆头/击杀三级，极短不晕）
+  const ch = $('crosshair');
+  if (ch) {
+    ch.classList.remove('hm-kick', 'hm-kick-head', 'hm-kick-kill'); void ch.offsetWidth;
+    ch.classList.add(cls && cls.includes('kill') ? 'hm-kick-kill' : (cls && cls.includes('head') ? 'hm-kick-head' : 'hm-kick'));
+    clearTimeout(xhKickTimer); xhKickTimer = setTimeout(() => ch.classList.remove('hm-kick', 'hm-kick-head', 'hm-kick-kill'), 190);
+  }
 }
 // ---------------- 击杀徽章（五通道核心） ----------------
 const KB_DUR = [0, 1800, 2000, 2300, 2600, 3600];      // 各档停留时间 ms
@@ -2678,6 +2873,107 @@ function drawMinimap() {
 // ============================================================
 const btnEls = new Map();
 let touchDrag = null;
+let touchHudDrag = null;
+let layoutSel = null; // {type:'btn'|'hud', id?/key?}
+function layoutTargetName() {
+  if (!layoutSel) return '未选中';
+  if (layoutSel.type === 'hud') return (TOUCH_HUD[layoutSel.key] || {}).n || layoutSel.key;
+  const b = settings.touch.btns.find(x => x.id === layoutSel.id);
+  return b ? ((TOUCH_ACT[b.act] || {}).n || b.act) : '未选中';
+}
+function layoutTargetVal() {
+  if (!layoutSel) return null;
+  if (layoutSel.type === 'hud') { const v = settings.touch.hud[layoutSel.key]; return v ? { scale: v.scale, opacity: v.opacity } : null; }
+  const b = settings.touch.btns.find(x => x.id === layoutSel.id);
+  return b ? { scale: b.scale ?? 1, opacity: b.opacity ?? 1 } : null;
+}
+function syncLayoutBar() {
+  const nm = $('editSelName'); if (!nm) return;
+  nm.textContent = layoutTargetName();
+  const v = layoutTargetVal(); if (!v) return;
+  $('editSelScale').value = v.scale; $('editSelScaleVal').textContent = (+v.scale).toFixed(2) + '×';
+  $('editSelOpacity').value = Math.round(v.opacity * 100); $('editSelOpacityVal').textContent = Math.round(v.opacity * 100) + '%';
+}
+function selectLayoutTarget(type, keyOrId) {
+  layoutSel = type === 'hud' ? { type, key: keyOrId } : { type, id: keyOrId };
+  btnEls.forEach((el, id) => el.classList.toggle('sel', type === 'btn' && id === keyOrId));
+  for (const [key, meta] of Object.entries(TOUCH_HUD)) { const el = $(meta.sel.slice(1)); if (el) el.classList.toggle('hud-sel', type === 'hud' && key === keyOrId); }
+  syncLayoutBar();
+}
+function bindHudLayoutEl(el, key) {
+  if (el._hudBound) return; el._hudBound = true;
+  el.addEventListener('pointerdown', (e) => {
+    if (!editingLayout) return;
+    e.preventDefault(); e.stopPropagation();
+    selectLayoutTarget('hud', key);
+    try { el.setPointerCapture(e.pointerId); } catch (err) { }
+    const r = el.getBoundingClientRect();
+    touchHudDrag = { id: e.pointerId, key, el, dx: e.clientX - (r.left + r.width / 2), dy: e.clientY - (r.top + r.height / 2) };
+  });
+  el.addEventListener('pointermove', (e) => {
+    if (!touchHudDrag || e.pointerId !== touchHudDrag.id) return;
+    e.preventDefault();
+    const v = settings.touch.hud[touchHudDrag.key]; if (!v) return;
+    v.x = Math.round(clamp((e.clientX - touchHudDrag.dx) / window.innerWidth, 0.02, 0.98) * 1000) / 1000;
+    v.y = Math.round(clamp((e.clientY - touchHudDrag.dy) / window.innerHeight, 0.03, 0.97) * 1000) / 1000;
+    el.style.left = (v.x * 100) + '%'; el.style.top = (v.y * 100) + '%';
+  });
+  const up = (e) => {
+    if (touchHudDrag && e.pointerId === touchHudDrag.id) { touchHudDrag = null; saveSettings(settings); renderTouchHudList(); }
+  };
+  el.addEventListener('pointerup', up); el.addEventListener('pointercancel', up); el.addEventListener('lostpointercapture', up);
+}
+function applyTouchHudLayout() {
+  const active = IS_TOUCH || editingLayout;
+  const wbEl = $('wBar');
+  if (wbEl) {
+    if (active) { const appEl = $('app'); if (appEl && wbEl.parentElement !== appEl) appEl.appendChild(wbEl); }
+    else { const br = $('hudBR'); if (br && wbEl.parentElement !== br) br.insertBefore(wbEl, $('auxBar') || null); }
+  }
+  for (const [key, meta] of Object.entries(TOUCH_HUD)) {
+    const el = $(meta.sel.slice(1)); if (!el) continue;
+    bindHudLayoutEl(el, key);
+    el.classList.toggle('touch-edit-target', editingLayout);
+    el.classList.toggle('hud-sel', editingLayout && layoutSel && layoutSel.type === 'hud' && layoutSel.key === key);
+    if (!active) {
+      el.classList.remove('touch-custom', 'touch-edit-target', 'hud-sel');
+      ['left', 'top', 'right', 'bottom', 'transform', 'transformOrigin', 'position', 'pointerEvents', 'zIndex'].forEach(k => el.style[k] = '');
+      if (key === 'stick') { el.style.width = ''; el.style.height = ''; }
+      if (key !== 'weaponBar') el.style.opacity = '';
+      continue;
+    }
+    const v = settings.touch.hud[key] || meta.def;
+    if (key === 'stick') {
+      const ss = settings.touch.stickSize || 1;
+      el.style.width = Math.round(132 * ss) + 'px'; el.style.height = Math.round(132 * ss) + 'px';
+    }
+    if (key === 'weaponBar') el.classList.add('touch-custom');
+    el.style.left = (v.x * 100) + '%'; el.style.top = (v.y * 100) + '%';
+    el.style.right = 'auto'; el.style.bottom = 'auto';
+    el.style.transformOrigin = 'center center';
+    el.style.transform = `translate(-50%,-50%) scale(${(v.scale || 1).toFixed(3)})`;
+    el.style.opacity = String(v.opacity ?? 1);
+    if (editingLayout) el.style.zIndex = '56'; else el.style.zIndex = key === 'weaponBar' ? '3' : '';
+    if (editingLayout) el.style.pointerEvents = 'auto'; else el.style.pointerEvents = '';
+  }
+}
+function renderTouchHudList() {
+  const box = $('touchHudList'); if (!box) return; box.innerHTML = '';
+  for (const [key, meta] of Object.entries(TOUCH_HUD)) {
+    const v = settings.touch.hud[key] || meta.def;
+    const row = document.createElement('div'); row.className = 'trow hudrow';
+    row.innerHTML = `<span class="tname">${meta.n}</span><div class="hudctl"><label>缩放</label><input data-k="scale" type="range" min="0.6" max="1.6" step="0.05" value="${v.scale}"><span class="val">${(+v.scale).toFixed(2)}×</span><label>透明度</label><input data-k="opacity" type="range" min="20" max="100" step="5" value="${Math.round(v.opacity * 100)}"><span class="val">${Math.round(v.opacity * 100)}%</span></div>`;
+    row.querySelectorAll('input').forEach(rng => {
+      rng.addEventListener('input', () => {
+        if (rng.dataset.k === 'scale') { v.scale = +rng.value; row.querySelector('[data-k="scale"] + .val').textContent = (+v.scale).toFixed(2) + '×'; }
+        else { v.opacity = +rng.value / 100; row.querySelector('[data-k="opacity"] + .val').textContent = Math.round(v.opacity * 100) + '%'; }
+        applyTouchHudLayout(); syncLayoutBar();
+      });
+      rng.addEventListener('change', () => saveSettings(settings));
+    });
+    box.appendChild(row);
+  }
+}
 function updateTouchButtons() {
   const layer = $('btnLayer'); layer.innerHTML = ''; btnEls.clear();
   const gs = settings.touch.globalScale;
@@ -2685,22 +2981,26 @@ function updateTouchButtons() {
     if (b.vis === false) continue;
     const meta = TOUCH_ACT[b.act] || { n: b.act, ic: '?' };
     const el = document.createElement('div');
-    el.className = 'tbtn ' + (meta.cls || '') + ' act-' + b.act;
+    el.className = 'tbtn ' + (meta.cls || '') + ' act-' + b.act + (editingLayout && layoutSel && layoutSel.type === 'btn' && layoutSel.id === b.id ? ' sel' : '');
     el.dataset.id = b.id; el.dataset.act = b.act;
-    const size = Math.round(b.size * gs);
+    const size = Math.round(b.size * gs * (b.scale ?? 1));
     el.style.left = (b.x * 100) + '%'; el.style.top = (b.y * 100) + '%';
     el.style.width = size + 'px'; el.style.height = size + 'px'; el.style.fontSize = Math.max(8, Math.round(10.5 * Math.min(1.4, size / 56))) + 'px';
+    el.style.opacity = String(b.opacity ?? 1);
     el.innerHTML = `<div class="del">×</div><div class="tic" style="font-size:${Math.round(size * 0.3)}px">${meta.ic}</div><div>${meta.n}</div><div class="cdmask"></div><div class="cdnum"></div>`;
     attachBtnEvents(el, b);
     layer.appendChild(el); btnEls.set(b.id, el);
   }
   refreshTouchCooldownKeys();
+  applyTouchHudLayout();
+  syncLayoutBar();
 }
 function attachBtnEvents(el, b) {
   el.addEventListener('pointerdown', (e) => {
     e.preventDefault(); e.stopPropagation();
     if (e.target.classList.contains('del')) { deleteTouchBtn(b.id); return; }
     if (editingLayout) {
+      selectLayoutTarget('btn', b.id);
       try { el.setPointerCapture(e.pointerId); } catch (err) { }
       const r = el.getBoundingClientRect();
       touchDrag = { id: e.pointerId, b, el, dx: e.clientX - (r.left + r.width / 2), dy: e.clientY - (r.top + r.height / 2) };
@@ -2740,7 +3040,7 @@ function addTouchBtn(act) {
   let x = 0.5 + (Math.random() - 0.5) * 0.2, y = 0.5 + (Math.random() - 0.5) * 0.2;
   const last = settings.touch.btns[settings.touch.btns.length - 1];
   if (last) { x = clamp(last.x - 0.065, 0.08, 0.92); y = clamp(last.y + 0.08, 0.15, 0.85); }
-  settings.touch.btns.push({ id, act, x, y, size: 54, vis: true });
+  settings.touch.btns.push({ id, act, x, y, size: 54, scale: 1, opacity: 1, vis: true });
   saveSettings(settings); updateTouchButtons(); renderTouchList(); audio.mech('ui');
   showToast(`已添加按钮「${TOUCH_ACT[act].n}」· 可点「编辑布局」拖拽摆放`);
 }
@@ -2770,8 +3070,9 @@ function renderTouchList() {
   for (const b of settings.touch.btns) {
     const meta = TOUCH_ACT[b.act] || { n: b.act };
     const row = document.createElement('div'); row.className = 'trow';
-    row.innerHTML = `<span class="tname">${meta.n}</span><input type="range" min="28" max="140" step="2" value="${b.size}"><span class="val">${b.size}px</span><button class="btn small" data-k="vis">${b.vis === false ? '显示' : '隐藏'}</button><button class="btn small danger" data-k="del">删除</button>`;
-    const rng = row.querySelector('input'); rng.addEventListener('input', () => { b.size = +rng.value; row.querySelector('.val').textContent = b.size + 'px'; updateTouchButtons(); }); rng.addEventListener('change', () => saveSettings(settings));
+    row.innerHTML = `<span class="tname">${meta.n}</span><input data-k="size" type="range" min="28" max="140" step="2" value="${b.size}"><span class="val">${b.size}px</span><button class="btn small" data-k="vis">${b.vis === false ? '显示' : '隐藏'}</button><button class="btn small danger" data-k="del">删除</button><div class="brow2"><label>透明度</label><input data-k="opacity" type="range" min="20" max="100" step="5" value="${Math.round((b.opacity ?? 1) * 100)}"><span class="val">${Math.round((b.opacity ?? 1) * 100)}%</span></div>`;
+    const rng = row.querySelector('input[data-k="size"]'); rng.addEventListener('input', () => { b.size = +rng.value; row.querySelector('.val').textContent = b.size + 'px'; updateTouchButtons(); }); rng.addEventListener('change', () => saveSettings(settings));
+    const orng = row.querySelector('input[data-k="opacity"]'); orng.addEventListener('input', () => { b.opacity = +orng.value / 100; orng.nextElementSibling.textContent = orng.value + '%'; const el = btnEls.get(b.id); if (el) el.style.opacity = String(b.opacity); syncLayoutBar(); }); orng.addEventListener('change', () => saveSettings(settings));
     row.querySelector('[data-k="vis"]').addEventListener('click', () => { b.vis = b.vis === false; saveSettings(settings); updateTouchButtons(); renderTouchList(); });
     row.querySelector('[data-k="del"]').addEventListener('click', () => deleteTouchBtn(b.id));
     list.appendChild(row);
@@ -2859,7 +3160,7 @@ function syncSettingsUI() {
   set('setChOpacity', ch.opacity); val('valChOpacity', ch.opacity + '%');
   set('setChOutline', ch.outline); set('setChDynamic', ch.dynamic);
   applyCrosshairStyle();
-  buildKeyList(); renderTouchList(); updateTouchButtons(); updateStickGeometry();
+  buildKeyList(); renderTouchHudList(); renderTouchList(); updateStickGeometry(); updateTouchButtons(); applyTouchHudLayout();
 }
 // ---------- 个人配置档案：自动保存状态、导出 / 导入、全部重置 ----------
 function fmtCfgTime(ts) {
@@ -2983,7 +3284,7 @@ function bindSettingsUI() {
   hookRange('setGyroSens', 'gyroSens');
   $('setBtnScale').value = settings.touch.globalScale;
   const bs = $('setBtnScale'); bs.addEventListener('input', () => { settings.touch.globalScale = +bs.value; syncSettingsUI(); updateTouchButtons(); saveSettings(settings); });
-  const ss = $('setStickSize'); ss.addEventListener('input', () => { settings.touch.stickSize = +ss.value; syncSettingsUI(); updateStickGeometry(); saveSettings(settings); });
+  const ss = $('setStickSize'); ss.addEventListener('input', () => { settings.touch.stickSize = +ss.value; syncSettingsUI(); updateStickGeometry(); applyTouchHudLayout(); saveSettings(settings); });
   $('setInvertY').addEventListener('change', (e) => { settings.invertY = e.target.checked; saveSettings(settings); });
   $('setGyro').addEventListener('change', (e) => { settings.gyro = e.target.checked; input.gyroLast = null; saveSettings(settings); if (settings.gyro) showToast('陀螺仪已开启 · 转动手机即可微调视角'); });
   $('btnGyroPerm').addEventListener('click', async () => {
@@ -3033,10 +3334,31 @@ function bindSettingsUI() {
   });
   $('btnResetTouch').addEventListener('click', () => {
     settings.touch.btns = defaultTouchBtns(); settings.touch.globalScale = 1; settings.touch.stickSize = 1;
+    settings.touch.hud = {}; for (const [k, m] of Object.entries(TOUCH_HUD)) settings.touch.hud[k] = { ...m.def };
+    layoutSel = null;
     saveSettings(settings); syncSettingsUI(); showToast('触控布局已恢复默认'); audio.mech('ui');
   });
   $('btnEditLayout').addEventListener('click', enterLayoutEdit);
   $('editDone').addEventListener('click', exitLayoutEdit);
+  // BUILD 63 1.6：编辑栏缩放 / 透明度滑杆（作用于当前选中的按钮或 HUD 元素）
+  $('editSelScale').addEventListener('input', (e) => {
+    if (!layoutSel) { showToast('先点选一个按钮或 HUD 元素'); e.target.value = 1; return; }
+    const v = +e.target.value;
+    if (layoutSel.type === 'hud') { const h = settings.touch.hud[layoutSel.key]; if (h) h.scale = v; }
+    else { const b = settings.touch.btns.find(x => x.id === layoutSel.id); if (b) b.scale = v; }
+    $('editSelScaleVal').textContent = v.toFixed(2) + '×';
+    if (layoutSel.type === 'hud') applyTouchHudLayout(); else updateTouchButtons();
+  });
+  $('editSelScale').addEventListener('change', () => { saveSettings(settings); renderTouchList(); renderTouchHudList(); });
+  $('editSelOpacity').addEventListener('input', (e) => {
+    if (!layoutSel) { showToast('先点选一个按钮或 HUD 元素'); e.target.value = 100; return; }
+    const v = +e.target.value / 100;
+    if (layoutSel.type === 'hud') { const h = settings.touch.hud[layoutSel.key]; if (h) h.opacity = v; }
+    else { const b = settings.touch.btns.find(x => x.id === layoutSel.id); if (b) b.opacity = v; }
+    $('editSelOpacityVal').textContent = Math.round(v * 100) + '%';
+    if (layoutSel.type === 'hud') applyTouchHudLayout(); else updateTouchButtons();
+  });
+  $('editSelOpacity').addEventListener('change', () => { saveSettings(settings); renderTouchList(); renderTouchHudList(); });
   // 设置子标签
   document.querySelectorAll('#setTabs button').forEach(b => b.addEventListener('click', () => {
     document.querySelectorAll('#setTabs button').forEach(x => x.classList.toggle('on', x === b));
@@ -3124,21 +3446,23 @@ function closePause(fromGesture = false) {
 }
 function enterLayoutEdit() {
   if (gameState !== 'paused' && gameState !== 'menu') return;
-  editingLayout = true;
+  editingLayout = true; layoutSel = null;
   $('pause').classList.add('hidden'); $('menu').classList.add('hidden');
-  document.body.classList.add('editing');
+  document.body.classList.add('editing', 'editmode');
+  const appEl = $('app'); if (appEl) appEl.scrollTop = 0; try { window.scrollTo(0, 0); } catch (e) { }
   $('editBar').classList.remove('hidden');
-  renderTouchList(); updateTouchButtons();
-  showToast('拖拽按钮调整位置 · 右上角 × 删除');
+  renderTouchHudList(); renderTouchList(); updateTouchButtons(); applyTouchHudLayout(); syncLayoutBar();
+  showToast('全元素自由布局：拖拽按钮或 HUD · 选中后调缩放/透明度');
 }
 function exitLayoutEdit() {
-  editingLayout = false; touchDrag = null;
-  document.body.classList.remove('editing');
+  editingLayout = false; touchDrag = null; touchHudDrag = null; layoutSel = null;
+  document.body.classList.remove('editing', 'editmode');
   if (!IS_TOUCH) document.body.classList.remove('touch'); // 桌面端进入编辑只是预览，退出必须恢复桌面 HUD
   $('editBar').classList.add('hidden');
+  const appEl2 = $('app'); if (appEl2) appEl2.scrollTop = 0; try { window.scrollTo(0, 0); } catch (e) { }
   if (gameState === 'menu') { $('menu').classList.remove('hidden'); }
   else { $('pause').classList.remove('hidden'); setPausePane('settings'); }
-  saveSettings(settings); updateTouchButtons();
+  saveSettings(settings); applyTouchHudLayout(); updateTouchButtons(); renderTouchList(); renderTouchHudList();
 }
 
 // ---- 主菜单操作 ----
@@ -3350,7 +3674,7 @@ function resetRun() {
   combat.ammo = {};
   for (const id of WEAPON_ORDER) if (combat.owned[id]) giveAmmoFull(id);
   if (!combat.ammo[combat.weaponId]) giveAmmoFull(combat.weaponId);
-  combat.nextShotAt = 0; combat.lastShotAt = -10; combat.reload = null; combat.equipLock = 0.3; combat.semiLatch = false; combat.bloom = 0; combat.recoilDebt = 0; combat.reloadSfx = 0;
+  combat.nextShotAt = 0; combat.lastShotAt = -10; combat.reload = null; combat.equipLock = 0.3; combat.semiLatch = false; combat.bloom = 0; combat.recoilDebt = 0; combat.reloadSfx = 0; combat.recSpring = { y: 0, yv: 0, x: 0, xv: 0 }; window.__recoilDebug = { pitchOffset: 0, yawOffset: 0, yv: 0, xv: 0, shots: 0 };
   for (const k of SKILL_KEYS) { const sk = saved.skills[k] || {}; combat.skills[k] = { unlocked: !!sk.unlocked, lvl: Math.max(1, Math.min(5, sk.lvl || 1)) }; combat.cds[k] = 0; }
   combat.drone = { unlocked: !!saved.drone.unlocked, lvl: Math.max(1, Math.min(5, saved.drone.lvl || 1)), deployed: saved.drone.deployed !== false };
   combat.focusT = 0; combat.overT = 0;
@@ -3484,6 +3808,7 @@ function updateDoF(dt) {
 }
 
 function updatePlaying(dt) {
+  updateRainShelter(dt);
   combat.clock += dt;
   checkArmoryKey();
   // 视角（罗盘等），物理与射击在下面
@@ -3526,7 +3851,30 @@ function updatePlaying(dt) {
   // 特效池
   for (const tr of pTracers) if (tr.t > 0) { tr.t -= dt; tr.line.material.opacity = Math.max(0, tr.t / 0.065) * 0.9; if (tr.t <= 0) tr.line.visible = false; }
   for (const h of pHoles) if (h.life > 0) { h.life -= dt; if (h.life <= 0) h.mesh.visible = false; }
-  for (const s of sparks) if (s.t > 0) { s.t -= dt; s.sp.material.opacity = Math.max(0, s.t / 0.1); s.sp.scale.setScalar(lerp(s.sp.scale.x, s.sp.scale.x + 0.02, 0.2)); if (s.t <= 0) s.sp.visible = false; }
+  for (const s of sparks) if (s.t > 0) { s.t -= dt; s.sp.material.opacity = Math.max(0, s.t / (s.max || 0.08)); s.sp.scale.setScalar(lerp(s.sp.scale.x, s.sp.scale.x + 0.012, 0.25)); if (s.t <= 0) s.sp.visible = false; }
+  for (const d of dustPool) if (d.t > 0) {
+    d.t -= dt; const k = Math.max(0, d.t / d.max);
+    d.sp.position.addScaledVector(d.v, dt); d.v.multiplyScalar(Math.max(0, 1 - 2.2 * dt)); d.v.y += 0.22 * dt;
+    d.sp.scale.setScalar(lerp(d.s0, d.s1, 1 - k * k)); d.sp.material.opacity = d.o * Math.pow(k, 0.8);
+    if (d.t <= 0) d.sp.visible = false;
+  }
+  for (const c of chipPool) if (c.active) {
+    c.t -= dt; c.v.y -= 11.5 * dt;
+    c.m.position.addScaledVector(c.v, dt);
+    if (c.m.position.y < 0.045) { c.m.position.y = 0.045; c.v.y = Math.abs(c.v.y) * 0.25; c.v.x *= 0.55; c.v.z *= 0.55; }
+    c.m.rotation.x += c.spin * dt; c.m.rotation.z += c.spin * 0.7 * dt;
+    const k = Math.max(0, c.t / c.max); c.m.material.opacity = Math.min(1, k * 3.2);
+    if (c.t <= 0) { c.active = false; c.m.visible = false; }
+  }
+  for (const st of streakPool) if (st.active) {
+    st.t -= dt; st.v.y -= 12.0 * dt;
+    st.line.position.addScaledVector(st.v, dt);
+    const p = st.line.geometry.attributes.position;
+    const len = 0.016 + Math.min(0.03, st.v.length() * 0.004);
+    p.setXYZ(0, 0, 0, 0); p.setXYZ(1, -st.v.x * len, -st.v.y * len, -st.v.z * len); p.needsUpdate = true;
+    const k = Math.max(0, st.t / st.max); st.line.material.opacity = k;
+    if (st.t <= 0) { st.active = false; st.line.visible = false; }
+  }
   if (pulseFxT >= 0) {
     pulseFxT += dt; const p = pulseFxT / 0.5; const rad = pulseFxMesh.userData.radius || 7;
     pulseFxMesh.scale.setScalar(0.6 + (rad - 0.6) * (1 - Math.pow(1 - Math.min(1, p), 2.2)));
@@ -3639,7 +3987,7 @@ function render(now) {
     }
     if (ssaoPass) {
       if (world && world.waveTex) ssaoPass.uniforms.tWave.value = world.waveTex;
-      if (world && world.waveRect) { const wr = world.waveRect; ssaoPass.uniforms.uWaveRect.value.set(wr.cx - wr.half, wr.cz - wr.half, wr.half * 2, 0); ssaoPass.uniforms.uWaveTexel.value = 1 / wr.size; ssaoPass.uniforms.uWaveGain.value = 3 * (wr.size / 256); }
+      if (world && world.waveRect) { const wr = world.waveRect; ssaoPass.uniforms.uWaveRect.value.set(wr.cx - wr.half, wr.cz - wr.half, wr.half * 2, 0); ssaoPass.uniforms.uWaveTexel.value = 1 / wr.size; ssaoPass.uniforms.uWaveGain.value = 3 * (wr.size / 256); ssaoPass.uniforms.uWaveDecode.value = wr.byteMode ? 4.0 : 1.0; ssaoPass.uniforms.uWaveBias.value = wr.byteMode ? 0.5 : 0.0; }
       if (sceneDepthTex) ssaoPass.uniforms.tDepth.value = sceneDepthTex;
       ssaoPass.uniforms.proj.value.copy(camera.projectionMatrix);
       ssaoPass.uniforms.projInv.value.copy(camera.projectionMatrixInverse);
@@ -4034,6 +4382,8 @@ async function boot() {
       get devColliderOn() { return devColliderOn; },
       setDevCollider(v) { devColliderOn = !!v; try { world.setColliderDebug(devColliderOn); } catch (e) { } const dc = $('devCollider'); if (dc) { dc.textContent = '显示碰撞体线框：' + (devColliderOn ? '开' : '关'); dc.classList.toggle('on', devColliderOn); } },
       setDofStrong(k) { DOF_STRONG_OVERRIDE = Math.max(0, Math.min(3, +k || 0)); if (dofPass) dofPass.uniforms.uStrength.value = dofEnabled() ? (DOF_STRONG_OVERRIDE > 0 ? 2.1 : (settings.quality === 'cinematic' ? 0.68 : 0.54)) : 0; },
+      spawnImpactFx, impactKindAt, spawnDust, spawnChips, spawnStreaks, spawnSpark,
+      get touchDebug() { return { editing: editingLayout, sel: layoutSel ? { ...layoutSel } : null, hud: settings.touch.hud, btns: settings.touch.btns }; },
     };
   } catch (err) {
     console.error(err);

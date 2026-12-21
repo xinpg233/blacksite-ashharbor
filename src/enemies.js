@@ -46,8 +46,8 @@ export const ENEMY_TYPES = {
   sentinel: {
     file: 'enemy_panzer.glb', cn: '智械哨兵', hp: 118, speed: 3.15, radius: 0.43, height: 1.94, headY: 1.73, headR: 0.24,
     ranged: true, attack: 'plasma', range: 32, prefMin: 10, prefMax: 21, burst: 3, burstGap: 0.13, windup: 0.56, cd: 2.35, dmg: 4.2, spread: 0.035,
-    xp: 26, floatY: 0, tracerColor: 0x58d8ff, turn: 5.8, faceFix: false,
-    variant: { eye: 0xff3a12, halo: 0xff4a20, haloY: 1.62, haloSize: 0.95, haloOp: 0.16 },
+    xp: 26, floatY: 0, tracerColor: 0xc98a52, turn: 5.8, faceFix: false,
+    variant: { eye: 0xc47a38, halo: 0x9a4e28, haloY: 1.62, haloSize: 0.95, haloOp: 0.06 },
   },
   // 暴君（Boss）：重装变异体，远距离连续喷射灼热弹幕
   brute: {
@@ -549,6 +549,15 @@ export class EnemySystem {
     };
     if (type !== 'spitter' && type !== 'hazmat') { M.glow.color.setHex(0x552012); M.glow.emissive.setHex(pal.eye); }
     if (!isHaz) { M.suit = M.skin; M.suit2 = M.skin2; }
+    // BUILD 63：蚀行者 / 疾行者雨夜湿润轮廓 —— 降低粗糙度 + 提高冷调环境高光 + 极弱冷蓝湿润底光，轮廓在雨夜里可辨但不发光
+    if (type === 'walker' || type === 'runner') {
+      for (const k of ['skin', 'skin2', 'suit', 'suit2', 'pants', 'sleeve', 'vest', 'shirt']) {
+        const m = M[k]; if (!m) continue;
+        m.roughness = Math.max(0.26, (m.roughness || 0.7) * 0.74);
+        m.envMapIntensity = (m.envMapIntensity || 1) * 1.55;
+        m.emissive = new THREE.Color(0x0b151d); m.emissiveIntensity = 0.55;
+      }
+    }
     if (type === 'hazmat') { M.skin = M.suit; M.skin2 = M.suit2; }
     const R = (geo, m, x, y, z, parent, rx = 0, ry = 0, rz = 0, sx = 1, sy = 1, sz = 1) => { const o = new THREE.Mesh(geo, m); o.position.set(x, y, z); o.rotation.set(rx, ry, rz); o.scale.set(sx, sy, sz); parent.add(o); return o; };
     const SP = (r, seg = 12) => new THREE.SphereGeometry(r, seg, Math.max(8, (seg * 0.72) | 0));
@@ -812,7 +821,7 @@ export class EnemySystem {
       spitter: { armor: 0x74854a, plate: 0x384223, dark: 0x1c2116, eye: 0xc8ff2e, trim: 0xb6ff2e },
       panzer: { armor: 0x4f6276, plate: 0x262f3a, dark: 0x171b21, eye: 0xff7a2a, trim: 0xff6a20 },
       brute:  { armor: 0x7f4532, plate: 0x3d211a, dark: 0x1c1513, eye: 0xff3a12, trim: 0xff4a1a },
-      sentinel: { armor: 0x3d4850, plate: 0x1f272d, dark: 0x11161a, eye: 0xff3a12, trim: 0x59dcff },
+      sentinel: { armor: 0x3d4850, plate: 0x1f272d, dark: 0x11161a, eye: 0xa9622e, trim: 0x74402a },
     }[type] || { armor: 0x7a876c, plate: 0x3d4438, dark: 0x1e2220, eye: 0xff3a12, trim: 0xff7a2a };
     const vary = (hex, f) => { const c = new THREE.Color(hex); c.multiplyScalar(f); return c.getHex(); };
     const toneF = 0.88 + Math.random() * 0.22;
@@ -824,8 +833,13 @@ export class EnemySystem {
       cloth: mat(pal.plate, 0.20, 0.86, 0.18, 'cloth'),
     };
     const HZ = hazardMat();
-    const glowMat = new THREE.MeshBasicMaterial({ color: pal.eye, fog: false, toneMapped: false });
-    const trimMat = new THREE.MeshBasicMaterial({ color: pal.trim, fog: false, toneMapped: false });
+    // BUILD 63：附灵智械光学传感器收敛为极克制暗琥珀 / 锈红微光（不再刺眼霓虹）；其他重装单位保持原样
+    const glowMat = type === 'sentinel'
+      ? new THREE.MeshStandardMaterial({ color: 0x3a2014, emissive: 0xb86a32, emissiveIntensity: 0.82, roughness: 0.36, metalness: 0.25, envMapIntensity: 1.1, fog: false })
+      : new THREE.MeshBasicMaterial({ color: pal.eye, fog: false, toneMapped: false });
+    const trimMat = type === 'sentinel'
+      ? new THREE.MeshStandardMaterial({ color: 0x261711, emissive: 0x7a3c24, emissiveIntensity: 0.42, roughness: 0.48, metalness: 0.4, envMapIntensity: 1.0, fog: false })
+      : new THREE.MeshBasicMaterial({ color: pal.trim, fog: false, toneMapped: false });
     const R = (geo, m, x, y, z, parent, rx = 0, ry = 0, rz = 0) => { const o = new THREE.Mesh(geo, m); o.position.set(x, y, z); o.rotation.set(rx, ry, rz); parent.add(o); return o; };
     const B = (w, h, d) => {
       const g = new THREE.BoxGeometry(w, h, d); const uv = g.attributes.uv; const k = 1.15;

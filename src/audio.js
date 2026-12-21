@@ -16,6 +16,8 @@ export class GameAudio {
     this.droneNodes = null; this.audioOff = {};
     this.__sampleStats = { played: 0, fallback: 0, killed: 0, killFallback: 0, lastKill: 0, lastKillName: '', fallbackByKind: {} };
     this.deaf = false;
+    // BUILD 63：雨声遮挡低通 + 材质脚步 + Hitmarker 分层提示
+    this.rainHP = null; this.rainLP = null; this.rainGain = null; this.rainBaseGain = 0.145; this.rainShelter = 0; this.rainLog = { shelter: 0, cut: 6500 };
     // 采样映射：pistol_1/2、smg_1/2、shotgun_1/2、rifle_1/2、sniper_1/2、enemy_1/2
     this.gunMap = {
       k50: ['pistol_1', 'pistol_2'],
@@ -425,10 +427,86 @@ export class GameAudio {
     else if (atk === 'sniper') { if (now - (this._eaT || 0) < 90) return; this._eaT = now; this._noiseBurst(0.26, 1500, 0.8, 0.2, 'bandpass', eb); this._thump(74, 0.3, 0.2, eb); }
     else if (atk === 'minigun') { if (now - (this._eaT || 0) < 80) return; this._eaT = now; this._thump(66, 0.17, 0.17, eb); this._noiseBurst(0.1, 460, 0.8, 0.13, 'lowpass', eb); }
   }
-  step(sand = true, vol = 0.28) {
-    const now = performance.now(); if (now - this.lastStep < 140) return; this.lastStep = now;
-    const idx = sand ? (1 + ((Math.random() * 3) | 0)) : (4 + ((Math.random() * 3) | 0));
-    this._playBuffer('step_' + idx, vol, 0.92 + Math.random() * 0.16, 0, 0, 0, this.stepBus);
+  // BUILD 63：材质脚步 —— dry 干沥青清脆 / wet 二级薄水膜发潮 / puddle 深积水溅水 / metal 金属平台
+  step(mode = 'dry', vol = 0.28) {
+    if (typeof mode === 'boolean') mode = mode ? 'dry' : 'metal';
+    if (!['dry', 'wet', 'puddle', 'metal', 'concrete'].includes(mode)) mode = 'dry';
+    const now = performance.now(); if (now - this.lastStep < 130) return; this.lastStep = now;
+    const bus = this.stepBus || this.sfx;
+    let idx, rate = 0.92 + Math.random() * 0.16, g = vol;
+    if (mode === 'puddle') { idx = 1 + ((Math.random() * 3) | 0); rate = 0.88 + Math.random() * 0.14; g = vol * 0.78; }
+    else if (mode === 'wet') { idx = 4 + ((Math.random() * 3) | 0); rate = 0.98 + Math.random() * 0.12; g = vol * 0.92; }
+    else if (mode === 'concrete') { idx = 4 + ((Math.random() * 3) | 0); rate = 1.05 + Math.random() * 0.12; g = vol * 0.98; }
+    else if (mode === 'metal') { idx = 4 + ((Math.random() * 3) | 0); rate = 1.10 + Math.random() * 0.12; g = vol * 0.96; }
+    else { idx = 4 + ((Math.random() * 3) | 0); rate = 1.12 + Math.random() * 0.14; g = vol * 1.0; }
+    this._playBuffer('step_' + idx, g, rate, 0, 0, 0, bus);
+    if (!this.ready) return;
+    if (mode === 'puddle') {
+      this._noiseBurst(0.16, 1450, 0.85, Math.min(0.34, vol * 0.95), 'bandpass', bus);
+      this._noiseBurst(0.075, 3100, 1.1, Math.min(0.18, vol * 0.5), 'bandpass', bus);
+    } else if (mode === 'wet') {
+      this._noiseBurst(0.075, 2350, 1.3, Math.min(0.16, vol * 0.48), 'bandpass', bus);
+    } else if (mode === 'dry') {
+      this._noiseBurst(0.028, 3600, 1.6, Math.min(0.11, vol * 0.34), 'bandpass', bus);
+    } else if (mode === 'concrete') {
+      this._noiseBurst(0.04, 2700, 1.4, Math.min(0.10, vol * 0.3), 'bandpass', bus);
+    } else if (mode === 'metal') {
+      this._tone(310 + Math.random() * 80, 0.07, 0.055, 'triangle', -40, bus);
+    }
+  }
+  // BUILD 63：材质命中短促音效 —— 砖墙砖屑 / 铁皮集装箱金属 / 水泥墩粉尘 / 柏油地面（自动节流防霰弹叠音）
+  impact(kind = 'ground') {
+    if (!this.ready) return;
+    const now = performance.now(); if (now - (this._impT || 0) < 42) return; this._impT = now;
+    const bus = this.sfx || this.master;
+    if (kind === 'metal') {
+      this._tone(1760 + Math.random() * 260, 0.085, 0.105, 'triangle', -520, bus);
+      this._noiseBurst(0.038, 3600, 1.6, 0.12, 'bandpass', bus);
+      this._thump(150, 0.045, 0.06, bus);
+    } else if (kind === 'brick') {
+      this._noiseBurst(0.075, 1150, 1.0, 0.21, 'bandpass', bus);
+      this._noiseBurst(0.035, 2500, 1.4, 0.10, 'bandpass', bus);
+      this._thump(165, 0.05, 0.09, bus);
+    } else if (kind === 'concrete') {
+      this._noiseBurst(0.09, 780, 0.85, 0.20, 'lowpass', bus);
+      this._noiseBurst(0.028, 2700, 1.3, 0.075, 'bandpass', bus);
+      this._thump(118, 0.06, 0.11, bus);
+    } else {
+      this._noiseBurst(0.055, 620, 0.85, 0.15, 'lowpass', bus);
+      this._noiseBurst(0.022, 2900, 1.4, 0.052, 'bandpass', bus);
+    }
+  }
+  // BUILD 63：Hitmarker 分层音效 —— 普通命中短促清脆 / 爆头更亮双频 / 击杀沉击+亮片
+  hitmarker(kind = 'normal') {
+    if (!this.ready) return;
+    const bus = this.sfx || this.master;
+    if (kind === 'kill') {
+      this._tone(1180, 0.06, 0.16, 'triangle', -420, bus);
+      this._noiseBurst(0.05, 2500, 1.5, 0.11, 'bandpass', bus);
+      this._thump(96, 0.13, 0.16, bus);
+    } else if (kind === 'head') {
+      this._tone(2380, 0.045, 0.145, 'triangle', 520, bus);
+      this._tone(3520, 0.038, 0.085, 'sine', 260, bus);
+      this._noiseBurst(0.022, 4200, 1.8, 0.065, 'bandpass', bus);
+    } else {
+      this._tone(1760, 0.032, 0.125, 'triangle', -380, bus);
+      this._noiseBurst(0.02, 3200, 1.8, 0.075, 'bandpass', bus);
+    }
+  }
+  // BUILD 63：钻入屋檐 / 高架桥底 / 集装箱下方 → 雨声自动低通变闷衰减（0 露天 … 1 全遮挡）
+  setRainShelter(v) {
+    const s = Math.max(0, Math.min(1, +v || 0));
+    this.rainShelter = s;
+    if (!this.ctx || !this.rainLP) { this.rainLog = { shelter: s, cut: 6500 * Math.pow(360 / 6500, s) }; return; }
+    const c = this.ctx, t = c.currentTime;
+    const cut = 6500 * Math.pow(360 / 6500, s);
+    const hp = 420 * Math.pow(110 / 420, s);
+    try {
+      this.rainLP.frequency.setTargetAtTime(cut, t, 0.16);
+      this.rainHP.frequency.setTargetAtTime(hp, t, 0.16);
+      if (this.rainGain) this.rainGain.gain.setTargetAtTime(this.rainBaseGain * (1 - 0.42 * s), t, 0.16);
+    } catch (e) { }
+    this.rainLog = { shelter: s, cut, gain: this.rainBaseGain * (1 - 0.42 * s) };
   }
   _satCurve(k = 2) {
     if (!this._satCache) this._satCache = {};
@@ -519,6 +597,17 @@ export class GameAudio {
     const g = c.createGain(); g.gain.value = 0.16;
     const lfo = c.createOscillator(); lfo.frequency.value = 0.08; const lg = c.createGain(); lg.gain.value = 0.07; lfo.connect(lg); lg.connect(g.gain); lfo.start();
     src.connect(f); f.connect(g); g.connect(this.ambBus || this.master); src.start();
+    // BUILD 63：独立雨声层（白噪 → 高通 → 低通 → 增益），供遮挡时动态低通变闷；ambBus 控制环境音量
+    {
+      const rlen = Math.floor(c.sampleRate * 4), rbuf = c.createBuffer(1, rlen, c.sampleRate), rd = rbuf.getChannelData(0);
+      let lpz = 0; for (let i = 0; i < rlen; i++) { const w = Math.random() * 2 - 1; lpz += (w - lpz) * 0.42; rd[i] = (lpz * 0.72 + w * 0.28) * 0.9; }
+      const rsrc = c.createBufferSource(); rsrc.buffer = rbuf; rsrc.loop = true;
+      const rhp = c.createBiquadFilter(); rhp.type = 'highpass'; rhp.frequency.value = 420; rhp.Q.value = 0.45;
+      const rlp = c.createBiquadFilter(); rlp.type = 'lowpass'; rlp.frequency.value = 6500; rlp.Q.value = 0.35;
+      const rg = c.createGain(); rg.gain.value = this.rainBaseGain;
+      rsrc.connect(rhp); rhp.connect(rlp); rlp.connect(rg); rg.connect(this.ambBus || this.master); rsrc.start();
+      this.rainHP = rhp; this.rainLP = rlp; this.rainGain = rg;
+    }
     const dg = c.createGain(); dg.gain.value = 0.035; dg.connect(this.ambBus || this.master);
     const lp = c.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 240; lp.connect(dg);
     [55, 82.4, 110.2].forEach((fr, i) => { const o = c.createOscillator(); o.type = i === 1 ? 'sawtooth' : 'sine'; o.frequency.value = fr; const og = c.createGain(); og.gain.value = i === 1 ? 0.22 : 0.5; o.connect(og); og.connect(lp); o.start(); });

@@ -328,13 +328,13 @@ function addOpticDetailParts(opticScene, root, id) {
 }
 
 // ============================================================
-// BUILD 62 · AA-12 独立全自动霰弹枪模型（彻底取代与 M890 共用的泵动模型）
+// BUILD 63 · AA-12 独立全自动霰弹枪模型（彻底取代与 M890 共用的泵动模型）
 //  · 方盒机匣 + 顶部拉机柄 + 大弹鼓直供 + 散热护筒 + 全自动霰弹枪枪口制退器 + 折托
 //  · 无侧挂弹壳架、无泵动护木、无管状弹仓，与 M890 一眼可分
 // ============================================================
 function buildAA12Model() {
   const root = new THREE.Group(); root.name = 'AA12_Root';
-  // BUILD 62：程序化枪钢磨损贴图（细划痕 + 边缘露钢 + 雨渍），让程序化 AA-12 在冷光下有真实层次而不是一块死黑
+  // BUILD 63：程序化枪钢磨损贴图（细划痕 + 边缘露钢 + 雨渍），让程序化 AA-12 在冷光下有真实层次而不是一块死黑
   const wearTex = (() => {
     const c = document.createElement('canvas'); c.width = c.height = 256; const g = c.getContext('2d');
     g.fillStyle = '#c9cfd2'; g.fillRect(0, 0, 256, 256);
@@ -344,7 +344,7 @@ function buildAA12Model() {
     for (let i = 0; i < 14; i++) { const gr = g.createLinearGradient(0, R() * 256, 0, R() * 256 + 30); gr.addColorStop(0, 'rgba(30,26,22,0)'); gr.addColorStop(1, `rgba(30,26,22,${0.10 + R() * 0.12})`); g.fillStyle = gr; g.fillRect(R() * 256, 0, 2 + R() * 7, 256); }
     const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(1.6, 1.6); t.anisotropy = 4; return t;
   })();
-  // BUILD 62：材质自带明度层级且标记 aa12Own，避免被通用 GLB 调色规则（Satin_Steel×0.45 / attachGunWear）二次压黑
+  // BUILD 63：材质自带明度层级且标记 aa12Own，避免被通用 GLB 调色规则（Satin_Steel×0.45 / attachGunWear）二次压黑
   const matGun = new THREE.MeshStandardMaterial({ color: 0x474f56, map: wearTex, bumpMap: wearTex, bumpScale: 0.004, roughness: 0.56, metalness: 0.62, envMapIntensity: 0.85 }); matGun.name = 'AA12_Gunmetal';
   const matSteel = new THREE.MeshStandardMaterial({ color: 0x7d868d, map: wearTex, bumpMap: wearTex, bumpScale: 0.002, roughness: 0.42, metalness: 0.80, envMapIntensity: 1.0 }); matSteel.name = 'AA12_Steel';
   const matPoly = new THREE.MeshStandardMaterial({ color: 0x343b3e, map: wearTex, bumpMap: wearTex, bumpScale: 0.008, roughness: 0.82, metalness: 0.06, envMapIntensity: 0.52 }); matPoly.name = 'AA12_Polymer';
@@ -409,7 +409,7 @@ function buildAA12Model() {
   const muzzleSocket = new THREE.Object3D(); muzzleSocket.name = 'Muzzle_Socket'; muzzleSocket.position.set(0, 0.066, -0.638); root.add(muzzleSocket);
 
   // ---- 4) AA-12 大弹鼓（盒式供弹塔 + 侧向圆鼓 + 卷簧盖 + 放射加强筋） ----
-  // BUILD 62：全部鼓体元素统一以 DY=-0.104 / DZ=-0.045 同心（上一轮鼓体 y=-0.112 与鼓面 y=-0.150 错位导致“浮空齿轮”）
+  // BUILD 63：全部鼓体元素统一以 DY=-0.104 / DZ=-0.045 同心（上一轮鼓体 y=-0.112 与鼓面 y=-0.150 错位导致“浮空齿轮”）
   const mag = new THREE.Group(); mag.name = 'P_Mag_AA12_Drum';
   const DY = -0.104, DZ = -0.045;
   // 供弹塔（机匣底部 0.014 → 弹鼓顶部 DY+0.098=-0.006，真正连成一体）
@@ -506,10 +506,10 @@ export class WeaponView {
     this.topFill = new THREE.DirectionalLight(0xc2d0e2, 0.34); this.topFill.position.set(-0.1, 1.2, -0.2); this.scene.add(this.topFill);
     this.smokes = [];
     const smokeTex = makeSmokeTexture();
-    for (let i = 0; i < 7; i++) {
-      const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: smokeTex, transparent: true, opacity: 0, depthWrite: false, depthTest: true, color: 0xcabda6, fog: false }));
+    for (let i = 0; i < 14; i++) {
+      const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: smokeTex, transparent: true, opacity: 0, depthWrite: false, depthTest: true, color: 0xb9b8b2, fog: false }));
       sp.visible = false; sp.renderOrder = 5; this.scene.add(sp);
-      this.smokes.push({ sp, life: 0, max: 0.55, vel: new THREE.Vector3() });
+      this.smokes.push({ sp, life: 0, max: 0.85, vel: new THREE.Vector3(), peak: 0.13 });
     }
     this._smokeIdx = 0; this._wp = new THREE.Vector3();
     this.rigs = {}; this.active = null; this.activeId = null;
@@ -738,19 +738,21 @@ export class WeaponView {
     if (this.active.flashStar) this.active.flashStar.material.rotation = Math.random() * Math.PI * 2;
     const base = this.active.flashSize || 0.1;
     fg.scale.setScalar(base * 0.86 * (0.86 + Math.random() * 0.20));
-    // 枪口硝烟：每次开火吐出 1 团，逐帧上飘扩散淡出
-    const sm = this.smokes[this._smokeIdx++ % this.smokes.length];
-    if (sm) {
-      fg.updateWorldMatrix(true, false);
-      fg.getWorldPosition(this._wp);
-      sm.sp.position.copy(this._wp).add(new THREE.Vector3((Math.random() - 0.5) * 0.02, 0.015, 0.05));
-      sm.sp.scale.setScalar(0.07 + Math.random() * 0.025);
-      sm.life = sm.max = 0.42 + Math.random() * 0.18;
-      sm.vel.set((Math.random() - 0.5) * 0.18, 0.18 + Math.random() * 0.12, -0.55 - Math.random() * 0.25);
-      sm.sp.material.rotation = Math.random() * 6.283;
-      sm.sp.visible = true;
-      sm.sp.material.opacity = 0.28;
-    }
+    // BUILD 63：极淡余烟 —— 枪口一小缕 + 抛壳口更淡的一丝，缓慢上飘扩散（不再是一开火就浓烟挡视野）
+    fg.updateWorldMatrix(true, false);
+    fg.getWorldPosition(this._wp);
+    this._spawnWisp(this._wp.clone().add(new THREE.Vector3((Math.random() - 0.5) * 0.016, 0.012, -0.015)), 0.058 + Math.random() * 0.018, 0.135, 0.62 + Math.random() * 0.30,
+      new THREE.Vector3((Math.random() - 0.5) * 0.10, 0.11 + Math.random() * 0.07, -0.34 - Math.random() * 0.14));
+    this._spawnWisp(this._wp.clone().add(new THREE.Vector3(0.075, 0.022, 0.16)), 0.030 + Math.random() * 0.012, 0.065, 0.55 + Math.random() * 0.32,
+      new THREE.Vector3(0.07 + Math.random() * 0.05, 0.10 + Math.random() * 0.05, -0.10 - Math.random() * 0.06));
+  }
+
+  _spawnWisp(pos, scale, opacity, life, vel) {
+    const sm = this.smokes[this._smokeIdx++ % this.smokes.length]; if (!sm) return;
+    sm.sp.position.copy(pos); sm.sp.scale.setScalar(scale);
+    sm.life = sm.max = life; sm.peak = opacity;
+    sm.vel.copy(vel); sm.sp.material.rotation = Math.random() * 6.283;
+    sm.sp.visible = true; sm.sp.material.opacity = opacity;
   }
 
   setReloading(t01) { this.reloadAmt = t01; }
@@ -762,10 +764,11 @@ export class WeaponView {
       if (sm.life <= 0) { sm.sp.visible = false; continue; }
       const k = sm.life / sm.max;
       sm.sp.position.addScaledVector(sm.vel, dt);
-      sm.vel.multiplyScalar(Math.max(0.2, 1 - 2.2 * dt)); sm.vel.y += dt * 0.18;
-      sm.sp.scale.setScalar(0.075 + (1 - k) * 0.34);
-      sm.sp.material.opacity = Math.sin(Math.min(1, k * 1.15) * Math.PI) * 0.24 + k * 0.03;
-      sm.sp.material.rotation += dt * 0.35;
+      sm.vel.multiplyScalar(Math.max(0.25, 1 - 1.7 * dt)); sm.vel.y += dt * 0.10; sm.vel.x += dt * 0.05;
+      const grow = 1 - k * k;
+      sm.sp.scale.setScalar(0.05 + grow * 0.34);
+      sm.sp.material.opacity = (sm.peak || 0.12) * (Math.sin(Math.min(1, k * 1.08) * Math.PI) * 0.92 + k * k * 0.36);
+      sm.sp.material.rotation += dt * 0.22;
     }
   }
 

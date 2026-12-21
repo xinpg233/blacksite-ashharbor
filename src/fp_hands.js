@@ -411,7 +411,7 @@ function makeFPCamoTex() {
 }
 
 // ============================================================
-// BUILD 62 · 第一人称高精度战术手臂（彻底替换“绿斑大黄瓜”等粗圆管）
+// BUILD 63 · 第一人称高精度战术手臂（彻底替换“绿斑大黄瓜”等粗圆管）
 //  · 解剖轮廓：腕口束紧(r≈0.038) → 前臂肌腹微隆(r≈0.056) → 肘弯收束折皱 → 上臂/肘部宽厚(r≈0.070)
 //  · 真实布料：肘弯处多道压缩堆叠褶皱 + 袖口收紧褶皱 + 立体翻边袖口 + 魔术贴/腕带 + 低亮腕表
 //  · 材质：低饱和冷灰橄榄/暗炭灰作战服；织物 normal/bump + 褶皱 AO；roughness 0.87–0.90
@@ -434,7 +434,7 @@ function makeTacticalFabricMaps() {
     const n1 = Math.sin(T * (u * 2 + Math.sin(T * v) * 0.2) + 0.6) * Math.cos(T * v * 2 + 0.9);
     const n2 = Math.sin(T * (u * 3 - v * 2) + 1.7) * Math.sin(T * (v * 3 + u) + 0.2);
     const wash = n1 * 0.55 + n2 * 0.45;
-    // 斜纹布经纬 + 防撕裂格（BUILD 62：格距放大到 64px、加强筋 3px 宽，确保 1.1 次平铺下屏幕上仍清晰可读）
+    // 斜纹布经纬 + 防撕裂格（BUILD 63：格距放大到 64px、加强筋 3px 宽，确保 1.1 次平铺下屏幕上仍清晰可读）
     const warp = Math.sin(x * Math.PI * 0.30), weft = Math.sin(y * Math.PI * 0.30);
     const twill = Math.sin((x + y) * Math.PI * 0.16) * 0.5 + 0.5;
     const rip = (x % 64 < 3 || y % 64 < 3) ? 1 : ((x % 64 === 3 || y % 64 === 3) ? 0.45 : 0);
@@ -482,7 +482,7 @@ function buildTacticalSleeve(side) {
   const parts = { fabric: [], cuff: [], strap: [], seam: [], rubber: [], watchBody: [], watchFace: [], watchStrap: [] };
   const push = (k, g) => {
     const q = _prep2(g);
-    // BUILD 62 修复：fabric 组混装带顶点色的主袖管与普通布褶几何，属性不一致会导致 mergeGeometries 返回 null（主袖管消失只剩腕口线圈）
+    // BUILD 63 修复：fabric 组混装带顶点色的主袖管与普通布褶几何，属性不一致会导致 mergeGeometries 返回 null（主袖管消失只剩腕口线圈）
     if (k === 'fabric' && !q.attributes.color) {
       const n = q.attributes.position.count; const col = new Float32Array(n * 3);
       for (let i = 0; i < n; i++) { col[i * 3] = col[i * 3 + 1] = col[i * 3 + 2] = 0.90; }
@@ -493,7 +493,7 @@ function buildTacticalSleeve(side) {
 
   // —— 1) 解剖轮廓 + 立体布料褶皱主袖管（Lathe，局部轴向随后旋转到 +Z） ——
   // 关键轮廓：腕口收紧 → 前臂肌腹隆起 → 肘弯收束 → 肘/上臂宽厚
-  // BUILD 62：整臂半径 ×0.78 收细（真实前臂/上臂比例，告别粗黄瓜管），并把轮廓重采样到 76 环以解析布料褶皱
+  // BUILD 63：整臂半径 ×0.78 收细（真实前臂/上臂比例，告别粗黄瓜管），并把轮廓重采样到 76 环以解析布料褶皱
   const profile = [
     [0.044, 0.0365], [0.058, 0.0390], [0.074, 0.0455], [0.088, 0.0412], // 翻边袖口鼓包 + 收紧
     [0.104, 0.0505], [0.124, 0.0555], [0.150, 0.0585], [0.178, 0.0578], // 前臂肌腹(最宽处)

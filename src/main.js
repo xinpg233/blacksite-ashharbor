@@ -1248,7 +1248,8 @@ function onDeviceOrientation(e) {
   else { yawD = dG; pitchD = dB; }
   const gs = 0.022 * settings.gyroSens * lerp(1, settings.sensAds, weapons.adsBlend);
   player.yaw -= yawD * gs;
-  player.pitch -= pitchD * gs * 0.85 * (settings.invertY ? -1 : 1);
+  // BUILD 67.9：陀螺仪默认方向翻转（原 Y 轴相反）；「陀螺仪反转 Y 轴」开关独立于鼠标反转 Y，可再次反向并持久化
+  player.pitch += pitchD * gs * 0.85 * (settings.gyroInvertY ? -1 : 1);
   player.pitch = clamp(player.pitch, -1.45, 1.45);
 }
 window.addEventListener('deviceorientation', onDeviceOrientation);
@@ -1557,8 +1558,9 @@ function startReload() {
   if (id === 'm890') {
     // Remington 870 管状弹仓：逐发装填，每发有独立插入动作/音效，支持装填中途按开火打断；仅空仓最后泵动护木上膛
     const need = Math.min(cap - a.mag, a.reserve);
-    const shellDur = Math.max(0.36, Math.min(0.56, dur / Math.max(1, need)));
-    const pumpDur = empty ? 0.56 : 0;
+    // BUILD 67.9：全枪初始换弹放慢约 1/3，M890 逐发装填节拍同步放慢（0.36→0.42s/发，空仓泵动 0.56→0.64s）
+    const shellDur = Math.max(0.42, Math.min(0.62, dur / Math.max(1, need)));
+    const pumpDur = empty ? 0.64 : 0;
     const shellTotal = need * shellDur;
     combat.reload = { t: 0, dur: shellTotal + (empty ? pumpDur + 0.12 : 0), id, kind: 'shell', empty, need, shellDur, loaded: 0,
       pumpAt: empty ? shellTotal : null, pumpDur, pumpSfx: false };
@@ -3261,7 +3263,7 @@ function syncSettingsUI() {
   set('setSensAds', settings.sensAds); val('valSensAds', (+settings.sensAds).toFixed(2));
   set('setSensTouch', settings.sensTouch); val('valSensTouch', (+settings.sensTouch).toFixed(2));
   set('setInvertY', settings.invertY);
-  set('setGyro', settings.gyro); set('setGyroSens', settings.gyroSens); val('valGyroSens', (+settings.gyroSens).toFixed(2));
+  set('setGyro', settings.gyro); set('setGyroInvertY', settings.gyroInvertY); set('setGyroSens', settings.gyroSens); val('valGyroSens', (+settings.gyroSens).toFixed(2));
   set('setBtnScale', settings.touch.globalScale); val('valBtnScale', '×' + (+settings.touch.globalScale).toFixed(2));
   set('setStickSize', settings.touch.stickSize); val('valStickSize', '×' + (+settings.touch.stickSize).toFixed(2));
   set('setFov', settings.fov); val('valFov', settings.fov + '°');
@@ -3412,6 +3414,7 @@ function bindSettingsUI() {
   const bs = $('setBtnScale'); bs.addEventListener('input', () => { settings.touch.globalScale = +bs.value; syncSettingsUI(); updateTouchButtons(); saveSettings(settings); });
   const ss = $('setStickSize'); ss.addEventListener('input', () => { settings.touch.stickSize = +ss.value; syncSettingsUI(); updateStickGeometry(); applyTouchHudLayout(); saveSettings(settings); });
   $('setInvertY').addEventListener('change', (e) => { settings.invertY = e.target.checked; saveSettings(settings); });
+  { const el = $('setGyroInvertY'); if (el) el.addEventListener('change', (e) => { settings.gyroInvertY = e.target.checked; input.gyroLast = null; saveSettings(settings); showToast(settings.gyroInvertY ? '陀螺仪 Y 轴已反转' : '陀螺仪 Y 轴已恢复默认方向'); }); }
   $('setGyro').addEventListener('change', (e) => { settings.gyro = e.target.checked; input.gyroLast = null; saveSettings(settings); if (settings.gyro) showToast('陀螺仪已开启 · 转动手机即可微调视角'); });
   $('btnGyroPerm').addEventListener('click', async () => {
     try {
@@ -3511,10 +3514,12 @@ function setPausePane(pane) {
   const settingsView = pane === 'settings';
   $('pause').classList.toggle('settings-view', settingsView);
   if (settingsView) {
-    $('navSettings').style.display = 'none'; $('navHelp').style.display = 'none';
-    $('btnRestart').style.display = 'none'; $('btnBackMenu').style.display = 'none';
+    // BUILD 67.9：设置页保留左侧栏全部入口（不再隐藏 设置/操作说明/重新开始/返回主菜单）；仅从主菜单进入设置时隐藏无意义的重新开始/返回主菜单
+    const fromMenu = pauseOpenedFrom === 'menu';
+    $('navSettings').style.display = ''; $('navHelp').style.display = '';
+    $('btnRestart').style.display = fromMenu ? 'none' : ''; $('btnBackMenu').style.display = fromMenu ? 'none' : '';
     $('navArmory').style.display = ''; $('navDev').style.display = ''; $('navMain').style.display = '';
-    $('navMain').textContent = pauseOpenedFrom === 'menu' ? '← 返回主菜单' : '← 返回游戏';
+    $('navMain').textContent = fromMenu ? '← 返回主菜单' : '← 返回游戏';
     $('pauseTitle').innerHTML = '设置 <small>SETTINGS // ASH-04</small>';
   } else {
     $('navSettings').style.display = ''; $('navHelp').style.display = ''; $('navArmory').style.display = ''; $('navDev').style.display = ''; $('navMain').style.display = '';
@@ -4581,11 +4586,13 @@ async function boot() {
     setLoad(0.02, '正在同步武装模块…');
     applyAudioSettings();
     // 移动端 / 桌面端：首次 pointerdown / touchstart / keydown 解锁 WebAudio
-    const unlockAudio = () => { try { audio.unlock(); } catch (e) { } };
+    const unlockAudio = () => { try { if (audio.ctx) audio._kickResume(); audio.unlock(); } catch (e) { } };
     window.addEventListener('pointerdown', unlockAudio, { passive: true });
     window.addEventListener('touchstart', unlockAudio, { passive: true });
     window.addEventListener('keydown', unlockAudio);
-    const audioReady = audio.load().catch(() => { });
+    // BUILD 67.9：音频加载链 = 4 路限流 fetch（5 次退避重试）→ AudioContext 建链 → 全量解码完成（枪声优先/3 次解码重试/枪声补抓）；加载页必须等它完成
+    // 这样无论用户是否在加载中提前点屏，都不会出现「首次打开只有合成回退音、刷新一次才正常」的 ctx/buffers 竞态
+    const audioReady = audio.load().then(async () => { try { await audio.unlock(); } catch (e) { } }).catch(() => { });
     // 世界
     world = await buildWorld(renderer, scene, {
       isMobile: IS_TOUCH,
@@ -4633,7 +4640,7 @@ async function boot() {
       }
     }
     // BUILD 67.5：正常路径已在 prewarmPipeline 内 await audioReady + 预解码；仅在快速重试降级路径等待音频，且上限从 1200ms 降到 300ms
-    if (audioReady && BOOT_RETRY) { try { await Promise.race([audioReady, new Promise(r => setTimeout(r, 300))]); } catch (e) { } }
+    if (audioReady && BOOT_RETRY) { try { await Promise.race([audioReady, new Promise(r => setTimeout(r, 4500))]); } catch (e) { } try { await Promise.race([audio.unlock(), new Promise(r => setTimeout(r, 4500))]); } catch (e) { } }
     // 初始 UI 状态（取消原 60ms 固定等待，仅保留一帧让出）
     $('hud').classList.add('hidden');
     await new Promise(r => setTimeout(r, 0));
@@ -4647,7 +4654,7 @@ async function boot() {
     if (params.get('autostart') === '1') { try { audio.unlock(); } catch (e) { } startGame(); }
     else if (params.get('skipintro') !== '1') { startOpening(); }
     if (FREEZE) { try { stepGame(0.016, performance.now()); } catch (e) { console.error(e); } }
-    window.__build = 'BUILD 67.8'; window.__renderDebug = { viewmodelLayer: 2, worldLayer: 0, depthClearBetween: true, viewmodelPostProcessed: false, viewmodelPostProcessedNote: 'viewmodel overlay after DoF/SSAO/SSR/grade (always sharp, never clips on walls)', build67: true, build675: true, build6775: true, build678: true, audioOnly: true, gunAudioVer: 53 };
+    window.__build = 'BUILD 67.9'; window.__renderDebug = { viewmodelLayer: 2, worldLayer: 0, depthClearBetween: true, viewmodelPostProcessed: false, viewmodelPostProcessedNote: 'viewmodel overlay after DoF/SSAO/SSR/grade (always sharp, never clips on walls)', build67: true, build675: true, build6775: true, build678: true, build679: true, gunAudioVer: 53, gyroInvertY: true, settingsSidebar: true, reloadScale: 1.32 };
     window.__ready = true;
     // 调试 / 自动化接口
     window.__game = {

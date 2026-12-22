@@ -280,3 +280,9 @@ and if a mech_* buffer fails to fetch/decode mech() falls back to the existing s
 - 12 条枪声（pistol_1/2, smg_1/2, rifle_1/2, shotgun_1/2, sniper_1/2, enemy_1/2）由 _audio_work/process_gun_v53.py 统一重处理：35Hz 二阶高通、10kHz -3.5dB 高架 + 13kHz 二阶低通、轻度 STFT 谱门降噪（1.35 过减 / -18dB 底限 / 3x3 平滑）、1ms/12ms 淡入淡出、峰值归一并校验解码后 ≤ -1.4dBFS，192kbps MP3 重编码。
 - 低频瞬态、双程序化卷积混响 IR（户外海港 2.25s / 03号仓室内 0.78s）、AX-338 破风层均在运行时由 Web Audio 程序合成，无额外下载文件。
 - 20 条 mech_*.mp3 与 reload_clips.js 保持 BUILD 67.75 已验收版本不变。
+
+=== BUILD 67.9 / audioVer 53（枪声采样不变；加载状态机 + AX-338 响度/长尾增强）===
+- 12 条枪声与 20 条 CC0 机械实录 MP3 均沿用 BUILD 67.8 / 67.75 已验证文件（MD5 不变，禁止无声替换）。
+- audio.js：修复首次打开音频预加载竞态——加载完成前触摸/按键提前 unlock 时不再跳过解码；load() 完成后自动补全解码；优先解码 12 条枪声 → 20 条 mech_* → 其余，3 次解码重试 + 枪声缺失 3 次退避补抓；解码未完成时 gun() 不再退回合成“滚木”音。
+- audio.js：AX-338 专属增益 1.52→2.75，低频重击 86→48Hz/0.34s、低通余震 1.45s、三段远场采样回声（0.18/0.42/0.72s 延迟，尾音延至约 2.7s）；总线限幅/峰值预算保持 BUILD 67.8 不变（峰值 ≤ 0.74 ≈ -2.62 dBFS）。
+- 所有枪基础换弹时间放慢约 1/3（K-50 1.4→1.85s、MP-9 1.55→2.05s、VX-47 1.95→2.60s、AA-12 2.6→3.45s、AX-338 2.8→3.70s、M890 3.05s/逐发 0.42s+空仓泵动 0.64s）；外部动作曲线 reload_clips.js 内容 MD5 不变。

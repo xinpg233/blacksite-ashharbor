@@ -87,7 +87,7 @@ export function defaultAdsModes() { const o = {}; for (const w of ADS_WEAPONS) o
 export function adsModeFor(settings, id) { return settings && settings.adsMode && settings.adsMode[id] === 'toggle' ? 'toggle' : 'hold'; }
 export const DEFAULT_SETTINGS = {
   sensMouse: 1.0, sensAds: 0.78, sensTouch: 1.0, invertY: false,
-  gyro: false, gyroSens: 1.0,
+  gyro: false, gyroSens: 1.0, gyroInvertY: false,
   fov: 78, volume: 0.8, killVol: 1.0, gunVol: 1.0, enemyVol: 1.0, sfxVol: 1.0, stepVol: 1.0, ambVol: 1.0, uiVol: 1.0, quality: 'high', bloom: true, grain: true, shadow: true, scopeMode: 'pip', dof: true, dofStrength: 0.55,
   keys: { ...DEFAULT_KEYS }, keys2: Object.fromEntries(Object.keys(DEFAULT_KEYS).map(k => [k, ''])), adsMode: defaultAdsModes(),
   touch: { globalScale: 1.0, stickSize: 1.0, btns: defaultTouchBtns(), hud: defaultTouchHud() },
@@ -109,7 +109,7 @@ function numIn(v, min, max, def) {
 export function normalizeSettings(raw) {
   const s = defaults();
   if (!raw || typeof raw !== 'object') return s;
-  for (const k of ['invertY', 'gyro', 'bloom', 'grain', 'shadow', 'dof']) if (typeof raw[k] === 'boolean') s[k] = raw[k];
+  for (const k of ['invertY', 'gyro', 'gyroInvertY', 'bloom', 'grain', 'shadow', 'dof']) if (typeof raw[k] === 'boolean') s[k] = raw[k];
   if (raw.scopeMode === 'classic' || raw.scopeMode === 'pip') s.scopeMode = raw.scopeMode;
   s.sensMouse = numIn(raw.sensMouse, 0.2, 3, s.sensMouse);
   s.sensAds = numIn(raw.sensAds, 0.2, 1.5, s.sensAds);

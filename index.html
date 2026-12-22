@@ -686,12 +686,8 @@ body.touch .wchip{font-size:9px}
 #pause .pause-nav .btn:hover{background:rgba(255,255,255,.04);color:#fff;border-color:transparent}
 #pause .pause-nav .btn.active{background:linear-gradient(90deg,rgba(255,146,44,.28),rgba(255,146,44,.03));border-left-color:#ff9a36;color:#ffb35a;font-weight:700}
 #pause .pause-nav #navMain{border-bottom:0}
-#pause.settings-view #navMain{min-height:36px;padding:6px 8px 11px;font-size:13px;letter-spacing:1.5px;color:#c9d5dd;border-bottom:1px solid rgba(160,185,204,.14);margin-bottom:6px}
-#pause.settings-view #navMain:hover{color:#ffb45a}
 .side-tabs{display:none;flex-direction:column;gap:0;margin-top:2px}
 #pause.settings-view .side-tabs{display:flex}
-#pause.settings-view #navSettings,#pause.settings-view #navHelp,#pause.settings-view #btnRestart,#pause.settings-view #btnBackMenu{display:none!important}
-#pause.settings-view #navArmory{margin-top:16px;border-top:1px solid rgba(160,185,204,.2);padding-top:16px}
 .side-tabs button{border:none;background:none;text-align:left;color:#c9d4db;font-size:15px;letter-spacing:2px;padding:12px 14px;border-left:3px solid transparent;border-radius:0;cursor:pointer}
 .side-tabs button:hover{color:#fff;background:rgba(255,255,255,.04)}
 .side-tabs button.on{background:linear-gradient(90deg,rgba(255,146,44,.28),rgba(255,146,44,.03));border-left-color:#ff9a36;color:#ffb35a;font-weight:700}
@@ -905,23 +901,6 @@ body.touch #banner{top:calc(48px + var(--safe-t))}
 #setTabs button{flex:0 0 auto;white-space:nowrap;border:none;background:none;text-align:center;color:#b7c6d1;font-size:14px;letter-spacing:1.4px;padding:10px 18px;border-bottom:2px solid transparent;border-radius:0;cursor:pointer;min-height:40px}
 #setTabs button:hover{color:#fff;background:rgba(255,255,255,.04)}
 #setTabs button.on{color:#ffb35a;border-bottom-color:#ff9a36;background:linear-gradient(180deg,rgba(255,154,54,.04),rgba(255,154,54,.12));font-weight:700}
-#pause.settings-view .settings-shell{display:flex!important;flex-direction:column;grid-template-columns:none!important;grid-template-rows:none!important}
-#pause.settings-view .settings-side{display:flex;flex-direction:row;align-items:center;gap:12px;padding:10px clamp(14px,2.4vw,30px);border-right:none;border-bottom:1px solid rgba(126,157,180,.22);box-shadow:0 4px 20px rgba(0,0,0,.22);overflow:visible;max-height:none;flex:0 0 auto}
-#pause.settings-view .settings-side:before{display:none}
-#pause.settings-view .side-head{margin:0;padding:0;border:none;flex:0 0 auto}
-#pause.settings-view #pauseTitle{font-size:22px;letter-spacing:3px;line-height:1.1;white-space:nowrap}
-#pause.settings-view #pauseTitle small{display:inline;margin:0 0 0 8px;font-size:9px;letter-spacing:2px}
-#pause.settings-view .pause-nav{flex-direction:row!important;align-items:center;justify-content:flex-end;gap:6px!important;margin-left:auto;min-width:0;overflow-x:auto;flex:1 1 auto;scrollbar-width:none}
-#pause.settings-view .pause-nav::-webkit-scrollbar{display:none}
-#pause.settings-view .pause-nav .btn{border:1px solid rgba(160,185,204,.22)!important;padding:6px 11px!important;min-height:32px!important;font-size:12px!important;letter-spacing:1px!important;text-align:center!important;justify-content:center!important;white-space:nowrap;flex:0 0 auto;border-radius:1px}
-#pause.settings-view .pause-nav .btn.active{border-color:rgba(255,154,54,.55)!important;background:rgba(255,154,54,.1)!important;color:#ffb45a!important}
-#pause.settings-view #navMain{margin:0!important;padding:6px 11px!important;border-bottom:1px solid rgba(160,185,204,.22)!important}
-#pause.settings-view #navArmory{margin:0!important;padding:6px 11px!important;border-top:1px solid rgba(160,185,204,.22)!important}
-#pause.settings-view #navDev{display:none!important}
-#pause.settings-view .side-foot{display:none}
-#pause.settings-view .settings-main{padding:0 clamp(14px,3vw,46px) 16px;flex:1 1 auto;min-height:0}
-#pause.settings-view .sys-topbar{padding:10px 0 9px;flex-wrap:wrap}
-#pause.settings-view .sys-content{padding-top:12px;max-width:none!important;width:100%}
 #pause.settings-view #setCols{display:block!important;width:100%!important}
 #pause.settings-view .set-tab{width:100%}
 #pause.settings-view .set-forms{max-width:none!important;width:100%!important}
@@ -935,13 +914,25 @@ body.touch #banner{top:calc(48px + var(--safe-t))}
 .adsmrow{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 9px;background:rgba(255,255,255,.03);border:1px solid rgba(160,185,204,.14)}
 .adsname{font-size:12px;color:#e2e8ed;letter-spacing:.8px;white-space:nowrap}
 .adsm-seg button{padding:4px 8px;font-size:11px;letter-spacing:.5px}
-@media (max-width:900px){
-  #pause.settings-view .settings-side{padding:8px 12px;gap:8px;max-height:none}
-  #pause.settings-view #pauseTitle{font-size:18px;letter-spacing:1.5px}
+@media (max-width:900px) and (min-width:761px){
+  #pause.settings-view .settings-shell{grid-template-columns:200px minmax(0,1fr)!important}
+  #pause.settings-view .settings-side{padding:18px 12px 16px}
+  #pause.settings-view #pauseTitle{font-size:26px;letter-spacing:2px}
+  #pause.settings-view #pauseTitle small{font-size:9px;letter-spacing:2px}
+  #pause.settings-view .pause-nav .btn{padding:9px 10px;font-size:13px;min-height:40px;letter-spacing:1px}
+  #pause.settings-view .settings-main{padding:16px 14px 14px}
+}
+@media (max-width:900px) and (max-height:520px) and (min-width:761px){
+  #pause.settings-view .settings-side{padding:10px 10px 8px}
+  #pause.settings-view .side-head{margin-bottom:8px;padding-bottom:8px}
+  #pause.settings-view #pauseTitle{font-size:20px;letter-spacing:1px}
   #pause.settings-view #pauseTitle small{display:none}
-  #pause.settings-view .pause-nav .btn{padding:5px 8px!important;font-size:11px!important;min-height:30px!important}
+  #pause.settings-view .pause-nav .btn{padding:5px 8px;font-size:11px;min-height:32px;letter-spacing:.5px}
+  #pause.settings-view .side-foot{display:none}
+  #pause.settings-view .settings-main{padding:10px 12px 10px}
+}
+@media (max-width:900px){
   #setTabs button{padding:8px 13px;font-size:13px;min-height:36px}
-  #pause.settings-view .settings-main{padding:0 12px 12px}
   .adsmode-list{grid-template-columns:1fr}
   #keyList{grid-template-columns:1fr}
   .keyrow{padding:5px 6px;gap:5px}
@@ -963,7 +954,7 @@ body.touch #banner{top:calc(48px + var(--safe-t))}
   setTimeout(function(){ try{ var t=document.getElementById('loadText'); if(t && !window.__ready && t.textContent.indexOf('出错')<0){ t.textContent='加载较慢，请检查网络（点此刷新重试）'; t.style.cursor='pointer'; t.onclick=function(){ location.reload(); }; } }catch(e){} }, 20000);
 })();
 </script>
-<script type="importmap">{"imports":{"three":"./vendor/three.module.js?v=67.8","three/addons/":"./vendor/jsm/","three/addons/loaders/GLTFLoader.js":"./vendor/jsm/loaders/GLTFLoader.js?v=67.8","three/addons/loaders/RGBELoader.js":"./vendor/jsm/loaders/RGBELoader.js?v=67.8","three/addons/postprocessing/EffectComposer.js":"./vendor/jsm/postprocessing/EffectComposer.js?v=67.8","three/addons/postprocessing/RenderPass.js":"./vendor/jsm/postprocessing/RenderPass.js?v=67.8","three/addons/postprocessing/UnrealBloomPass.js":"./vendor/jsm/postprocessing/UnrealBloomPass.js?v=67.8","three/addons/postprocessing/OutputPass.js":"./vendor/jsm/postprocessing/OutputPass.js?v=67.8","app/world":"./src/world.js?v=67.8","app/weapons":"./src/weapons.js?v=67.8","app/player":"./src/player.js?v=67.8","app/enemies":"./src/enemies.js?v=67.8","app/audio":"./src/audio.js?v=67.8","app/settings":"./src/settings.js?v=67.8","addons/postprocessing/MaskPass.js":"./vendor/jsm/postprocessing/MaskPass.js?v=67.8","addons/postprocessing/Pass.js":"./vendor/jsm/postprocessing/Pass.js?v=67.8","addons/postprocessing/ShaderPass.js":"./vendor/jsm/postprocessing/ShaderPass.js?v=67.8","addons/shaders/CopyShader.js":"./vendor/jsm/shaders/CopyShader.js?v=67.8","addons/shaders/LuminosityHighPassShader.js":"./vendor/jsm/shaders/LuminosityHighPassShader.js?v=67.8","addons/shaders/OutputShader.js":"./vendor/jsm/shaders/OutputShader.js?v=67.8","addons/utils/BufferGeometryUtils.js":"./vendor/jsm/utils/BufferGeometryUtils.js?v=67.8","addons/utils/SkeletonUtils.js":"./vendor/jsm/utils/SkeletonUtils.js?v=67.8","three/addons/postprocessing/ShaderPass.js":"./vendor/jsm/postprocessing/ShaderPass.js?v=67.8","three/addons/postprocessing/MaskPass.js":"./vendor/jsm/postprocessing/MaskPass.js?v=67.8","three/addons/postprocessing/Pass.js":"./vendor/jsm/postprocessing/Pass.js?v=67.8","three/addons/shaders/CopyShader.js":"./vendor/jsm/shaders/CopyShader.js?v=67.8","three/addons/shaders/LuminosityHighPassShader.js":"./vendor/jsm/shaders/LuminosityHighPassShader.js?v=67.8","three/addons/shaders/OutputShader.js":"./vendor/jsm/shaders/OutputShader.js?v=67.8","three/addons/utils/BufferGeometryUtils.js":"./vendor/jsm/utils/BufferGeometryUtils.js?v=67.8","three/addons/utils/SkeletonUtils.js":"./vendor/jsm/utils/SkeletonUtils.js?v=67.8"}}</script>
+<script type="importmap">{"imports":{"three":"./vendor/three.module.js?v=67.9","three/addons/":"./vendor/jsm/","three/addons/loaders/GLTFLoader.js":"./vendor/jsm/loaders/GLTFLoader.js?v=67.9","three/addons/loaders/RGBELoader.js":"./vendor/jsm/loaders/RGBELoader.js?v=67.9","three/addons/postprocessing/EffectComposer.js":"./vendor/jsm/postprocessing/EffectComposer.js?v=67.9","three/addons/postprocessing/RenderPass.js":"./vendor/jsm/postprocessing/RenderPass.js?v=67.9","three/addons/postprocessing/UnrealBloomPass.js":"./vendor/jsm/postprocessing/UnrealBloomPass.js?v=67.9","three/addons/postprocessing/OutputPass.js":"./vendor/jsm/postprocessing/OutputPass.js?v=67.9","app/world":"./src/world.js?v=67.9","app/weapons":"./src/weapons.js?v=67.9","app/player":"./src/player.js?v=67.9","app/enemies":"./src/enemies.js?v=67.9","app/audio":"./src/audio.js?v=67.9","app/settings":"./src/settings.js?v=67.9","addons/postprocessing/MaskPass.js":"./vendor/jsm/postprocessing/MaskPass.js?v=67.9","addons/postprocessing/Pass.js":"./vendor/jsm/postprocessing/Pass.js?v=67.9","addons/postprocessing/ShaderPass.js":"./vendor/jsm/postprocessing/ShaderPass.js?v=67.9","addons/shaders/CopyShader.js":"./vendor/jsm/shaders/CopyShader.js?v=67.9","addons/shaders/LuminosityHighPassShader.js":"./vendor/jsm/shaders/LuminosityHighPassShader.js?v=67.9","addons/shaders/OutputShader.js":"./vendor/jsm/shaders/OutputShader.js?v=67.9","addons/utils/BufferGeometryUtils.js":"./vendor/jsm/utils/BufferGeometryUtils.js?v=67.9","addons/utils/SkeletonUtils.js":"./vendor/jsm/utils/SkeletonUtils.js?v=67.9","three/addons/postprocessing/ShaderPass.js":"./vendor/jsm/postprocessing/ShaderPass.js?v=67.9","three/addons/postprocessing/MaskPass.js":"./vendor/jsm/postprocessing/MaskPass.js?v=67.9","three/addons/postprocessing/Pass.js":"./vendor/jsm/postprocessing/Pass.js?v=67.9","three/addons/shaders/CopyShader.js":"./vendor/jsm/shaders/CopyShader.js?v=67.9","three/addons/shaders/LuminosityHighPassShader.js":"./vendor/jsm/shaders/LuminosityHighPassShader.js?v=67.9","three/addons/shaders/OutputShader.js":"./vendor/jsm/shaders/OutputShader.js?v=67.9","three/addons/utils/BufferGeometryUtils.js":"./vendor/jsm/utils/BufferGeometryUtils.js?v=67.9","three/addons/utils/SkeletonUtils.js":"./vendor/jsm/utils/SkeletonUtils.js?v=67.9"}}</script>
 </head>
 <body>
 <div id="app">
@@ -1130,6 +1121,7 @@ body.touch #banner{top:calc(48px + var(--safe-t))}
                   <div class="row"><label>触屏灵敏度</label><input type="range" id="setSensTouch" min="0.2" max="3" step="0.05"><span class="val" id="valSensTouch"></span></div>
                   <div class="row"><label>反转 Y 轴</label><input type="checkbox" id="setInvertY"></div>
                   <div class="row gyro-row"><label>启用陀螺仪</label><input type="checkbox" id="setGyro"><button class="btn small" id="btnGyroPerm">授权</button></div>
+                  <div class="row"><label>陀螺仪反转 Y 轴</label><input type="checkbox" id="setGyroInvertY"></div>
                   <div class="row"><label>陀螺仪灵敏度</label><input type="range" id="setGyroSens" min="0.2" max="3" step="0.05"><span class="val" id="valGyroSens"></span></div>
                 </div>
                 <div class="set-tab hidden" id="stab-reticle">
@@ -1225,7 +1217,7 @@ body.touch #banner{top:calc(48px + var(--safe-t))}
                   <text x="234" y="100" fill="#b7c7d4" stroke="none" font-size="9">beta</text>
                   <text x="222" y="124" fill="#b7c7d4" stroke="none" font-size="9">gamma</text>
                 </svg>
-                <div class="sch-note">陀螺仪会根据横屏 / 竖屏自动映射：<br>横屏时左右转动对应 <b>beta</b>（左右倾斜），前后摆动对应 <b>gamma</b>；竖屏时相反。<br>开启后微调手机即可转动视角。</div>
+                <div class="sch-note">陀螺仪会根据横屏 / 竖屏自动映射：<br>横屏时左右转动对应 <b>beta</b>（左右倾斜），前后摆动对应 <b>gamma</b>；竖屏时相反。<br>开启后微调手机即可转动视角；若前后方向不合习惯，可打开「陀螺仪反转 Y 轴」。</div>
                 <div class="sch-foot">FIELD NOTE // REF-ASH-04</div>
               </aside>
             </div>
@@ -1258,7 +1250,7 @@ body.touch #banner{top:calc(48px + var(--safe-t))}
         <button class="menu-link" id="btnMenuSettings">设置</button>
         <button class="menu-link" id="btnMenuHelp">操作说明</button>
       </div>
-      <div class="menu-meta"><span>灯塔功率 <b>42%</b></span><span class="pipe"></span><span>ASH-04</span><span class="pipe"></span><span>BUILD 67.8</span></div>
+      <div class="menu-meta"><span>灯塔功率 <b>42%</b></span><span class="pipe"></span><span>ASH-04</span><span class="pipe"></span><span>BUILD 67.9</span></div>
     </div>
   </div>
 
@@ -1276,7 +1268,7 @@ body.touch #banner{top:calc(48px + var(--safe-t))}
         <div class="load-info"><span id="loadText">正在同步武装模块…</span><span id="loadPct"></span></div>
         <div id="loadTrack"><div id="loadBar"></div></div>
       </div>
-      <div class="load-ver"><span id="loadPctBig">0%</span><span id="loadVer">BUILD 67.8</span></div>
+      <div class="load-ver"><span id="loadPctBig">0%</span><span id="loadVer">BUILD 67.9</span></div>
     </div>
     <button id="loadRetry" class="load-retry" style="display:none">加载失败 · 点击重试（自动降级低画质）</button>
   </div>
@@ -1302,7 +1294,7 @@ body.touch #banner{top:calc(48px + var(--safe-t))}
   <div id="toast"></div>
   <div id="rotateHint"><div class="ico">▭</div><div>建议横屏游玩 · 获得完整视野与操作空间</div></div>
 </div>
-<script type="module" src="./src/main.js?v=67.8"></script>
+<script type="module" src="./src/main.js?v=67.9"></script>
   <!-- ================= 开发者模式 ================= -->
   <div id="devPanel" class="overlay hidden" style="z-index:60">
     <div class="ov-box dev-box">

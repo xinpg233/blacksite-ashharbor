@@ -14,7 +14,7 @@ export class GameAudio {
     this.verbIn = null; this.verbInRoom = null; this.verbConv = null; this.verbConvRoom = null; this.verbOut = null; this.verbOutRoom = null; this.gunComp = null; this._noiseBuf = null; this._lastVerbMode = 'open';
     this.volume = 0.8; this.killVol = 1.0; this.gunVol = 1.0; this.enemyVol = 1.0; this.sfxVol = 1.0; this.stepVol = 1.0; this.ambVol = 1.0; this.uiVol = 1.0; this.lastStep = 0; this.enemyShotTick = 0;
     this.droneNodes = null; this.audioOff = {};
-    this.__sampleStats = { played: 0, fallback: 0, mechPlayed: 0, mechFallback: 0, axCrackPlayed: 0, lastMech: '', lastMechSample: '', lastGun: '', lastGunSample: '', killed: 0, killFallback: 0, lastKill: 0, lastKillName: '', fallbackByKind: {} };
+    this.__sampleStats = { played: 0, fallback: 0, pending: 0, mechPlayed: 0, mechFallback: 0, axCrackPlayed: 0, lastMech: '', lastMechSample: '', lastGun: '', lastGunSample: '', killed: 0, killFallback: 0, lastKill: 0, lastKillName: '', fallbackByKind: {} };
     this.deaf = false;
     // BUILD 63：雨声遮挡低通 + 材质脚步 + Hitmarker 分层提示
     this.rainHP = null; this.rainLP = null; this.rainGain = null; this.rainBaseGain = 0.145; this.rainShelter = 0; this.rainLog = { shelter: 0, cut: 6500 };
@@ -70,6 +70,8 @@ export class GameAudio {
     };
     this._loadMissing = []; this._loadRetries = 0;
     this._mechPrewarm = null;
+    // BUILD 67.9：音频初始化状态机 — 防止加载完成前的首次触摸/按键提前 unlock 把 ctx 建好却跳过解码，导致首次打开只有合成回退音、刷新后才正常
+    this._unlockPromise = null; this._decodePromise = null; this._decodeDone = false; this._ambStarted = false; this._loadDone = false;
   }
   // BUILD 67.75：音频加载改为「4 路限流 + 失败重试」——原 65 个 MP3 全并发在 GitHub Pages 偶发 503 时会静默漏掉枪声/机械采样，
   // 导致枪声消失或退回旧合成音。现在枪声样本排在最前，单文件最多 5 次重试（指数退避），全部加载完成后再进入 prewarm。
@@ -98,15 +100,16 @@ export class GameAudio {
     // 第二遍串行补齐漏网文件（含枪声 12 条优先）
     const miss = order.filter(n => !out[n]);
     for (const n of miss) { const ab = await this._fetchSample(n, 4); if (ab) out[n] = ab; }
-    this.raw = out; this._loadMissing = order.filter(n => !out[n]);
-    window.__audioLoad = { loaded: Object.keys(out).length, total: order.length, missing: this._loadMissing.slice(), retries: this._loadRetries, ver: this.audioVer };
+    this.raw = out; this._loadMissing = order.filter(n => !out[n]); this._loadDone = true;
+    window.__audioLoad = { loaded: Object.keys(out).length, total: order.length, missing: this._loadMissing.slice(), retries: this._loadRetries, ver: this.audioVer, decoded: 0, gunBuffers: 0, gunTotal: 12, decodeFails: [], missingGuns: [] };
+    // BUILD 67.9：若加载期间用户已触摸/按键提前创建了 AudioContext，fetch 完成后主动补解码，绝不把「ctx 已建但 buffers 为空」留给游戏
+    if (this.ctx && !this._decodeDone) { try { await this._ensureDecoded(); } catch (e) { console.warn('audio post-load decode fail', e && e.message || e); } }
   }
   _kickResume() {
     if (!this.ctx || this.ctx.state === 'running') return;
     try { const p = this.ctx.resume(); if (p && p.catch) p.catch(() => { }); } catch (e) { }
   }
-  async unlock() {
-    if (this.ctx) { this._kickResume(); return; }
+  _buildContext() {
     const AC = window.AudioContext || window.webkitAudioContext;
     if (!AC) return;
     const c = this.ctx = new AC();
@@ -184,28 +187,74 @@ export class GameAudio {
       for (let ch = 0; ch < 2; ch++) { const d = nb.getChannelData(ch); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1; }
       this._noiseBuf = nb;
     }
-    window.__gunAudio = { ver: this.audioVer, ir: this.irInfo, limiterKnee: limKnee, limiterCeiling: limCeil, limiterCeilingDb: +(20 * Math.log10(limCeil)).toFixed(2), gunComp: { threshold: gunComp.threshold.value, ratio: gunComp.ratio.value }, masterComp: { threshold: comp.threshold.value, ratio: comp.ratio.value }, makeup: makeup.gain.value, wetRange: [0.13, 0.19] };
+    window.__gunAudio = { ver: this.audioVer, ir: this.irInfo, limiterKnee: limKnee, limiterCeiling: limCeil, limiterCeilingDb: +(20 * Math.log10(limCeil)).toFixed(2), gunComp: { threshold: gunComp.threshold.value, ratio: gunComp.ratio.value }, masterComp: { threshold: comp.threshold.value, ratio: comp.ratio.value }, makeup: makeup.gain.value, wetRange: [0.13, 0.24], ax338Gain: 2.75, ax338TailMs: 3020, axEchoes: 3 };
     this._applyBusVolumes(true);
-    if (this.raw) {
-      // 限流解码（4 路）+ 单文件失败重试一次，避免移动端一次并发 65 个 decodeAudioData 失败后 gun() 只能退回合成音
-      const q = Object.entries(this.raw); const decFails = [];
-      await Promise.all(Array.from({ length: 4 }, async () => {
-        while (q.length) {
-          const [k, ab] = q.shift();
-          for (let t = 0; t < 2; t++) {
-            try { this.buffers[k] = await c.decodeAudioData(ab.slice(0)); break; }
-            catch (e) { if (t === 1) { decFails.push(k); console.warn('decode fail', k); } else await new Promise(r => setTimeout(r, 60)); }
-          }
-        }
-      }));
-      this._decodeFails = decFails;
+    window.__audioCtxBuilt = true;
+  }
+  unlock() {
+    if (this._unlockPromise) return this._unlockPromise;
+    this._unlockPromise = this._unlockImpl().catch((e) => { console.warn('audio unlock fail', e && e.message || e); }).finally(() => { this._unlockPromise = null; });
+    return this._unlockPromise;
+  }
+  async _unlockImpl() {
+    if (!this.ctx) {
+      try { this._buildContext(); }
+      catch (e) { try { if (this.ctx && this.ctx.close) this.ctx.close(); } catch (x) { } this.ctx = null; throw e; }
     }
-    // 扫描每个采样前 0.25s，找出首个 |sample|>0.022 的位置并回退 24 samples，作为起播 offset 去掉假延迟
-    for (const k of Object.keys(this.buffers)) this.audioOff[k] = this.hqFirstVoice(this.buffers[k]);
-    this.ready = true;
-    this._startAmbient();
-    // BUILD 67.75：不 await resume()——无用户手势时该 Promise 会挂起，曾让加载页卡在 90%；改为非阻塞唤醒，用户点击时恢复
     this._kickResume();
+    // BUILD 67.9：raw 未就绪时不提前置 ready；等 load() 完成后由 load 钩子或 prewarm 再次 unlock 完成全量解码
+    if (this.raw && !this._decodeDone) return this._ensureDecoded();
+  }
+  // BUILD 67.9：优先解码 12 条枪声 → 20 条 CC0 机械实录 → 其余；单文件 3 次重试 + 枪声缺失再补拉，全部完成后才置 ready
+  _ensureDecoded() {
+    if (this._decodePromise) return this._decodePromise;
+    if (!this.ctx || !this.raw) return Promise.resolve();
+    const c = this.ctx;
+    const coreGuns = this.samples.slice(0, 12);
+    const coreSet = new Set(coreGuns);
+    const keys = Object.keys(this.raw);
+    const ordered = [
+      ...coreGuns.filter(k => this.raw[k]),
+      ...keys.filter(k => !coreSet.has(k) && /^mech_/.test(k)),
+      ...keys.filter(k => !coreSet.has(k) && !/^mech_/.test(k)),
+    ];
+    const q = ordered.map(k => [k, this.raw[k]]);
+    const decFails = [];
+    this._decodePromise = (async () => {
+      try {
+        await Promise.all(Array.from({ length: 4 }, async () => {
+          while (q.length) {
+            const [k, ab] = q.shift();
+            for (let t = 0; t < 3; t++) {
+              try { this.buffers[k] = await c.decodeAudioData(ab.slice(0)); break; }
+              catch (e) { if (t === 2) { decFails.push(k); console.warn('decode fail', k, e && e.message || e); } else await new Promise(r => setTimeout(r, 70 + 110 * t)); }
+            }
+          }
+        }));
+        // 解码失败的文件再做一轮串行新副本重试
+        for (const k of decFails) {
+          try { this.buffers[k] = await c.decodeAudioData(this.raw[k].slice(0)); } catch (e) { }
+        }
+        // 网络曾漏抓的核心枪声：额外 3 次指数退避补抓 + 解码，保证首次打开不落回合成音
+        const missingGuns = coreGuns.filter(k => !this.buffers[k]);
+        for (const k of missingGuns) {
+          try {
+            const ab = await this._fetchSample(k, 3);
+            if (ab) { this.buffers[k] = await c.decodeAudioData(ab); this.raw[k] = ab; if (this._loadMissing) this._loadMissing = this._loadMissing.filter(x => x !== k); }
+          } catch (e) { console.warn('gun sample late reload fail', k, e && e.message || e); }
+        }
+      } finally {
+        for (const k of Object.keys(this.buffers)) this.audioOff[k] = this.hqFirstVoice(this.buffers[k]);
+        const gunOk = coreGuns.filter(k => this.buffers[k]).length;
+        const stats = { buffers: Object.keys(this.buffers).length, gunBuffers: gunOk, gunTotal: coreGuns.length, decodeFails: decFails.slice(), missingGuns: coreGuns.filter(k => !this.buffers[k]) };
+        this._decodeDone = true; this._decodeFails = decFails.slice(); this._decodeStats = stats; this.ready = !!this.ctx;
+        window.__audioDecode = stats;
+        if (window.__audioLoad) { Object.assign(window.__audioLoad, { decoded: stats.buffers, gunBuffers: gunOk, gunTotal: stats.gunTotal, decodeFails: stats.decodeFails.slice(), missingGuns: stats.missingGuns.slice() }); }
+        if (this.ctx && !this._ambStarted) { this._ambStarted = true; try { this._startAmbient(); } catch (e) { console.warn('ambient start fail', e); } }
+        this._kickResume();
+      }
+    })().finally(() => { this._decodePromise = null; });
+    return this._decodePromise;
   }
   // 扫描采样头部静音：返回起播偏移（秒）
   hqFirstVoice(buf) {
@@ -336,7 +385,8 @@ export class GameAudio {
   }
   // BUILD 67.8 枪声后期配置（audioVer 53）：干净低架 + 按口径的 60–110Hz 短促低频瞬态 + 12–19% 湿声卷积发送
   _gunFxCfg(kind, id) {
-    if (id === 'ax338') return { shelf: 2.8, lowDup: 0.30, lowLp: 185, punchType: 'triangle', punchF0: 88, punchF1: 52, punchDur: 0.22, punch: 0.46, verb: 0.19, tail: 0.26, tailRate: 0.74, tailLp: 1050, tailDur: 0.78 };
+    // BUILD 67.9：AX-338 专属加强 — 更厚低频重击（86→48Hz / 0.34s）+ 更长低通余震 + 更高混响发送 + 三段远场长回声（见 _axLongTailLayer）
+    if (id === 'ax338') return { shelf: 3.4, lowDup: 0.40, lowLp: 165, punchType: 'triangle', punchF0: 86, punchF1: 48, punchDur: 0.34, punch: 0.64, verb: 0.24, tail: 0.44, tailRate: 0.68, tailLp: 980, tailDur: 1.45 };
     if (id === 'm890' || id === 'aa12') return { shelf: 2.6, lowDup: 0.30, lowLp: 190, punchType: 'triangle', punchF0: 94, punchF1: 56, punchDur: 0.18, punch: id === 'aa12' ? 0.36 : 0.38, verb: 0.17, tail: 0.27, tailRate: 0.76, tailLp: 1100, tailDur: 0.64 };
     if (id === 'vx47' || kind === 'rifle') return { shelf: 2.2, lowDup: 0.24, lowLp: 195, punchType: 'sine', punchF0: 98, punchF1: 62, punchDur: 0.115, punch: 0.27, verb: 0.155, tail: 0.24, tailRate: 0.78, tailLp: 1150, tailDur: 0.55 };
     if (id === 'mp9' || kind === 'smg') return { shelf: 1.5, lowDup: 0.16, lowLp: 200, punchType: 'sine', punchF0: 104, punchF1: 70, punchDur: 0.064, punch: 0.16, verb: 0.13, tail: 0.18, tailRate: 0.82, tailLp: 1300, tailDur: 0.40 };
@@ -358,10 +408,10 @@ export class GameAudio {
       const hp = c.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 2300; hp.Q.value = 0.7;
       const bp = c.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.setValueAtTime(5200, t0); bp.frequency.exponentialRampToValueAtTime(3400, t0 + 0.04); bp.Q.value = 1.0;
       const g = c.createGain(); const t = t0 + 0.004;
-      g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(Math.max(0.001, 0.20 * gain), t + 0.0015); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.042);
+      g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(Math.max(0.001, 0.27 * gain), t + 0.0015); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.046);
       s.connect(hp); hp.connect(bp); bp.connect(g); g.connect(out);
-      if (wetIn) { const ws = c.createGain(); ws.gain.value = 0.35 * gain; g.connect(ws); ws.connect(wetIn); }
-      s.start(t, Math.random() * 1.4, 0.055);
+      if (wetIn) { const ws = c.createGain(); ws.gain.value = 0.42 * gain; g.connect(ws); ws.connect(wetIn); }
+      s.start(t, Math.random() * 1.4, 0.060);
     }
     // 2) air-tear whine：随距离衰减的呼啸尾音，带通 3000 → 520Hz
     {
@@ -369,24 +419,49 @@ export class GameAudio {
       const hp = c.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 300; hp.Q.value = 0.6;
       const bp = c.createBiquadFilter(); bp.type = 'bandpass'; bp.Q.value = 2.3;
       const t = t0 + 0.016;
-      bp.frequency.setValueAtTime(3000, t); bp.frequency.exponentialRampToValueAtTime(520, t + 0.56);
-      const g = c.createGain(); const pk = Math.max(0.001, 0.17 * gain);
-      g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(pk, t + 0.022); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.62);
+      bp.frequency.setValueAtTime(3100, t); bp.frequency.exponentialRampToValueAtTime(430, t + 0.84);
+      const g = c.createGain(); const pk = Math.max(0.001, 0.23 * gain);
+      g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(pk, t + 0.024); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.92);
       s.connect(hp); hp.connect(bp); bp.connect(g); g.connect(out);
-      if (wetIn) { const ws = c.createGain(); ws.gain.value = 0.55 * gain; g.connect(ws); ws.connect(wetIn); }
-      s.start(t, Math.random() * 1.0); s.stop(t + 0.66);
+      if (wetIn) { const ws = c.createGain(); ws.gain.value = 0.62 * gain; g.connect(ws); ws.connect(wetIn); }
+      s.start(t, Math.random() * 1.0); s.stop(t + 0.96);
     }
     // 3) 远场滚动回响：延迟 0.19s，低带通 1400→450Hz 的轻微余浪
     {
       const s = c.createBufferSource(); s.buffer = nb; s.loop = true;
-      const bp = c.createBiquadFilter(); bp.type = 'bandpass'; bp.Q.value = 0.8; bp.frequency.setValueAtTime(1400, t0 + 0.19); bp.frequency.exponentialRampToValueAtTime(450, t0 + 0.62);
-      const g = c.createGain(); const t = t0 + 0.19, pk = Math.max(0.0008, 0.062 * gain);
-      g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(pk, t + 0.06); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.55);
+      const bp = c.createBiquadFilter(); bp.type = 'bandpass'; bp.Q.value = 0.75; bp.frequency.setValueAtTime(1500, t0 + 0.19); bp.frequency.exponentialRampToValueAtTime(340, t0 + 1.15);
+      const g = c.createGain(); const t = t0 + 0.19, pk = Math.max(0.0008, 0.078 * gain);
+      g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(pk, t + 0.08); g.gain.exponentialRampToValueAtTime(0.0001, t + 1.18);
       s.connect(bp); bp.connect(g); g.connect(out);
-      if (wetIn) { const ws = c.createGain(); ws.gain.value = 0.45 * gain; g.connect(ws); ws.connect(wetIn); }
-      s.start(t, Math.random() * 1.0); s.stop(t + 0.62);
+      if (wetIn) { const ws = c.createGain(); ws.gain.value = 0.52 * gain; g.connect(ws); ws.connect(wetIn); }
+      s.start(t, Math.random() * 1.0); s.stop(t + 1.24);
     }
     this.__sampleStats.axCrackPlayed++;
+  }
+  // BUILD 67.9：AX-338 远场海港/仓库长回声 — 直接复用真实狙击枪采样做三段降速低通延迟（非新噪声层），左右微展宽并送入卷积混响，尾音延长至约 2.7s+
+  _axLongTailLayer(c, t0, gain, buf, off, rate, gbus, pan, wetIn, wetMul) {
+    const echoes = [
+      { dt: 0.18, rate: 0.74, lp: 1150, hp: 110, gain: 0.28, dur: 1.60, pan: -0.18, wet: 0.55 },
+      { dt: 0.42, rate: 0.62, lp: 780, hp: 90, gain: 0.19, dur: 2.05, pan: 0.22, wet: 0.62 },
+      { dt: 0.72, rate: 0.52, lp: 520, hp: 75, gain: 0.12, dur: 2.30, pan: -0.08, wet: 0.68 },
+    ];
+    for (const e of echoes) {
+      const t = t0 + e.dt;
+      const s = c.createBufferSource(); s.buffer = buf; s.playbackRate.value = rate * e.rate;
+      const lp = c.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = e.lp; lp.Q.value = 0.45;
+      const hp = c.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = e.hp; hp.Q.value = 0.5;
+      const g = c.createGain(); const peak = Math.max(0.0002, gain * e.gain);
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.linearRampToValueAtTime(peak, t + 0.035);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + e.dur);
+      s.connect(lp); lp.connect(hp); hp.connect(g);
+      let tailDest = gbus;
+      if (c.createStereoPanner) { const sp = c.createStereoPanner(); sp.pan.value = e.pan; sp.connect(gbus); tailDest = sp; }
+      g.connect(tailDest);
+      const startOff = (off > 0 && off < buf.duration - 0.08) ? off : (Math.random() * 0.02);
+      s.start(t, startOff); s.stop(t + e.dur + 0.05);
+      if (wetIn) { const send = c.createGain(); send.gain.value = e.wet * wetMul; g.connect(send); send.connect(wetIn); }
+    }
   }
   _playGunSample(name, buf, off, gain, rate, pan, kind, id) {
     const c = this.ctx, t0 = c.currentTime;
@@ -442,25 +517,31 @@ export class GameAudio {
       const send = c.createGain(); send.gain.value = gain * fx.verb * wetMul;
       g.connect(send); send.connect(wetIn);
     }
-    // 6) AX-338 专属电影感破风/音爆尾音
-    if (id === 'ax338') this._axCrackLayer(c, t0, gain, out, wetIn);
+    // 6) AX-338 专属电影感破风/音爆尾音 + 远场长回声（BUILD 67.9 加强响度与尾音）
+    if (id === 'ax338') { this._axCrackLayer(c, t0, gain, out, wetIn); this._axLongTailLayer(c, t0, gain, buf, off, rate, gbus, pan, wetIn, wetMul); }
   }
   gun(id, vol = 1) {
     const kind = this.gunKind[id] || 'rifle';
     const arr = this.gunMap[id] || this.gunMap.k50;
     const n = arr[(Math.random() * arr.length) | 0];
     // v53 采样已压到 -1.5 dBFS 峰值并做过降噪，这里以 ~+2.2 dB 补偿恢复听感响度（总线压缩/限幅兜底）
-    const gainMap = { k50: 1.34, mp9: 1.30, m890: 1.42, vx47: 1.40, ax338: 1.52, aa12: 1.36 };
+    // BUILD 67.9：AX-338 主体增益 1.52→2.75（约 +5.1 dB 驱动），经枪声/总线压缩与限幅器稳定压限，单发更响更厚且峰值仍 ≤ -1 dBFS
+    const gainMap = { k50: 1.34, mp9: 1.30, m890: 1.42, vx47: 1.40, ax338: 2.75, aa12: 1.36 };
     const gain = (gainMap[id] ?? 1.30) * vol;
     const rate = 0.95 + Math.random() * 0.09;             // 随机 ±4.5% 音高变化，连发不黏
     const pan = (Math.random() - 0.5) * 0.04;
     const buf = this.buffers[n];
-    if (this.ready && buf) {
+    if (this.ctx && buf) {
       this._kickResume();
       this._playGunSample(n, buf, this.audioOff[n] || 0, gain, rate, pan, kind, id);
       this.__sampleStats.played++; this.__sampleStats.lastGun = id; this.__sampleStats.lastGunSample = n;
+    } else if (!this._decodeDone && (this.raw || this._decodePromise)) {
+      // BUILD 67.9：解码尚未完成时触发补解码，绝不在首次打开时退回合成“滚木”枪声
+      if (this.raw && this.ctx) { try { this._ensureDecoded(); } catch (e) { } }
+      this.__sampleStats.pending = (this.__sampleStats.pending || 0) + 1;
+      this._kickResume();
     } else {
-      // 仅采样丢失时回退（正常永远不触发）
+      // 仅采样确实缺失/损坏时回退（正常路径不应触发）
       this.__sampleStats.fallback++;
       this.__sampleStats.fallbackByKind[kind] = (this.__sampleStats.fallbackByKind[kind] || 0) + 1;
       this.origShot(kind, gain, pan, 0, this.gunBus || this.sfx);

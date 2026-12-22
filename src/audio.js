@@ -169,14 +169,14 @@ export class GameAudio {
       const conv = this.verbConv = c.createConvolver(); conv.buffer = open.ir; conv.normalize = true;
       const vin = this.verbIn = c.createGain(); vin.gain.value = 1.0;
       const hpf = c.createBiquadFilter(); hpf.type = 'highpass'; hpf.frequency.value = 190; hpf.Q.value = 0.5;
-      const lpf = c.createBiquadFilter(); lpf.type = 'lowpass'; lpf.frequency.value = 5600; lpf.Q.value = 0.45;
+      const lpf = c.createBiquadFilter(); lpf.type = 'lowpass'; lpf.frequency.value = 6400; lpf.Q.value = 0.45;
       const vout = this.verbOut = c.createGain(); vout.gain.value = 1.0;
       vin.connect(hpf); hpf.connect(lpf); lpf.connect(conv); conv.connect(vout); vout.connect(this.master);
       const room = mkIR(0.78, { hpA: 0.038, lpA: 0.25, pow: 2.1, decay: 7.0, taps: [[0.006,0.36,0.003],[0.011,0.30,0.003],[0.017,0.24,0.003],[0.024,0.20,0.003],[0.033,0.16,0.004],[0.044,0.12,0.004],[0.057,0.09,0.004]] });
       const convR = this.verbConvRoom = c.createConvolver(); convR.buffer = room.ir; convR.normalize = true;
       const vinR = this.verbInRoom = c.createGain(); vinR.gain.value = 1.0;
       const hpfR = c.createBiquadFilter(); hpfR.type = 'highpass'; hpfR.frequency.value = 140; hpfR.Q.value = 0.5;
-      const lpfR = c.createBiquadFilter(); lpfR.type = 'lowpass'; lpfR.frequency.value = 3600; lpfR.Q.value = 0.45;
+      const lpfR = c.createBiquadFilter(); lpfR.type = 'lowpass'; lpfR.frequency.value = 4000; lpfR.Q.value = 0.45;
       const voutR = this.verbOutRoom = c.createGain(); voutR.gain.value = 1.0;
       vinR.connect(hpfR); hpfR.connect(lpfR); lpfR.connect(convR); convR.connect(voutR); voutR.connect(this.master);
       this.irInfo = { sr, open: { dur: open.dur, len: open.len }, room: { dur: room.dur, len: room.len } };
@@ -187,7 +187,7 @@ export class GameAudio {
       for (let ch = 0; ch < 2; ch++) { const d = nb.getChannelData(ch); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1; }
       this._noiseBuf = nb;
     }
-    window.__gunAudio = { ver: this.audioVer, ir: this.irInfo, limiterKnee: limKnee, limiterCeiling: limCeil, limiterCeilingDb: +(20 * Math.log10(limCeil)).toFixed(2), gunComp: { threshold: gunComp.threshold.value, ratio: gunComp.ratio.value }, masterComp: { threshold: comp.threshold.value, ratio: comp.ratio.value }, makeup: makeup.gain.value, wetRange: [0.13, 0.24], ax338Gain: 2.75, ax338TailMs: 3020, axEchoes: 3 };
+    window.__gunAudio = { ver: this.audioVer, ir: this.irInfo, limiterKnee: limKnee, limiterCeiling: limCeil, limiterCeilingDb: +(20 * Math.log10(limCeil)).toFixed(2), gunComp: { threshold: gunComp.threshold.value, ratio: gunComp.ratio.value }, masterComp: { threshold: comp.threshold.value, ratio: comp.ratio.value }, makeup: makeup.gain.value, wetRange: [0.13, 0.24], ax338Gain: 2.75, ax338TailMs: 3020, axEchoes: 3, clarity: 'presence-air-snap-v1' };
     this._applyBusVolumes(true);
     window.__audioCtxBuilt = true;
   }
@@ -385,12 +385,14 @@ export class GameAudio {
   }
   // BUILD 67.8 枪声后期配置（audioVer 53）：干净低架 + 按口径的 60–110Hz 短促低频瞬态 + 12–19% 湿声卷积发送
   _gunFxCfg(kind, id) {
-    // BUILD 67.9：AX-338 专属加强 — 更厚低频重击（86→48Hz / 0.34s）+ 更长低通余震 + 更高混响发送 + 三段远场长回声（见 _axLongTailLayer）
-    if (id === 'ax338') return { shelf: 3.4, lowDup: 0.40, lowLp: 165, punchType: 'triangle', punchF0: 86, punchF1: 48, punchDur: 0.34, punch: 0.64, verb: 0.24, tail: 0.44, tailRate: 0.68, tailLp: 980, tailDur: 1.45 };
-    if (id === 'm890' || id === 'aa12') return { shelf: 2.6, lowDup: 0.30, lowLp: 190, punchType: 'triangle', punchF0: 94, punchF1: 56, punchDur: 0.18, punch: id === 'aa12' ? 0.36 : 0.38, verb: 0.17, tail: 0.27, tailRate: 0.76, tailLp: 1100, tailDur: 0.64 };
-    if (id === 'vx47' || kind === 'rifle') return { shelf: 2.2, lowDup: 0.24, lowLp: 195, punchType: 'sine', punchF0: 98, punchF1: 62, punchDur: 0.115, punch: 0.27, verb: 0.155, tail: 0.24, tailRate: 0.78, tailLp: 1150, tailDur: 0.55 };
-    if (id === 'mp9' || kind === 'smg') return { shelf: 1.5, lowDup: 0.16, lowLp: 200, punchType: 'sine', punchF0: 104, punchF1: 70, punchDur: 0.064, punch: 0.16, verb: 0.13, tail: 0.18, tailRate: 0.82, tailLp: 1300, tailDur: 0.40 };
-    return { shelf: 1.7, lowDup: 0.17, lowLp: 205, punchType: 'sine', punchF0: 108, punchF1: 72, punchDur: 0.072, punch: 0.19, verb: 0.135, tail: 0.19, tailRate: 0.82, tailLp: 1300, tailDur: 0.42 };
+    // BUILD 67.9 微调（版本号不变）：在既有厚重低频/混响/AX 长尾全部保留的前提下，加「通透感」三件套
+    //   mud：~320Hz 箱音/木头中低频轻挖；pres：2.7–3.2kHz 高架恢复金属存在感；air：5.4–5.6kHz 气感小峰；
+    //   snap：从同一干净采样派生的高通瞬态层（2.5–3.0kHz，短包络 0.095–0.14s），补金属脆响与枪口爆裂感，不引入底噪。
+    if (id === 'ax338') return { shelf: 3.4, lowDup: 0.40, lowLp: 165, punchType: 'triangle', punchF0: 86, punchF1: 48, punchDur: 0.34, punch: 0.64, verb: 0.24, tail: 0.44, tailRate: 0.68, tailLp: 980, tailDur: 1.45, mud: 1.4, mudHz: 300, pres: 2.2, presHz: 2800, airEq: 1.2, airHz: 5400, snap: 0.12, snapHp: 2700, snapPeak: 1.2, snapDur: 0.14 };
+    if (id === 'm890' || id === 'aa12') return { shelf: 2.6, lowDup: 0.30, lowLp: 190, punchType: 'triangle', punchF0: 94, punchF1: 56, punchDur: 0.18, punch: id === 'aa12' ? 0.36 : 0.38, verb: 0.17, tail: 0.27, tailRate: 0.76, tailLp: 1100, tailDur: 0.64, mud: 1.6, mudHz: 310, pres: 2.5, presHz: 2700, airEq: 1.4, airHz: 5300, snap: 0.14, snapHp: 2500, snapPeak: 1.4, snapDur: 0.12 };
+    if (id === 'vx47' || kind === 'rifle') return { shelf: 2.2, lowDup: 0.24, lowLp: 195, punchType: 'sine', punchF0: 98, punchF1: 62, punchDur: 0.115, punch: 0.27, verb: 0.155, tail: 0.24, tailRate: 0.78, tailLp: 1150, tailDur: 0.55, mud: 1.8, mudHz: 320, pres: 2.8, presHz: 2900, airEq: 1.5, airHz: 5400, snap: 0.16, snapHp: 2800, snapPeak: 1.5, snapDur: 0.11 };
+    if (id === 'mp9' || kind === 'smg') return { shelf: 1.5, lowDup: 0.16, lowLp: 200, punchType: 'sine', punchF0: 104, punchF1: 70, punchDur: 0.064, punch: 0.16, verb: 0.13, tail: 0.18, tailRate: 0.82, tailLp: 1300, tailDur: 0.40, mud: 1.4, mudHz: 330, pres: 2.4, presHz: 3200, airEq: 1.3, airHz: 5600, snap: 0.14, snapHp: 3000, snapPeak: 1.3, snapDur: 0.095 };
+    return { shelf: 1.7, lowDup: 0.17, lowLp: 205, punchType: 'sine', punchF0: 108, punchF1: 72, punchDur: 0.072, punch: 0.19, verb: 0.135, tail: 0.19, tailRate: 0.82, tailLp: 1300, tailDur: 0.42, mud: 1.4, mudHz: 330, pres: 2.4, presHz: 3200, airEq: 1.3, airHz: 5600, snap: 0.14, snapHp: 3000, snapPeak: 1.3, snapDur: 0.095 };
   }
   _gunVerbIn() {
     const room = this.rainShelter > 0.45 && this.verbInRoom;
@@ -472,12 +474,40 @@ export class GameAudio {
     const out = panner || gbus;
     const wetIn = this._gunVerbIn();
     const wetMul = wetIn === this.verbInRoom ? 1.15 : 1.0;
-    // 1) 原采样主体 → 温和 low-shelf（不再堆 8–11dB 轰头低架） → 音量 → 声像/枪声总线
+    // 1) 原采样主体 → 温和 low-shelf → 中低频箱音削减(peaking) → 存在感高架 + 空气感小峰 → 音量 → 声像/枪声总线
     const s = c.createBufferSource(); s.buffer = buf; s.playbackRate.value = rate;
     const shelf = c.createBiquadFilter(); shelf.type = 'lowshelf'; shelf.frequency.value = 140; shelf.gain.value = fx.shelf;
     const g = c.createGain(); g.gain.value = gain;
-    s.connect(shelf); shelf.connect(g); g.connect(out);
+    s.connect(shelf);
+    let lastNode = shelf;
+    if (fx.mud > 0) {
+      const mud = c.createBiquadFilter(); mud.type = 'peaking'; mud.frequency.value = fx.mudHz || 320; mud.Q.value = 0.85; mud.gain.value = -fx.mud;
+      lastNode.connect(mud); lastNode = mud;
+    }
+    if (fx.pres > 0) {
+      const pres = c.createBiquadFilter(); pres.type = 'highshelf'; pres.frequency.value = fx.presHz || 3000; pres.gain.value = fx.pres;
+      lastNode.connect(pres); lastNode = pres;
+    }
+    if (fx.airEq > 0) {
+      const air = c.createBiquadFilter(); air.type = 'peaking'; air.frequency.value = fx.airHz || 5400; air.Q.value = 0.8; air.gain.value = fx.airEq;
+      lastNode.connect(air); lastNode = air;
+    }
+    lastNode.connect(g); g.connect(out);
     if (off > 0 && off < buf.duration - 0.02) s.start(t0, off); else s.start(t0);
+    // 1b) 通透瞬态层：同一采样经 2.5–3.0kHz 高通 + 5.4kHz 空气峰，只保留前 100–160ms 包络 → 金属脆响/枪口爆裂感
+    if (fx.snap > 0) {
+      const s3 = c.createBufferSource(); s3.buffer = buf; s3.playbackRate.value = rate * 1.008;
+      const hp3 = c.createBiquadFilter(); hp3.type = 'highpass'; hp3.frequency.value = fx.snapHp || 2800; hp3.Q.value = 0.65;
+      const pk3 = c.createBiquadFilter(); pk3.type = 'peaking'; pk3.frequency.value = fx.airHz || 5400; pk3.Q.value = 0.8; pk3.gain.value = fx.snapPeak || 2.5;
+      const g3 = c.createGain(); const snT = t0 + 0.0012, peak3 = Math.max(0.0002, gain * fx.snap);
+      g3.gain.setValueAtTime(0.0001, t0);
+      g3.gain.linearRampToValueAtTime(peak3, snT + 0.003);
+      g3.gain.exponentialRampToValueAtTime(0.0001, t0 + (fx.snapDur || 0.12));
+      s3.connect(hp3); hp3.connect(pk3); pk3.connect(g3); g3.connect(out);
+      const off3 = off || 0;
+      if (off3 > 0 && off3 < buf.duration - 0.02) s3.start(t0, off3); else s3.start(t0);
+      s3.stop(t0 + (fx.snapDur || 0.12) + 0.04);
+    }
     // 2) 同采样低通低频层（减量，只补采样自身胸腔感）
     if (fx.lowDup > 0) {
       const s2 = c.createBufferSource(); s2.buffer = buf; s2.playbackRate.value = rate * 0.95;
@@ -526,7 +556,7 @@ export class GameAudio {
     const n = arr[(Math.random() * arr.length) | 0];
     // v53 采样已压到 -1.5 dBFS 峰值并做过降噪，这里以 ~+2.2 dB 补偿恢复听感响度（总线压缩/限幅兜底）
     // BUILD 67.9：AX-338 主体增益 1.52→2.75（约 +5.1 dB 驱动），经枪声/总线压缩与限幅器稳定压限，单发更响更厚且峰值仍 ≤ -1 dBFS
-    const gainMap = { k50: 1.34, mp9: 1.30, m890: 1.42, vx47: 1.40, ax338: 2.75, aa12: 1.36 };
+    const gainMap = { k50: 1.40, mp9: 1.40, m890: 1.50, vx47: 1.48, ax338: 2.75, aa12: 1.44 };
     const gain = (gainMap[id] ?? 1.30) * vol;
     const rate = 0.95 + Math.random() * 0.09;             // 随机 ±4.5% 音高变化，连发不黏
     const pan = (Math.random() - 0.5) * 0.04;

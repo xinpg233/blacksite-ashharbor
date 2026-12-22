@@ -1558,9 +1558,9 @@ function startReload() {
   if (id === 'm890') {
     // Remington 870 管状弹仓：逐发装填，每发有独立插入动作/音效，支持装填中途按开火打断；仅空仓最后泵动护木上膛
     const need = Math.min(cap - a.mag, a.reserve);
-    // BUILD 67.9：全枪初始换弹放慢约 1/3，M890 逐发装填节拍同步放慢（0.36→0.42s/发，空仓泵动 0.56→0.64s）
-    const shellDur = Math.max(0.42, Math.min(0.62, dur / Math.max(1, need)));
-    const pumpDur = empty ? 0.64 : 0;
+    // BUILD 67.9 微调（版本号不变）：保留比 B67.8 略慢的节奏，但收紧拖沓感 — M890 约 0.375s/发，空仓泵动 0.58s（总时长 4.12→3.70s）
+    const shellDur = Math.max(0.37, Math.min(0.58, dur / Math.max(1, need)));
+    const pumpDur = empty ? 0.58 : 0;
     const shellTotal = need * shellDur;
     combat.reload = { t: 0, dur: shellTotal + (empty ? pumpDur + 0.12 : 0), id, kind: 'shell', empty, need, shellDur, loaded: 0,
       pumpAt: empty ? shellTotal : null, pumpDur, pumpSfx: false };
@@ -4654,7 +4654,7 @@ async function boot() {
     if (params.get('autostart') === '1') { try { audio.unlock(); } catch (e) { } startGame(); }
     else if (params.get('skipintro') !== '1') { startOpening(); }
     if (FREEZE) { try { stepGame(0.016, performance.now()); } catch (e) { console.error(e); } }
-    window.__build = 'BUILD 67.9'; window.__renderDebug = { viewmodelLayer: 2, worldLayer: 0, depthClearBetween: true, viewmodelPostProcessed: false, viewmodelPostProcessedNote: 'viewmodel overlay after DoF/SSAO/SSR/grade (always sharp, never clips on walls)', build67: true, build675: true, build6775: true, build678: true, build679: true, gunAudioVer: 53, gyroInvertY: true, settingsSidebar: true, reloadScale: 1.32 };
+    window.__build = 'BUILD 67.9'; window.__renderDebug = { viewmodelLayer: 2, worldLayer: 0, depthClearBetween: true, viewmodelPostProcessed: false, viewmodelPostProcessedNote: 'viewmodel overlay after DoF/SSAO/SSR/grade (always sharp, never clips on walls)', build67: true, build675: true, build6775: true, build678: true, build679: true, gunAudioVer: 53, gyroInvertY: true, settingsSidebar: true, reloadScale: 1.15, reloadSnappier: true, gunClarity: 'presence-air-snap-v1' };
     window.__ready = true;
     // 调试 / 自动化接口
     window.__game = {

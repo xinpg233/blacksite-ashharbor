@@ -274,3 +274,9 @@ and if a mech_* buffer fails to fetch/decode mech() falls back to the existing s
   (160 kbps MP3, peaks kept below -0.3 dBFS) so reload foley is audible over rain/music on phone
   speakers; tap / reloadDone / equip now also route to these real CC0 samples instead of the old
   synthetic cues. Fetch retry + fallback map retained if an external sample fails to load.
+
+
+=== BUILD 67.8 / audioVer 53 枪声听感精修（同一批 12 条枪声采样，无新增外部音源）===
+- 12 条枪声（pistol_1/2, smg_1/2, rifle_1/2, shotgun_1/2, sniper_1/2, enemy_1/2）由 _audio_work/process_gun_v53.py 统一重处理：35Hz 二阶高通、10kHz -3.5dB 高架 + 13kHz 二阶低通、轻度 STFT 谱门降噪（1.35 过减 / -18dB 底限 / 3x3 平滑）、1ms/12ms 淡入淡出、峰值归一并校验解码后 ≤ -1.4dBFS，192kbps MP3 重编码。
+- 低频瞬态、双程序化卷积混响 IR（户外海港 2.25s / 03号仓室内 0.78s）、AX-338 破风层均在运行时由 Web Audio 程序合成，无额外下载文件。
+- 20 条 mech_*.mp3 与 reload_clips.js 保持 BUILD 67.75 已验收版本不变。

@@ -781,7 +781,7 @@ export async function buildWorld(renderer, scene, opts = {}) {
   const detailNames = ['fern_02','weed_plant_02','shrub_03','nettle_plant','exterior_aircon_unit','trashbag','old_tyre','planter_box_01'];
   onProgress({ stage: 'sky', p: 0.04 });
   const hdrPromise = new RGBELoader().loadAsync('./assets/hdri/sky.hdr');
-  const skyTexPromise = new THREE.TextureLoader().loadAsync('./assets/tex/sky_overcast.jpg?v=67.9');
+  const skyTexPromise = new THREE.TextureLoader().loadAsync('./assets/tex/sky_overcast.jpg?v=68.0');
   const hdTex = opts.hdTex ?? !isMobile;
   const texPromise = loadTexMaps(renderer, (p) => onProgress({ stage: 'textures', p: 0.06 + p * 0.28 }), hdTex);
   const protoPromise = (async () => {
@@ -5780,5 +5780,10 @@ export async function buildWorld(renderer, scene, opts = {}) {
   }
 
   onProgress({ stage: 'map', p: 0.9 });
-  return { colliders, fineColliders, mapRects, spawnPoints, districts: DISTRICTS, sun, hemi, fill, rim, dust, lampLights, lampDefs, update, setQuality, districtAt, sunDir: SUN_DIR, FOG_COLOR, triCount, staticChunkCount, instChunkCount, protoPrimCount, rawProtoPrimCount, mergedProtoCount, mats: M, puddleMat, rippleTex, ssrMaskTex, wetFieldTex: M._wetFieldTex, ssrMaskHalf: 160, outerSeaMat, puddleAt, wetFieldAt, waterBulletImpact, isSheltered, roofZones, puddleShapes, rippleA, rippleB, setViewportH, waterDebug, lampRefPos, get facadeDebug() { return { ...facadeAudit, decalAutoFitted, decalLastText }; }, get quality() { return _quality; }, get waveTex() { return waveSim && waveSim.ready ? waveSim.cur.texture : null; }, get waterLocalRippleDebug() { return { ripples: bulletRippleState.map(b => ({ x: +b.x.toFixed(2), z: +b.z.toFixed(2), age: +b.age.toFixed(2), life: b.life, r: +b.r.toFixed(2), a: +b.a.toFixed(2) })), radiusMax: 1.8 }; }, setColliderDebug, warmWave, get colliderDebug() { return colliderDebugGroup; }, get waveRect() { return waveSim ? { cx: waveSim.cx, cz: waveSim.cz, half: waveSim.half, size: waveSim.size, byteMode: !!waveSim.byteMode } : null; }, queueWaveImpulse, get waveSimInfo() { return waveSim ? { size: waveSim.size, impulses: waveSim.impulses, frames: waveSim.frames, half: waveSim.half } : null; } };
+  // BUILD 68：旧世界卸载钩子（只释放 buildWorld 闭包内未挂在场景树上的 waveSim RT/材质与阴影贴图；不改变 67.9 视觉与碰撞）
+  function dispose() {
+    try { if (waveSim) { waveSim.rtA.dispose(); waveSim.rtB.dispose(); waveSim.mat.dispose(); waveSim = null; } } catch (e) { }
+    try { if (sun && sun.shadow && sun.shadow.map) { sun.shadow.map.dispose(); sun.shadow.map = null; } } catch (e) { }
+  }
+  return { colliders, fineColliders, mapRects, spawnPoints, districts: DISTRICTS, sun, hemi, fill, rim, dust, lampLights, lampDefs, update, setQuality, districtAt, sunDir: SUN_DIR, FOG_COLOR, triCount, staticChunkCount, instChunkCount, protoPrimCount, rawProtoPrimCount, mergedProtoCount, mats: M, puddleMat, rippleTex, ssrMaskTex, wetFieldTex: M._wetFieldTex, ssrMaskHalf: 160, outerSeaMat, puddleAt, wetFieldAt, waterBulletImpact, isSheltered, roofZones, puddleShapes, rippleA, rippleB, setViewportH, waterDebug, lampRefPos, get facadeDebug() { return { ...facadeAudit, decalAutoFitted, decalLastText }; }, get quality() { return _quality; }, get waveTex() { return waveSim && waveSim.ready ? waveSim.cur.texture : null; }, get waterLocalRippleDebug() { return { ripples: bulletRippleState.map(b => ({ x: +b.x.toFixed(2), z: +b.z.toFixed(2), age: +b.age.toFixed(2), life: b.life, r: +b.r.toFixed(2), a: +b.a.toFixed(2) })), radiusMax: 1.8 }; }, setColliderDebug, warmWave, get colliderDebug() { return colliderDebugGroup; }, get waveRect() { return waveSim ? { cx: waveSim.cx, cz: waveSim.cz, half: waveSim.half, size: waveSim.size, byteMode: !!waveSim.byteMode } : null; }, queueWaveImpulse, get waveSimInfo() { return waveSim ? { size: waveSim.size, impulses: waveSim.impulses, frames: waveSim.frames, half: waveSim.half } : null; }, dispose };
 }

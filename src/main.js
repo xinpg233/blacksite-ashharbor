@@ -17,6 +17,10 @@ import { PlayerModel } from 'app/player';
 import { EnemySystem, ENEMY_TYPES, raycastWorld, raycastWorldHit, raySphere, colliderOverlapCircle } from 'app/enemies';
 import { GameAudio } from 'app/audio';
 import { ACTIONS, TOUCH_ACT, TOUCH_HUD, DEFAULT_SETTINGS, DEFAULT_KEYS, ADS_WEAPONS, loadSettings, saveSettings, keyLabel, keyShort, bindAction, actionHasCode, adsModeFor, defaultTouchBtns, exportSettingsCode, exportSettingsJson, importSettingsText, getSettingsLoadInfo } from 'app/settings';
+import { WorldLifecycle } from './act1/world_lifecycle.js?v=68.0';
+import { buildAct1World } from './act1/act1_world.js?v=68.0';
+import { applyEmberSeed } from './act1/ember_seed.js?v=68.0';
+import { pointInRect } from './act1/map_gen.js?v=68.0';
 
 const $ = (id) => document.getElementById(id);
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -112,6 +116,10 @@ const weapons = new WeaponView(renderer);
 const playerModel = new PlayerModel();
 const audio = new GameAudio();
 let world = null, enemies = null;
+const worldLifecycle = new WorldLifecycle(scene, renderer);
+const INITIAL_WORLD_MODE = params.get('mode') === 'legacy' ? 'legacy' : 'act1';
+let worldMode = INITIAL_WORLD_MODE;
+let act1Runtime = null;
 
 // ---- 后期处理 ----
 const GradeShader = {
@@ -613,6 +621,25 @@ const ScopeOpticsShader = {
     }`,
 };
 
+let _fbMaskTex = null, _fbWaveTex = null, _fbWetTex = null, _fbZeroRip = null;
+function bindWorldPassUniforms(w) {
+  if (!ssaoPass) return;
+  if (!_fbMaskTex) { const t = new THREE.DataTexture(new Uint8Array([0, 0, 0, 255]), 1, 1); t.needsUpdate = true; _fbMaskTex = t; }
+  if (!_fbWaveTex) { const t = new THREE.DataTexture(new Uint8Array([0, 0, 0, 0]), 1, 1); t.needsUpdate = true; _fbWaveTex = t; }
+  if (!_fbWetTex) { const t = new THREE.DataTexture(new Uint8Array([0, 0, 0, 255]), 1, 1); t.needsUpdate = true; _fbWetTex = t; }
+  if (!_fbZeroRip) _fbZeroRip = new Float32Array(28 * 4);
+  if (w && w.ssrMaskTex) { ssaoPass.uniforms.tSSRMask.value = w.ssrMaskTex; ssaoPass.uniforms.ssrMaskHalf.value = w.ssrMaskHalf || 160; }
+  else { ssaoPass.uniforms.tSSRMask.value = _fbMaskTex; }
+  if (w && w.waveTex) { ssaoPass.uniforms.tWave.value = w.waveTex; const wr = w.waveRect; if (wr) { ssaoPass.uniforms.uWaveRect.value.set(wr.cx - wr.half, wr.cz - wr.half, wr.half * 2, 0); ssaoPass.uniforms.uWaveTexel.value = 1 / wr.size; ssaoPass.uniforms.uWaveGain.value = 1.05 * (wr.size / 256); ssaoPass.uniforms.uWaveDecode.value = wr.byteMode ? 4.0 : 1.0; ssaoPass.uniforms.uWaveBias.value = wr.byteMode ? 0.5 : 0.0; } }
+  else { ssaoPass.uniforms.tWave.value = _fbWaveTex; }
+  if (w && w.wetFieldTex) ssaoPass.uniforms.tWetField.value = w.wetFieldTex; else ssaoPass.uniforms.tWetField.value = _fbWetTex;
+  if (w && w.rippleA && w.rippleB) { ssaoPass.uniforms.uRipA.value = w.rippleA; ssaoPass.uniforms.uRipB.value = w.rippleB; }
+  else { ssaoPass.uniforms.uRipA.value = _fbZeroRip; ssaoPass.uniforms.uRipB.value = _fbZeroRip; }
+  const lp = new Float32Array(32); const src = (w && w.lampRefPos) || [];
+  for (let i = 0; i < Math.min(8, src.length); i++) { lp[i * 4] = src[i][0]; lp[i * 4 + 1] = src[i][1]; lp[i * 4 + 2] = src[i][2]; lp[i * 4 + 3] = 1; }
+  ssaoPass.uniforms.uLampPos.value = lp;
+}
+
 function setupComposer() {
   // BUILD 50：电影档开 4x MSAA（触屏端所有档位保持 MSAA）；中/高画质桌面不强制 MSAA，避免无谓性能回退
   const msaa = renderer.capabilities.isWebGL2 ? Math.max(0, Math.min(4, renderer.capabilities.maxSamples || 0)) * ((IS_TOUCH || settings.quality === 'cinematic') ? 1 : 0) : 0;
@@ -637,15 +664,8 @@ function setupComposer() {
   composer.addPass(dofCopyPass);
   ssaoPass = new ShaderPass(SSAOShader);
   ssaoPass.material.extensions = { derivatives: true };
-  // BUILD 49：绑定世界空间反射遮罩（积水/井盖/油渍）；无世界纹理时用 1×1 黑纹理兜底
-  if (world && world.ssrMaskTex) { ssaoPass.uniforms.tSSRMask.value = world.ssrMaskTex; ssaoPass.uniforms.ssrMaskHalf.value = world.ssrMaskHalf || 160; }
-  else { const td = new Uint8Array([0, 0, 0, 255]); const ft = new THREE.DataTexture(td, 1, 1); ft.needsUpdate = true; ssaoPass.uniforms.tSSRMask.value = ft; }
-  if (world && world.waveTex) { ssaoPass.uniforms.tWave.value = world.waveTex; const wr = world.waveRect; if (wr) ssaoPass.uniforms.uWaveRect.value.set(wr.cx - wr.half, wr.cz - wr.half, wr.half * 2, 0); }
-  else { const wv = new Uint8Array([0, 0, 0, 0]); const wvt = new THREE.DataTexture(wv, 1, 1); wvt.needsUpdate = true; ssaoPass.uniforms.tWave.value = wvt; }
-  if (world && world.wetFieldTex) ssaoPass.uniforms.tWetField.value = world.wetFieldTex;
-  else { const wd = new Uint8Array([0, 0, 0, 255]); const wt = new THREE.DataTexture(wd, 1, 1); wt.needsUpdate = true; ssaoPass.uniforms.tWetField.value = wt; }
-  if (world && world.rippleA && world.rippleB) { ssaoPass.uniforms.uRipA.value = world.rippleA; ssaoPass.uniforms.uRipB.value = world.rippleB; }
-  { const lp = new Float32Array(32); const src = (world && world.lampRefPos) || []; for (let i = 0; i < Math.min(8, src.length); i++) { lp[i * 4] = src[i][0]; lp[i * 4 + 1] = src[i][1]; lp[i * 4 + 2] = src[i][2]; lp[i * 4 + 3] = 1; } ssaoPass.uniforms.uLampPos.value = lp; }
+  // BUILD 68：世界相关纹理/涟漪/路灯倒影统一绑定（切换世界时重新绑定；Act1 使用零值兜底，避免 vec4 数组为 null）
+  bindWorldPassUniforms(world);
   composer.addPass(ssaoPass);
   ssrPass = ssaoPass; // BUILD 47：SSR 与 SSAO 合并为同一全屏合成级 Pass（深度只读一次）
   bloomPass = new UnrealBloomPass(new THREE.Vector2(window.innerWidth, window.innerHeight), 0.095, 0.42, 1.04);
@@ -1026,7 +1046,7 @@ const player = {
 const combat = {
   clock: 0, weaponId: 'k50', owned: { k50: true, mp9: false, m890: false, vx47: false, ax338: false, aa12: false },
   levels: { k50: 1, mp9: 1, m890: 1, vx47: 1, ax338: 1, aa12: 1 },
-  ammo: {}, nextShotAt: 0, lastShotAt: -10, reload: null, equipLock: 0, semiLatch: false, bloom: 0,
+  ammo: {}, ammoByWeaponId: {}, nextShotAt: 0, lastShotAt: -10, reload: null, equipLock: 0, semiLatch: false, bloom: 0,
   recoilDebt: 0, reloadSfx: 0, recSpring: { y: 0, yv: 0, x: 0, xv: 0 },
   skills: { dash: { unlocked: false, lvl: 1 }, pulse: { unlocked: false, lvl: 1 }, focus: { unlocked: false, lvl: 1 }, overload: { unlocked: false, lvl: 1 } },
   drone: { unlocked: false, lvl: 1, deployed: true },
@@ -1078,6 +1098,7 @@ function loadProgress() {
 }
 function saveProgress() {
   if (!progressLoaded) return false;
+  if (world && world.mode === 'act1') return false; // BUILD 68：Act1 不改写 BUILD 67.9 存档字段（旧永久成长完整保留）
   try {
     const data = {
       v: 1, savedAt: Date.now(), level: combat.level, xp: combat.xp, xpNeed: combat.xpNeed, upgradePoints: combat.upgradePoints, kills: combat.kills,
@@ -1382,10 +1403,11 @@ function movePlayerHoriz(dx, dz) {
   if (len < 1e-6) return;
   const steps = Math.ceil(len / 0.22);
   const sx = dx / steps, sz = dz / steps;
+  const bnd = (world && world.playBounds) || { minX: -WIN_BOUND, maxX: WIN_BOUND, minZ: -WIN_BOUND, maxZ: WIN_BOUND };
   for (let s = 0; s < steps; s++) {
     const yb = player.y + P_STEP, yt = player.y + playerHeight();
-    if (sx) { const nx = clamp(player.x + sx, -WIN_BOUND, WIN_BOUND); if (!blockedAt(nx, player.z, P_R, yb, yt)) player.x = nx; }
-    if (sz) { const nz = clamp(player.z + sz, -WIN_BOUND, WIN_BOUND); if (!blockedAt(player.x, nz, P_R, yb, yt)) player.z = nz; }
+    if (sx) { const nx = clamp(player.x + sx, bnd.minX, bnd.maxX); if (!blockedAt(nx, player.z, P_R, yb, yt)) player.x = nx; }
+    if (sz) { const nz = clamp(player.z + sz, bnd.minZ, bnd.maxZ); if (!blockedAt(player.x, nz, P_R, yb, yt)) player.z = nz; }
   }
 }
 const WIN_BOUND = 102.5;
@@ -1503,17 +1525,25 @@ function computeRainShelter(x, y, z) {
     const ex = c.type === 'obb' ? 0.35 : 0;
     if (c.y0 > y + 1.45 && c.y0 < y + 5.5 && x > c.x0 - ex && x < c.x1 + ex && z > c.z0 - ex && z < c.z1 + ex) return 1;
   }
-  // 已知有顶棚区域：出生检查站雨棚 / 断桥下方 / 龙门吊下
-  if (Math.abs(x) < 5.5 && z > 92 && z < 98.5) return 1;
-  if (x > 36 && x < 44 && z > -9 && z < -1) return 1;
+  // 已知有顶棚区域（仅 BUILD 67.9 旧港区；Act1 使用独立 isSheltered 数据，避免旧坐标误命中模块2）
+  if (world && world.mode !== 'act1') {
+    if (Math.abs(x) < 5.5 && z > 92 && z < 98.5) return 1;
+    if (x > 36 && x < 44 && z > -9 && z < -1) return 1;
+  }
   return 0;
 }
 function updateRainShelter(dt) {
   shelterCheckT -= dt; if (shelterCheckT > 0) return;
   shelterCheckT = 0.16;
-  shelterNow = computeRainShelter(player.x, player.y, player.z);
-  if (audio && audio.setRainShelter) audio.setRainShelter(shelterNow);
-  window.__rainShelter = { on: !!shelterNow, x: player.x, z: player.z, cut: 6500 * Math.pow(360 / 6500, shelterNow) };
+  const corridor = !!(world && world.mode === 'act1' && world.isCorridor && world.isCorridor(player.x, player.z));
+  shelterNow = corridor ? 1 : computeRainShelter(player.x, player.y, player.z);
+  if (audio && audio.setRainShelter) audio.setRainShelter(shelterNow, { corridor });
+  const lg = (audio && audio.rainLog) || {};
+  window.__rainShelter = {
+    on: !!shelterNow, corridor, x: +player.x.toFixed(2), z: +player.z.toFixed(2),
+    mode: lg.mode || (shelterNow ? (corridor ? 'corridor' : 'shelter') : 'open'),
+    cut: lg.cut ?? 6500, gain: lg.gain ?? 0.145, timeConstant: lg.timeConstant ?? 0.16,
+  };
 }
 
 // ============================================================
@@ -1521,9 +1551,25 @@ function updateRainShelter(dt) {
 // ============================================================
 function magCap(id) { return Math.round(weaponStats(WEAPONS[id], combat.levels[id]).mag * (1 + 0.15 * combat.perks.mag)); }
 function reserveCap(id) { return Math.round(weaponStats(WEAPONS[id], combat.levels[id]).reserveMax); }
-function giveAmmoFull(id) {
+function reserveMaxFor(id) { return (id === 'k50' && world && world.mode === 'act1') ? Infinity : reserveCap(id); }
+// BUILD 68：ammoByWeaponId 唯一弹药状态源 = { mag, reserve, reloading, reloadTimer }
+function makeAmmoState(id) {
   const st = weaponStats(WEAPONS[id], combat.levels[id]);
-  combat.ammo[id] = { mag: Math.round(st.mag * (1 + 0.15 * combat.perks.mag)), reserve: reserveCap(id) };
+  const mag = Math.round(st.mag * (1 + 0.15 * combat.perks.mag));
+  const rmax = reserveMaxFor(id);
+  return { mag, reserve: rmax, reserveFloor: reserveCap(id), reloading: false, reloadTimer: 0 };
+}
+function giveAmmoFull(id) {
+  combat.ammo[id] = makeAmmoState(id);
+  combat.ammoByWeaponId = combat.ammo;
+}
+function setAmmoReloading(id, on, dur = 0) {
+  const a = combat.ammo[id]; if (!a) return;
+  a.reloading = !!on; a.reloadTimer = on ? Math.max(0, dur) : 0;
+}
+function syncCurrentAmmoReloadTimer() {
+  if (!combat.reload) return; const a = combat.ammo[combat.reload.id];
+  if (a && a.reloading) a.reloadTimer = Math.max(0, combat.reload.dur - combat.reload.t);
 }
 function currentDef() { return WEAPONS[combat.weaponId]; }
 function currentStats() { return weaponStats(currentDef(), combat.levels[combat.weaponId]); }
@@ -1532,7 +1578,11 @@ function currentAmmo() { return combat.ammo[combat.weaponId]; }
 function switchWeapon(id) {
   if (!combat.owned[id]) { showToast(`${WEAPONS[id].short} 尚未解锁（Lv.${WEAPONS[id].unlockLv} 解锁）`); audio.mech('deny'); return; }
   if (id === combat.weaponId) return;
+  const prevId = combat.weaponId;
+  // 切枪只取消切离武器正在进行的换弹状态；绝不修改新旧武器的 mag / reserve
+  setAmmoReloading(prevId, false, 0);
   combat.weaponId = id; combat.reload = null; combat.equipLock = 0.30; combat.semiLatch = false; combat.bloom = 0;
+  if (combat.ammo[id]) { combat.ammo[id].reloading = false; combat.ammo[id].reloadTimer = 0; } else giveAmmoFull(id);
   combat.boltAction = null; combat.adsToggle = false; combat._adsWeapon = null; if (playerModel && playerModel.cancelBolt) playerModel.cancelBolt();
   weapons.setReloading(0);
   weapons.equip(id);
@@ -1567,6 +1617,7 @@ function startReload() {
   } else {
     combat.reload = { t: 0, dur, id, kind: 'mag', empty, cueIdx: 0 };
   }
+  setAmmoReloading(id, true, combat.reload.dur);
   updateWeaponHUD(true);
 }
 function finishReload() {
@@ -1576,6 +1627,7 @@ function finishReload() {
     const cap = magCap(r.id); const take = Math.min(cap - a.mag, a.reserve);
     a.mag += take; a.reserve -= take;
   }
+  setAmmoReloading(r.id, false, 0);
   audio.mech('reloadDone'); updateWeaponHUD(true);
 }
 // 每把枪的时间轴音效卡点（与 player.js 的独立机械动画严格对齐）；req:'empty' 仅空仓时触发
@@ -1784,7 +1836,7 @@ function tryShoot() {
   // M890 管状弹仓：逐发装填过程中只要弹仓内已有至少 1 发，按开火立即打断换弹并击发
   const canInterrupt = combat.reload && combat.reload.id === 'm890' && currentAmmo().mag > 0 && actionDown('fire');
   if (combat.equipLock > 0 || (combat.reload && !canInterrupt)) { combat.semiLatch = combat.semiLatch || actionDown('fire'); return; }
-  if (canInterrupt) { combat.reload = null; weapons.setReloading(0); combat.reloadSfx = 0; }
+  if (canInterrupt) { setAmmoReloading('m890', false, 0); combat.reload = null; weapons.setReloading(0); combat.reloadSfx = 0; }
   // BUILD 59：AX-338 拉栓未完成前不可再次击发
   if (combat.boltAction && combat.boltAction.t < combat.boltAction.dur * 0.82) { combat.semiLatch = combat.semiLatch || actionDown('fire'); return; }
   const fireDown = actionDown('fire');
@@ -1953,6 +2005,7 @@ function handleCombatInputs(dt) {
     const r = combat.reload; r.t += dt; const id = r.id;
     if (r.kind === 'shell') {
       const a = combat.ammo[id], cap = magCap(id);
+      if (a.reloading) a.reloadTimer = Math.max(0, r.dur - r.t);
       // 每发在周期 62% 处推入到位并立刻结算弹药，保证中途打断不丢已装弹
       while (r.loaded < r.need && a.mag < cap && a.reserve > 0 && r.t >= (r.loaded * r.shellDur + r.shellDur * 0.62)) {
         a.mag++; a.reserve--; r.loaded++;
@@ -1965,6 +2018,7 @@ function handleCombatInputs(dt) {
       if (r.loaded >= r.need && r.t >= r.dur) finishReload();
     } else {
       const p01 = clamp(r.t / r.dur, 0, 1);
+      syncCurrentAmmoReloadTimer();
       weapons.setReloading(p01);
       const cues = RELOAD_CUES[id] || [];
       while (r.cueIdx < cues.length && p01 >= cues[r.cueIdx].p) {
@@ -2324,6 +2378,8 @@ function updateDrones(dt) {
 // ============================================================
 function addXP(n) {
   combat.xp += n;
+  // BUILD 68：Act1 不启用旧升级弹窗 / 旧里程碑解锁，也不写旧存档；成长由后续烬印系统承接
+  if (world && world.mode === 'act1') { return; }
   while (combat.xp >= combat.xpNeed) {
     combat.xp -= combat.xpNeed;
     levelUp();
@@ -2812,7 +2868,7 @@ function updateFloats(dt) {
 function updateWeaponHUD(force) {
   const def = currentDef(), lv = combat.levels[combat.weaponId], a = combat.ammo[combat.weaponId]; if (!a) return;
   if (force || hudCache.wId !== combat.weaponId) { hudCache.wId = combat.weaponId; $('wName').textContent = def.short; $('wCls').textContent = def.cn; }
-  setText('ammoMag', String(a.mag)); setText('ammoRes', '/ ' + a.reserve);
+  setText('ammoMag', String(a.mag)); setText('ammoRes', a.reserve === Infinity ? '/ ∞' : '/ ' + a.reserve);
   const magEl = $('ammoMag'); const low = a.mag <= Math.max(1, Math.ceil(magCap(combat.weaponId) * 0.22)); if (hudCache.wLow !== low) { hudCache.wLow = low; magEl.classList.toggle('low', low); }
   const lvTxt = '暴击 ' + Math.round((weaponStats(def, lv).headMul) * 100) + '%';
   setText('wLv', lvTxt);
@@ -2822,8 +2878,13 @@ function updateWeaponHUD(force) {
   }
 }
 function updateHUDWave() {
-  setText('waveNum', String(Math.max(1, combat.wave)));
-  setText('enemyLeft', String(enemies.getAlive()));
+  if (world && world.mode === 'act1') {
+    setText('wvLabel', '清场'); setText('waveNum', `${act1ClearedCount(world.meta)}/6`);
+    setText('enLabel', '存活'); setText('enemyLeft', String(enemies.getAlive()));
+  } else {
+    setText('wvLabel', '波次'); setText('waveNum', String(Math.max(1, combat.wave)));
+    setText('enLabel', '剩余'); setText('enemyLeft', String(enemies.getAlive()));
+  }
 }
 function updateHUD(dt) {
   if (gameState === 'loading' || gameState === 'menu') return;
@@ -2836,10 +2897,15 @@ function updateHUD(dt) {
   const xpPct = clamp(combat.xp / combat.xpNeed, 0, 1) * 100;
   if (hudCache.xp !== xpPct) { hudCache.xp = xpPct; $('xpFill').style.width = xpPct + '%'; }
   setText('xpText', `${Math.floor(combat.xp)} / ${combat.xpNeed}`);
-  // 波次 / Boss
-  setText('waveNum', String(Math.max(1, combat.wave)));
-  setText('enemyLeft', String(gameState === 'playing' || gameState === 'paused' || gameState === 'levelup' ? enemies.getAlive() : 0));
-  const boss = enemies.getBoss();
+  // 波次 / Boss（Act1：清场进度 / 存活）
+  if (world && world.mode === 'act1') {
+    setText('wvLabel', '清场'); setText('waveNum', `${act1ClearedCount(world.meta)}/6`);
+    setText('enLabel', '存活'); setText('enemyLeft', String(gameState === 'playing' || gameState === 'paused' || gameState === 'levelup' ? enemies.getAlive() : 0));
+  } else {
+    setText('wvLabel', '波次'); setText('waveNum', String(Math.max(1, combat.wave)));
+    setText('enLabel', '剩余'); setText('enemyLeft', String(gameState === 'playing' || gameState === 'paused' || gameState === 'levelup' ? enemies.getAlive() : 0));
+  }
+  const boss = (world && world.mode === 'act1') ? null : enemies.getBoss();
   if (hudCache.bossOn !== !!boss) { hudCache.bossOn = !!boss; $('bossBar').classList.toggle('on', !!boss); }
   if (boss) { const p = clamp(boss.hp / boss.maxHp, 0, 1) * 100; if (hudCache.bossHp !== p) { hudCache.bossHp = p; $('bossFill').style.width = p + '%'; } setText('bossName', boss.spec.cn + ' · 重装单位'); }
   updateSkillHUD();
@@ -2922,12 +2988,13 @@ function drawCompass() {
 let mmCtx = null;
 function drawMinimap() {
   const cv = $('minimap'); if (!cv) return; if (!mmCtx) mmCtx = cv.getContext('2d');
-  const c = mmCtx, S = cv.width, R = S / 2, sc = (R - 7) / 112;
+  const mv = (world && world.mapView) || { cx: 0, cz: 0, half: 112 };
+  const c = mmCtx, S = cv.width, R = S / 2, sc = (R - 7) / mv.half;
   c.clearRect(0, 0, S, S);
   c.save(); c.beginPath(); c.arc(R, R, R - 4, 0, Math.PI * 2); c.clip();
   c.fillStyle = '#131715'; c.fillRect(0, 0, S, S);
   // 整张地图固定北向显示：全部建筑/集装箱/废墟/围墙始终可见
-  c.save(); c.translate(R, R); c.scale(sc, sc);
+  c.save(); c.translate(R, R); c.scale(sc, sc); c.translate(-mv.cx, -mv.cz);
   for (const r of world.mapRects) {
     switch (r.kind) {
       case 'bld': c.fillStyle = '#7b7466'; break;
@@ -2942,7 +3009,7 @@ function drawMinimap() {
   }
   // 掉落物
   for (const d of enemies.drops) {
-    c.fillStyle = d.kind === 'health' ? '#69e08a' : '#ffcf4a';
+    c.fillStyle = d.kind === 'health' ? '#69e08a' : (d.kind === 'ember' ? '#ffb347' : '#ffcf4a');
     c.fillRect(d.x - 1.1, d.z - 1.1, 2.2, 2.2);
   }
   // 敌人（全图显示）
@@ -2953,7 +3020,7 @@ function drawMinimap() {
   }
   c.restore();
   // 玩家箭头（固定地图上的实际位置，随朝向旋转）
-  const px = R + player.x * sc, pz = R + player.z * sc;
+  const px = R + (player.x - mv.cx) * sc, pz = R + (player.z - mv.cz) * sc;
   c.save(); c.translate(px, pz); c.rotate(-player.yaw);
   c.fillStyle = '#ffffff'; c.strokeStyle = 'rgba(0,0,0,.75)'; c.lineWidth = 2.5;
   c.beginPath(); c.moveTo(0, -11); c.lineTo(-7, 8); c.lineTo(0, 3.5); c.lineTo(7, 8); c.closePath(); c.stroke(); c.fill();
@@ -3607,6 +3674,11 @@ $('btnStart').addEventListener('click', () => {
 });
 $('btnMenuSettings').addEventListener('click', () => { $('menu').classList.add('hidden'); openMenuSettings('settings'); });
 $('btnMenuHelp').addEventListener('click', () => { $('menu').classList.add('hidden'); openMenuSettings('help'); });
+$('btnWorldMode').addEventListener('click', async () => {
+  const btn = $('btnWorldMode'); if (btn) { btn.disabled = true; btn.textContent = '场景：切换中…'; }
+  try { await switchWorld(worldMode === 'act1' ? 'legacy' : 'act1'); } catch (e) { console.error(e); }
+  if (btn) btn.disabled = false; updateWorldModeUi();
+});
 $('btnMenuArmory').addEventListener('click', () => { $('menu').classList.add('hidden'); openMenuSettings('armory'); audio.mech('ui'); });
 $('btnResume').addEventListener('click', () => closePause(true));
 document.querySelectorAll('.pause-nav .btn[data-pane]').forEach(b => b.addEventListener('click', () => {
@@ -3800,22 +3872,27 @@ function checkRotateHint() {
 //  游戏流程
 // ============================================================
 function resetRun() {
+  const isAct1 = !!(world && world.mode === 'act1');
   const saved = loadProgress();
   progressLoaded = true;
-  player.x = 0; player.y = 0.05; player.z = 95; player.yaw = 0; player.pitch = 0; player.vx = 0; player.vz = 0; player.vy = 0; player.onGround = true;
-  player.crouch = 0; player.maxHp = 100 + 20 * (saved.perks.maxHp || 0); player.hp = player.maxHp; player.dashT = 0; player.invuln = 0; player.bobPhase = 0; player.speedNow = 0; player.stepAcc = 0; player.landDip = 0;
+  const sp = isAct1 && world.spawn ? world.spawn : { x: 0, y: 0.05, z: 95, yaw: 0 };
+  player.x = sp.x; player.y = sp.y; player.z = sp.z; player.yaw = sp.yaw || 0; player.pitch = 0; player.vx = 0; player.vz = 0; player.vy = 0; player.onGround = true;
+  player.crouch = 0; player.maxHp = isAct1 ? 100 : 100 + 20 * (saved.perks.maxHp || 0); player.hp = player.maxHp; player.dashT = 0; player.invuln = 0; player.bobPhase = 0; player.speedNow = 0; player.stepAcc = 0; player.landDip = 0;
   combat.clock = 0; combat.weaponId = saved.weaponId || 'k50';
   combat.owned = { ...saved.owned }; combat.levels = { ...saved.levels };
-  combat.ammo = {};
+  if (isAct1) combat.owned.k50 = true;
+  if (!combat.owned[combat.weaponId]) combat.weaponId = 'k50';
+  combat.ammo = {}; combat.ammoByWeaponId = combat.ammo;
   for (const id of WEAPON_ORDER) if (combat.owned[id]) giveAmmoFull(id);
   if (!combat.ammo[combat.weaponId]) giveAmmoFull(combat.weaponId);
   combat.nextShotAt = 0; combat.lastShotAt = -10; combat.reload = null; combat.equipLock = 0.3; combat.semiLatch = false; combat.bloom = 0; combat.recoilDebt = 0; combat.reloadSfx = 0; combat.recSpring = { y: 0, yv: 0, x: 0, xv: 0 }; window.__recoilDebug = { pitchOffset: 0, yawOffset: 0, yv: 0, xv: 0, shots: 0 };
   for (const k of SKILL_KEYS) { const sk = saved.skills[k] || {}; combat.skills[k] = { unlocked: !!sk.unlocked, lvl: Math.max(1, Math.min(5, sk.lvl || 1)) }; combat.cds[k] = 0; }
   combat.drone = { unlocked: !!saved.drone.unlocked, lvl: Math.max(1, Math.min(5, saved.drone.lvl || 1)), deployed: saved.drone.deployed !== false };
   combat.focusT = 0; combat.overT = 0;
-  combat.perks = { ...saved.perks };
+  // BUILD 68：Act1 新局不应用旧永久 Perks 与旧升级弹窗（BUILD 67.9 原模式不变）
+  combat.perks = isAct1 ? { dmg: 0, crit: 0, maxHp: 0, armor: 0, speed: 0, reload: 0, cd: 0, mag: 0, drone: 0, skillDmg: 0, lifesteal: 0 } : { ...saved.perks };
   combat.level = saved.level; combat.xp = saved.xp; combat.xpNeed = saved.xpNeed; combat.upgradePoints = saved.upgradePoints; combat.kills = saved.kills;
-  combat.wave = 0; combat.waveState = 'prep'; combat.waveTimer = 2.4; combat.pendingLevelUps = [...saved.pendingLevelUps]; combat.roundKills = 0; hideKillEmblem();
+  combat.wave = isAct1 ? 1 : 0; combat.waveState = isAct1 ? 'act1' : 'prep'; combat.waveTimer = 2.4; combat.pendingLevelUps = isAct1 ? [] : [...saved.pendingLevelUps]; combat.roundKills = 0; hideKillEmblem();
   combat.adsHeld = false; combat.adsToggle = false; combat._adsWeapon = null; combat.sprinting = false; combat.scopeShown = false; combat.dryHandled = false; combat._dryAt = 0; combat._dryAt2 = 0;
   combat.boltAction = null; if (playerModel && playerModel.cancelBolt) playerModel.cancelBolt();
   lookDelta.x = 0; lookDelta.y = 0; shake = 0; dmgFlash = 0; fovKick = 0; dmgDirT = 0;
@@ -3824,7 +3901,14 @@ function resetRun() {
     for (const d of dronePool) { d.active = false; d.mesh.visible = false; if (d.spot) d.spot.intensity = 0; }
   }
   drones.length = 0;
-  enemies.reset(); ensureDrones();
+  if (isAct1) {
+    try { world.resetState(); } catch (e) { console.warn('act1 resetState fail', e); }
+    act1Runtime = makeAct1Runtime(world);
+    window.__act1 = world; window.__act1Runtime = act1Runtime; window.__act1Finished = false;
+  } else {
+    act1Runtime = null; window.__act1 = null; window.__act1Runtime = null; window.__act1Finished = false;
+  }
+  enemies.setWorld(world); enemies.setEmberDrops(isAct1); ensureDrones();
   enemies.tracers.forEach(tr => { tr.t = 0; tr.line.visible = false; });
   pHoles.forEach(h => { h.mesh.visible = false; h.life = 0; });
   if (playerModel && playerModel.resetDroppedMags) playerModel.resetDroppedMags();
@@ -3846,10 +3930,16 @@ function startGame() {
   weapons.equip(combat.weaponId || 'k50');
   gameState = 'playing'; document.body.classList.add('playing');
   refreshWeaponBar(); refreshSkillBar(true); updateWeaponHUD(true); updateSkillHUD(); refreshAuxBar();
-  showBanner('锈潮 <em>RUSTTIDE</em>', combat.level > 1 ? `已读取本地存档 · Lv.${combat.level} · 强化点 ${combat.upgradePoints}` : '封锁区 · 双重灾变 · 击杀敌人升级解锁武器与技能', 3.2);
-  addKillFeed('已部署至 <b>南部检查站</b>', '');
+  const _act1Now = !!(world && world.mode === 'act1');
+  if (_act1Now) {
+    const names = world.layout.moduleIds.map(id => `${id} · ${world.layout.segments.find(g => g.moduleId === id).name}`).join(' → ');
+    showBanner('第一幕 · <em>遗忘之港</em>', `SEED ${world.seed} · 随机模块 ${names} · 路线 ${world.layout.routeLength}m`, 3.6);
+  } else {
+    showBanner('锈潮 <em>RUSTTIDE</em>', combat.level > 1 ? `已读取本地存档 · Lv.${combat.level} · 强化点 ${combat.upgradePoints}` : '封锁区 · 双重灾变 · 击杀敌人升级解锁武器与技能', 3.2);
+  }
+  addKillFeed(_act1Now ? '已部署至 <b>南部检查站</b> · 第一幕《遗忘之港》' : '已部署至 <b>南部检查站</b>', '');
   saveProgress();
-  if (combat.pendingLevelUps.length > 0) { openLevelUp(); return; }
+  if (!_act1Now && combat.pendingLevelUps.length > 0) { openLevelUp(); return; }
   requestLock(true);
   checkRotateHint();
 }
@@ -3944,8 +4034,118 @@ function updateDoF(dt) {
   window.__dofRayTarget = target;
 }
 
+
+// ============================================================
+//  BUILD 68 · 第一幕运行态与机制状态机（阶段 B + 精简 C）
+// ============================================================
+function makeAct1Runtime(w) {
+  const rt = {
+    mode: 'act1', world: w, seed: w.seed, layout: w.layout, meta: w.meta,
+    encounterActivations: [], clearLedger: [], resupplyLogs: [], embers: [],
+    finished: false, finishedAt: null, spawnCursor: 0,
+    resetState() { try { w.resetState(); } catch (e) { } },
+  };
+  return rt;
+}
+function act1ClearedCount(meta) {
+  // 主链固定 6 个必经遭遇：检查站、模块1、模块2、TIDE·03、所选分支、守门员；未选分支不计入
+  let n = 0;
+  for (const id of ['enc_checkpoint', 'enc_mod1', 'enc_mod2', 'enc_tide03', 'enc_gatekeeper']) if (meta.clearedEncounters[id]) n++;
+  if (meta.branchChoice && meta.clearedEncounters['enc_branch_' + meta.branchChoice]) n++;
+  return n;
+}
+function updateAct1(dt) {
+  if (!world || world.mode !== 'act1') return;
+  if (!act1Runtime || act1Runtime.world !== world) { act1Runtime = makeAct1Runtime(world); window.__act1Runtime = act1Runtime; }
+  const rt = act1Runtime, meta = world.meta;
+  // 1) 双门选择：玩家在走廊北端跨过任一门前 3m 线（x 偏向左/右）即锁定该侧、另一侧红灯封锁
+  if (!meta.branchChoice && player.z > 174.6 && player.z < 177.5) {
+    let side = null;
+    if (player.x < -0.72) side = 'left'; else if (player.x > 0.72) side = 'right';
+    if (side) {
+      const chosen = world.selectBranch(side);
+      if (chosen) {
+        showBanner(side === 'left' ? '已选择 · <em>左门 突袭近战</em>' : '已选择 · <em>右门 远距压制</em>', '另一侧闸门已锁定 · 红灯封锁', 2.4);
+        addKillFeed(side === 'left' ? '双门锁定：<b>左门 active</b> / 右门 locked' : '双门锁定：<b>右门 active</b> / 左门 locked', '');
+        audio.mech('ui');
+      }
+    }
+  }
+  // 2) 遭遇触发 → 生成现有基础怪 → 清场判定（remainingToSpawn === 0 && alive === 0）
+  for (const enc of meta.encounters) {
+    if (enc.branchSide && meta.branchChoice !== enc.branchSide) continue;
+    if (enc.state === 'idle' && !meta.clearedEncounters[enc.id] && pointInRect(player.x, player.z, enc.trigger, 0)) {
+      enc.state = 'spawning';
+      enc.enemyList = [];
+      const pts = enc.spawnPoints && enc.spawnPoints.length ? enc.spawnPoints : [{ x: enc.trigger.x0 + 2, z: enc.trigger.z1 + 6 }];
+      for (let i = 0; i < enc.roster.length; i++) {
+        const p = pts[(rt.spawnCursor * 3 + i * 2) % pts.length]; rt.spawnCursor++;
+        // 最终安全校验：绝不落在出生点 R4 / 安全走廊 / 碰撞里
+        let sx = p.x, sz = p.z;
+        if (world.isSafeZone(sx, sz) || Math.hypot(sx - world.spawn.x, sz - world.spawn.z) < 4.0) { sx = Math.max(enc.trigger.x0 + 1.5, Math.min(enc.trigger.x1 - 1.5, sx)); sz = enc.trigger.z1 + 5.5; }
+        const e = enemies.spawn(enc.roster[i], sx, sz, 1);
+        e.act1EncounterId = enc.id;
+        enc.enemyList.push(e);
+      }
+      enc.spawned = enc.roster.length; enc.remainingToSpawn = 0; enc.state = 'active'; enc.activatedAt = combat.clock;
+      rt.encounterActivations.push({ id: enc.id, t: +combat.clock.toFixed(2), count: enc.roster.length, enemyIds: enc.enemyList.map(e => e.serial || 0) });
+      showToast(`遭遇 · ${enc.title}（${enc.roster.length}）`);
+      audio.mech('wave');
+    }
+    if (enc.state === 'active') {
+      const alive = (enc.enemyList || []).filter(e => e.alive && enemies.enemies.indexOf(e) >= 0).length;
+      enc.aliveCount = alive;
+      if (enc.remainingToSpawn === 0 && alive === 0) {
+        enc.state = 'cleared'; enc.cleared = true;
+        if (!meta.clearedEncounters[enc.id]) {
+          meta.clearedEncounters[enc.id] = true;
+          if (enc.gateId) world.openGate(enc.gateId);
+          // 固定 +15 HP；每 encounterId 只结算一次，与安全区补给独立
+          const beforeHp = player.hp;
+          player.hp = Math.min(100, player.maxHp, player.hp + 15);
+          rt.clearLedger.push({ encounterId: enc.id, gateId: enc.gateId, hpBefore: +beforeHp.toFixed(1), hpAfter: +player.hp.toFixed(1), heal: +(player.hp - beforeHp).toFixed(1), t: +combat.clock.toFixed(2) });
+          showBanner(`清场 · ${enc.title}`, '闸门已开启 · 生命 +15', 2.2);
+          audio.mech('level');
+        }
+      }
+    }
+  }
+  // 3) 临海防雨补给走廊：独立安全区补给（每局一次，与清场 +15 完全分账）
+  const inCorridor = world.isSafeZone(player.x, player.z);
+  if (inCorridor && !meta.corridorResupplied) {
+    meta.corridorResupplied = true;
+    const visitId = 'corridor_visit_1';
+    meta.visitedVisits[visitId] = { resupplied: true, t: +combat.clock.toFixed(2) };
+    const beforeHp = player.hp; player.hp = Math.min(100, player.maxHp);
+    const resupply = { before: {}, after: {} };
+    for (const id of WEAPON_ORDER) {
+      if (!combat.owned[id] || !combat.ammo[id]) continue;
+      const a = combat.ammo[id]; resupply.before[id] = a.reserve === Infinity ? 'inf' : a.reserve;
+      if (id === 'k50') a.reserve = Infinity; else a.reserve = reserveCap(id); // 只补 reserve，不改 mag
+      resupply.after[id] = a.reserve === Infinity ? 'inf' : a.reserve;
+    }
+    rt.resupplyLogs.push({ visitId, t: +combat.clock.toFixed(2), hpBefore: +beforeHp.toFixed(1), hpAfter: +player.hp.toFixed(1), ...resupply });
+    showBanner('临海防雨补给走廊', '安全区 · 生命与有限备弹已补满（每局一次）', 2.6);
+    audio.mech('pickup'); updateWeaponHUD(true);
+  }
+  // 4) 码头终点：守门员清场 + 外闸门开启后进入终点圈
+  if (meta.clearedEncounters['enc_gatekeeper'] && world.isGateOpen('gate_pier')) {
+    if (pointInRect(player.x, player.z, meta.finish, 0) && !rt.finished) {
+      rt.finished = true; rt.finishedAt = +combat.clock.toFixed(2); window.__act1Finished = true;
+      showBanner('第一幕主链完成 · <em>遗忘之港</em>', '北部外闸门码头 · BUILD 68 阶段 B+C', 3.4);
+      audio.mech('level'); addKillFeed('第一幕主链已打通 · <b>北部外闸门码头</b>', '');
+    }
+  }
+  window.__act1Progress = {
+    cleared: act1ClearedCount(meta), total: 6, branchChoice: meta.branchChoice, corridorResupplied: !!meta.corridorResupplied,
+    finished: rt.finished, activeEncounter: (meta.encounters.find(e => e.state === 'active') || {}).id || null,
+    aliveEnemies: enemies.getAlive(), inSafeZone: inCorridor,
+  };
+}
+
 let vmWallCur = 0, vmWallTarget = 0;
 function updatePlaying(dt) {
+  const _act1 = !!(world && world.mode === 'act1');
   updateRainShelter(dt);
   combat.clock += dt;
   checkArmoryKey();
@@ -3955,6 +4155,7 @@ function updatePlaying(dt) {
   updateCamera(dt);
   updateDoF(dt);
   handleCombatInputs(dt);
+  if (_act1) updateAct1(dt);
   const moveAmt = clamp(player.speedNow / 6.9, 0, 1);
   const reloadingAmt = combat.reload ? clamp(combat.reload.t / combat.reload.dur, 0, 1) : 0;
   weapons.setReloading(reloadingAmt);
@@ -3990,7 +4191,11 @@ function updatePlaying(dt) {
 
   // 敌人（时缓影响世界）
   const slow = combat.focusT > 0 ? SKILL_DEFS.focus.slow[combat.skills.focus.lvl - 1] : 1;
-  enemies.update(dt * slow, { px: player.x, py: player.y, pz: player.z, wave: combat.wave, camQuat: camera.quaternion, camPos: camera.position, playing: player.hp > 0 });
+  enemies.update(dt * slow, {
+    px: player.x, py: player.y, pz: player.z, wave: _act1 ? 1 : combat.wave,
+    camQuat: camera.quaternion, camPos: camera.position, playing: player.hp > 0,
+    playerInSafeZone: _act1 ? world.isSafeZone(player.x, player.z) : false,
+  });
 
   // 浮游炮（正常时间）
   updateDrones(dt);
@@ -4000,11 +4205,24 @@ function updatePlaying(dt) {
   const got = enemies.collectDrops(player.x, player.z, player.hp < player.maxHp, canAmmo);
   for (const d of got) {
     if (d.kind === 'health') { heal(25, false); }
+    else if (d.kind === 'ember') {
+      // BUILD 68 余烬火种：consumed 防重；仅补 reserve；手持 +ceil(30%)，其余有限枪 +ceil(12%)，跳过 K-50
+      if (d.consumed) continue;
+      d.consumed = true;
+      const heldId = combat.weaponId;
+      const res = applyEmberSeed({ heldId, owned: combat.owned, ammo: combat.ammo, order: WEAPON_ORDER, capFn: reserveCap });
+      const entry = { serial: d.serial || 0, consumed: true, heldId, changes: res.changes, t: +combat.clock.toFixed(2) };
+      if (act1Runtime) act1Runtime.embers.push(entry);
+      window.__emberDebug = { last: entry, total: act1Runtime ? act1Runtime.embers.length : 0 };
+      spawnDmgText(player.x, player.y + 1.8, player.z, '+ 余烬火种', 'heal');
+      showToast('拾取余烬火种 · 仅补充有限备弹');
+    }
     else if (d.kind === 'ammo') { for (const id of WEAPON_ORDER) if (combat.owned[id] && combat.ammo[id]) { const a = combat.ammo[id]; a.reserve = Math.min(reserveCap(id), a.reserve + Math.ceil(reserveCap(id) * 0.28)); } spawnDmgText(player.x, player.y + 1.8, player.z, '+ 弹药', 'heal'); }
     audio.mech('pickup'); updateWeaponHUD(true);
   }
 
-  updateWaves(dt);
+  // BUILD 68：Act1 关闭旧波次自动刷怪 / 旧 Boss；只走第一幕遭遇状态机
+  if (!_act1) updateWaves(dt);
 
   // 特效池
   for (const tr of pTracers) if (tr.t > 0) { tr.t -= dt; tr.line.material.opacity = Math.max(0, tr.t / 0.045) * 0.34; if (tr.t <= 0) tr.line.visible = false; }
@@ -4119,14 +4337,100 @@ function updateCamera(dt) {
   if (Math.abs(camera.fov - fov) > 0.01) { camera.fov = fov; camera.updateProjectionMatrix(); }
 }
 
+function updateWorldModeUi() {
+  const btn = $('btnWorldMode'); if (!btn) return;
+  if (worldMode === 'act1') btn.textContent = '场景：第一幕 · 遗忘之港（点此切回 67.9 旧港）';
+  else if (worldMode === 'legacy') btn.textContent = '场景：BUILD 67.9 旧港（点此切回第一幕）';
+  else btn.textContent = '场景：切换中…';
+}
+let act1SeedChoice = params.get('seed') || '682026';
+async function mountWorldMode(mode, opts = {}) {
+  const buildOpts = opts.buildOpts || {};
+  let built = null;
+  await worldLifecycle.mount(mode, async () => {
+    if (mode === 'legacy') built = await buildWorld(renderer, scene, buildOpts);
+    else {
+      act1SeedChoice = String(opts.seed || act1SeedChoice || '682026');
+      built = await buildAct1World(renderer, scene, { seed: act1SeedChoice, isMobile: IS_TOUCH, hdTex: settings.quality !== 'low' });
+    }
+    return built;
+  });
+  world = built; worldMode = mode;
+  if (mode === 'act1') {
+    act1Runtime = makeAct1Runtime(world);
+    window.__act1 = world; window.__act1Runtime = act1Runtime; window.__act1Finished = false;
+  } else {
+    act1Runtime = null; window.__act1 = null; window.__act1Runtime = null; window.__act1Finished = false;
+  }
+  if (enemies) {
+    enemies.setWorld(world); enemies.setEmberDrops(mode === 'act1');
+    try { weapons.setEnvironment(scene.environment); } catch (e) { }
+  }
+  scene.traverse(o => { if (o.isLight) o.layers.enable(2); });
+  try { bindWorldPassUniforms(world); } catch (e) { }
+  try { if (world.setQuality) world.setQuality(settings.quality); } catch (e) { }
+  try { if (world.setViewportH) world.setViewportH(window.innerHeight); } catch (e) { }
+  updateWorldModeUi();
+  return world;
+}
+async function switchWorld(target) {
+  if (target !== 'legacy' && target !== 'act1') return { ok: false, error: 'bad mode' };
+  if (target === worldMode && world) return { ok: true, same: true, worldMode, stats: worldLifecycle.getStats() };
+  const from = worldMode;
+  if (gameState === 'playing' || gameState === 'paused' || gameState === 'dead' || gameState === 'levelup') {
+    try { gotoMenu(); } catch (e) { }
+    gameState = 'menu';
+  }
+  const t0 = performance.now();
+  try {
+    if (world && act1Runtime) act1SeedChoice = String(act1Runtime.seed || act1SeedChoice);
+    if (worldLifecycle.active) worldLifecycle.disposeWorld();
+    world = null; act1Runtime = null; window.__act1 = null; window.__act1Runtime = null; window.__act1Finished = false;
+    try { if (enemies) enemies.reset(); } catch (e) { }
+    await mountWorldMode(target, { seed: act1SeedChoice });
+    const rec = { from, to: target, ok: true, ms: Math.round(performance.now() - t0), t: Date.now() };
+    worldLifecycle.switches = worldLifecycle.switches || [];
+    worldLifecycle.switches.push(rec);
+    worldLifecycle._publish();
+    return { ok: true, ...rec, worldMode, stats: worldLifecycle.getStats() };
+  } catch (e) {
+    console.error('switchWorld failed', e);
+    const rec = { from, to: target, ok: false, error: String(e && e.stack || e), ms: Math.round(performance.now() - t0), t: Date.now() };
+    worldLifecycle.switches = worldLifecycle.switches || []; worldLifecycle.switches.push(rec); worldLifecycle._publish();
+    updateWorldModeUi();
+    return rec;
+  }
+}
+function disposeWorld() {
+  if (gameState === 'playing' || gameState === 'paused' || gameState === 'dead' || gameState === 'levelup') {
+    try { gotoMenu(); } catch (e) { }
+    gameState = 'menu';
+  }
+  const res = worldLifecycle.disposeWorld();
+  world = null; act1Runtime = null; worldMode = null;
+  window.__act1 = null; window.__act1Runtime = null; window.__act1Finished = false;
+  try { if (enemies) enemies.reset(); } catch (e) { }
+  updateWorldModeUi();
+  return res;
+}
+
 function updateMenu(dt) {
   menuT += dt;
-  // 老城广场慢速环绕镜头
-  const cx = -44, cz = 68, r = 21, ang = 0.62 + Math.sin(menuT * 0.05) * 0.32;
-  camera.position.set(cx + Math.cos(ang) * r, 3.4 + Math.sin(menuT * 0.11) * 0.5, cz + Math.sin(ang) * r);
-  camera.lookAt(-59, 4.0, 34);
-  camera.fov = 62; camera.updateProjectionMatrix(); camera.rotation.z = 0;
-  if (world) world.update(dt, -52, 55, menuT);
+  if (world && world.mode === 'act1' && world.menuPose) {
+    // 第一幕：海湾侧低机位缓慢摆动，俯看检查站 → 模块 → TIDE·03 → 灯塔
+    const mp = world.menuPose, sw = Math.sin(menuT * 0.07) * 1.8;
+    camera.position.set(mp.pos[0], mp.pos[1] + Math.sin(menuT * 0.13) * 0.35, mp.pos[2]);
+    camera.lookAt(mp.look[0] + sw, mp.look[1], mp.look[2]);
+    camera.fov = 58; camera.updateProjectionMatrix(); camera.rotation.z = 0;
+    if (world.update) world.update(dt, mp.look[0], mp.look[2] + 30, menuT);
+  } else {
+    // 老城广场慢速环绕镜头（BUILD 67.9 原模式）
+    const cx = -44, cz = 68, r = 21, ang = 0.62 + Math.sin(menuT * 0.05) * 0.32;
+    camera.position.set(cx + Math.cos(ang) * r, 3.4 + Math.sin(menuT * 0.11) * 0.5, cz + Math.sin(ang) * r);
+    camera.lookAt(-59, 4.0, 34);
+    camera.fov = 62; camera.updateProjectionMatrix(); camera.rotation.z = 0;
+    if (world && world.update) world.update(dt, -52, 55, menuT);
+  }
   if (weapons.activeId) weapons.unEquip();
   if (playerModel) playerModel.root.visible = false;
 }
@@ -4408,8 +4712,9 @@ async function prewarmPipeline(setLoad, audioReady) {
   if (!vmCam) { try { initScopeSystem(); } catch (e) { } }
   const savePos = { x: player.x, y: player.y, z: player.z, yaw: player.yaw, pitch: player.pitch };
   const prevState = gameState, prevBg = scene.background;
-  player.x = 0; player.y = 0.05; player.z = 95; player.yaw = 0; player.pitch = 0;
-  camera.position.set(0, 1.70, 95 - 0.19); camera.rotation.set(0, 0, 0, 'YXZ'); camera.fov = settings.fov || 78; camera.updateProjectionMatrix(); camera.updateMatrixWorld(true);
+  const _pws = (world && world.spawn) || { x: 0, y: 0.05, z: 95, yaw: 0 };
+  player.x = _pws.x; player.y = _pws.y; player.z = _pws.z; player.yaw = _pws.yaw || 0; player.pitch = 0;
+  camera.position.set(_pws.x, 1.70, _pws.z - 0.19); camera.rotation.set(0, _pws.yaw || 0, 0, 'YXZ'); camera.fov = settings.fov || 78; camera.updateProjectionMatrix(); camera.updateMatrixWorld(true);
   camera.matrixWorldInverse.copy(camera.matrixWorld).invert();
   camera.layers.enable(2);
   // 3) 3 架无人机与探照灯全部进入镜头前（初始化完整渲染状态/材质/阴影路径）
@@ -4515,8 +4820,8 @@ async function prewarmPipeline(setLoad, audioReady) {
     playerModel.root.visible = false;
     const baseFov = settings.fov || 78;
     for (const pitch of [0.0, -0.22]) {
-      camera.position.set(0, 0.05 + 1.65, 95 - 0.19);
-      camera.rotation.set(pitch, 0, 0, 'YXZ');
+      camera.position.set(_pws.x, _pws.y + 1.65, _pws.z - 0.19);
+      camera.rotation.set(pitch, _pws.yaw || 0, 0, 'YXZ');
       camera.fov = 102; camera.updateProjectionMatrix(); camera.updateMatrixWorld(true);
       camera.matrixWorldInverse.copy(camera.matrixWorld).invert();
       camera.layers.enable(2);
@@ -4593,16 +4898,19 @@ async function boot() {
     // BUILD 67.9：音频加载链 = 4 路限流 fetch（5 次退避重试）→ AudioContext 建链 → 全量解码完成（枪声优先/3 次解码重试/枪声补抓）；加载页必须等它完成
     // 这样无论用户是否在加载中提前点屏，都不会出现「首次打开只有合成回退音、刷新一次才正常」的 ctx/buffers 竞态
     const audioReady = audio.load().then(async () => { try { await audio.unlock(); } catch (e) { } }).catch(() => { });
-    // 世界
-    world = await buildWorld(renderer, scene, {
-      isMobile: IS_TOUCH,
-      hdTex: !IS_TOUCH || /[?&]hdtex=1/.test(location.search),
-      onProgress: (o) => {
-        const p = o.p ?? 0;
-        const names = { sky: '正在渲染风暴云层…', textures: '正在加载地表与金属材质…', props: '正在部署港口设施…', props2: '正在构建检查站防线…', map: '正在生成封锁区地形…' };
-        setLoad(0.05 + p * 0.55, names[o.stage] || '正在构建场景…');
+    // 世界（BUILD 68：默认第一幕；?mode=legacy 或主菜单开关可切回 BUILD 67.9 旧港，互斥驻留）
+    await mountWorldMode(INITIAL_WORLD_MODE, {
+      buildOpts: {
+        isMobile: IS_TOUCH,
+        hdTex: !IS_TOUCH || /[?&]hdtex=1/.test(location.search),
+        onProgress: (o) => {
+          const p = o.p ?? 0;
+          const names = { sky: '正在渲染风暴云层…', textures: '正在加载地表与金属材质…', props: '正在部署港口设施…', props2: '正在构建检查站防线…', map: '正在生成封锁区地形…' };
+          setLoad(0.05 + p * 0.55, names[o.stage] || '正在构建场景…');
+        },
       },
     });
+    if (worldMode === 'act1') setLoad(0.60, '第一幕 · 遗忘之港场景就绪…');
     setLoad(0.64, '装配武器视图模型…');
     await weapons.load((p) => setLoad(0.64 + p * 0.13, '装配写实武器与瞄具…'));
     weapons.setEnvironment(scene.environment);
@@ -4611,6 +4919,7 @@ async function boot() {
     scene.add(playerModel.root);
     setLoad(0.84, '部署敌对单位…');
     enemies = new EnemySystem(scene, world, { isMobile: IS_TOUCH, skinOk: /[?&]skin=1/.test(location.search) || (!!renderer.capabilities.floatVertexTextures && !IS_TOUCH && !/[?&]skin=0/.test(location.search)) });
+    enemies.setWorld(world); enemies.setEmberDrops(worldMode === 'act1');
     await enemies.load((p) => setLoad(0.84 + p * 0.1, '生成敌对单位…'));
     enemies.preload(scene);
     scene.traverse(o => { if (o.isLight) o.layers.enable(2); }); // BUILD 55：狙击开镜 viewmodel 叠加通道（layer 2）也要吃到场景灯光
@@ -4654,11 +4963,14 @@ async function boot() {
     if (params.get('autostart') === '1') { try { audio.unlock(); } catch (e) { } startGame(); }
     else if (params.get('skipintro') !== '1') { startOpening(); }
     if (FREEZE) { try { stepGame(0.016, performance.now()); } catch (e) { console.error(e); } }
-    window.__build = 'BUILD 67.9'; window.__renderDebug = { viewmodelLayer: 2, worldLayer: 0, depthClearBetween: true, viewmodelPostProcessed: false, viewmodelPostProcessedNote: 'viewmodel overlay after DoF/SSAO/SSR/grade (always sharp, never clips on walls)', build67: true, build675: true, build6775: true, build678: true, build679: true, gunAudioVer: 53, gyroInvertY: true, settingsSidebar: true, reloadScale: 1.15, reloadSnappier: true, gunClarity: 'presence-air-snap-v1' };
+    window.__build = 'BUILD 68.0'; window.__renderDebug = { ...(window.__renderDebug || {}), viewmodelLayer: 2, worldLayer: 0, depthClearBetween: true, viewmodelPostProcessed: false, viewmodelPostProcessedNote: 'viewmodel overlay after DoF/SSAO/SSR/grade (always sharp, never clips on walls)', build67: true, build675: true, build6775: true, build678: true, build679: true, build68: true, build68Stage: 'B+C', gunAudioVer: 68, gyroInvertY: true, settingsSidebar: true, reloadScale: 1.15, reloadSnappier: true, gunClarity: 'presence-air-snap-v1' };
+    window.__audioProbe = () => audio.getProbeLevel();
     window.__ready = true;
     // 调试 / 自动化接口
     window.__game = {
-      get state() { return gameState; }, player, combat, settings, weapons, playerModel, enemies, world, camera, renderer, input, audio,
+      get state() { return gameState; }, player, combat, settings, weapons, playerModel, enemies, get world() { return world; }, get worldMode() { return worldMode; }, get act1() { return world && world.mode === 'act1' ? world : null; }, get seed() { return (world && world.seed != null) ? world.seed : null; }, get act1Runtime() { return act1Runtime; }, camera, renderer, input, audio,
+      switchWorld, disposeWorld, mountWorldMode, getWorldStats: () => worldLifecycle.getStats(), worldLifecycle, probeAudio: () => audio.getProbeLevel(), handleWorldModeBtn: () => { const b = $('btnWorldMode'); if (b) b.click(); },
+      get weaponDefs() { return WEAPONS; }, get weaponOrder() { return WEAPON_ORDER; }, tryShoot, finishReload, reserveCap,
       startGame, openPause, closePause, chooseCard, addXP, switchWeapon, useSkill, upgradeItem, startReload, openLevelUp,
       damagePlayer, spawnDmgText, applyQuality, openMenuSettings, startOpening, finishOpening,
       unlockAll() {

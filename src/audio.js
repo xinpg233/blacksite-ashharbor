@@ -17,7 +17,9 @@ export class GameAudio {
     this.__sampleStats = { played: 0, fallback: 0, pending: 0, mechPlayed: 0, mechFallback: 0, axCrackPlayed: 0, lastMech: '', lastMechSample: '', lastGun: '', lastGunSample: '', killed: 0, killFallback: 0, lastKill: 0, lastKillName: '', fallbackByKind: {} };
     this.deaf = false;
     // BUILD 63：雨声遮挡低通 + 材质脚步 + Hitmarker 分层提示
-    this.rainHP = null; this.rainLP = null; this.rainGain = null; this.rainBaseGain = 0.145; this.rainShelter = 0; this.rainLog = { shelter: 0, cut: 6500 };
+    this.rainHP = null; this.rainLP = null; this.rainGain = null; this.rainBaseGain = 0.145; this.rainShelter = 0; this.rainCorridor = false; this.rainLog = { shelter: 0, cut: 6500, mode: 'open', corridor: false, gain: 0.145 };
+    // BUILD 68：只读 AnalyserNode 旁路探针（接在总限幅输出处，不改主链与 8 路总线音量）
+    this.analyser = null; this._analyserBuf = null;
     // 采样映射：pistol_1/2、smg_1/2、shotgun_1/2、rifle_1/2、sniper_1/2、enemy_1/2
     this.gunMap = {
       k50: ['pistol_1', 'pistol_2'],
@@ -31,7 +33,7 @@ export class GameAudio {
     this.gunKind = { k50: 'pistol', mp9: 'smg', m890: 'shotgun', vx47: 'rifle', ax338: 'sniper', aa12: 'shotgun', enemy: 'rifle' };
     this.killTiers = ['kill_1', 'kill_2', 'kill_3', 'kill_4', 'kill_5'];
     this.killTierHi = 'kill_5_hi';
-    this.audioVer = '53';
+    this.audioVer = '68.0';
     this.samples = [
       'pistol_1', 'pistol_2', 'smg_1', 'smg_2', 'rifle_1', 'rifle_2', 'shotgun_1', 'shotgun_2', 'sniper_1', 'sniper_2', 'enemy_1', 'enemy_2',
       'step_1', 'step_2', 'step_3', 'step_4', 'step_5', 'step_6',
@@ -137,6 +139,12 @@ export class GameAudio {
     }
     lim.curve = curve; lim.oversample = 'none';
     this.master.connect(comp); comp.connect(makeup); makeup.connect(lim); lim.connect(c.destination);
+    // BUILD 68 音频探针：总输出并联只读 AnalyserNode（仅作为旁路监测，不串入/不改变任何音量与主链）
+    try {
+      const an = c.createAnalyser(); an.fftSize = 512; an.smoothingTimeConstant = 0.72;
+      lim.connect(an);
+      this.analyser = an; this._analyserBuf = new Uint8Array(an.fftSize);
+    } catch (e) { this.analyser = null; this._analyserBuf = null; }
     // 分类音量总线：彼此独立，统一汇入 master（主音量）；killOut 另走独立输出
     this.sfx = c.createGain(); this.sfx.gain.value = this.sfxVol; this.sfx.connect(this.master);
     this.gunBus = c.createGain(); this.gunBus.gain.value = this.gunVol; this.gunBus.connect(gunComp); gunComp.connect(this.master);
@@ -734,19 +742,58 @@ export class GameAudio {
     }
   }
   // BUILD 63：钻入屋檐 / 高架桥底 / 集装箱下方 → 雨声自动低通变闷衰减（0 露天 … 1 全遮挡）
-  setRainShelter(v) {
+  // BUILD 68：临海防雨补给走廊专用低通（约 1000Hz / 音量 -30% / ~0.4s 内恢复），不改变旧地图遮挡公式
+  setRainShelter(v, opts) {
     const s = Math.max(0, Math.min(1, +v || 0));
-    this.rainShelter = s;
-    if (!this.ctx || !this.rainLP) { this.rainLog = { shelter: s, cut: 6500 * Math.pow(360 / 6500, s) }; return; }
+    const corridor = !!(opts && opts.corridor);
+    this.rainShelter = s; this.rainCorridor = corridor;
+    let cut, hp, gain, tc;
+    if (corridor) {
+      const k = s; // 走廊内 s=1；离开恢复 s=0
+      cut = 6500 * Math.pow(1000 / 6500, k);
+      hp = 420 * Math.pow(150 / 420, k);
+      gain = this.rainBaseGain * (1 - 0.30 * k);
+      tc = 0.12; // 0.4s 内基本完成恢复
+    } else {
+      cut = 6500 * Math.pow(360 / 6500, s);
+      hp = 420 * Math.pow(110 / 420, s);
+      gain = this.rainBaseGain * (1 - 0.42 * s);
+      tc = 0.16;
+    }
+    const mode = corridor && s > 0.01 ? 'corridor' : (s > 0.01 ? 'shelter' : 'open');
+    if (!this.ctx || !this.rainLP) {
+      this.rainLog = { shelter: s, cut, gain, mode, corridor, timeConstant: tc };
+      return;
+    }
     const c = this.ctx, t = c.currentTime;
-    const cut = 6500 * Math.pow(360 / 6500, s);
-    const hp = 420 * Math.pow(110 / 420, s);
     try {
-      this.rainLP.frequency.setTargetAtTime(cut, t, 0.16);
-      this.rainHP.frequency.setTargetAtTime(hp, t, 0.16);
-      if (this.rainGain) this.rainGain.gain.setTargetAtTime(this.rainBaseGain * (1 - 0.42 * s), t, 0.16);
+      this.rainLP.frequency.setTargetAtTime(cut, t, tc);
+      this.rainHP.frequency.setTargetAtTime(hp, t, tc);
+      if (this.rainGain) this.rainGain.gain.setTargetAtTime(gain, t, tc);
     } catch (e) { }
-    this.rainLog = { shelter: s, cut, gain: this.rainBaseGain * (1 - 0.42 * s) };
+    this.rainLog = { shelter: s, cut, gain, mode, corridor, timeConstant: tc };
+  }
+  // BUILD 68：AudioContext 状态 + AnalyserNode 时域电平（rms / peak / 非零采样点），读取无副作用
+  getProbeLevel() {
+    const exists = !!(this.analyser && this._analyserBuf);
+    const out = {
+      exists, state: this.ctx ? this.ctx.state : 'uninitialized', sampleRate: this.ctx ? this.ctx.sampleRate : 0,
+      rms: 0, peak: 0, dbRms: -120, nonzeroSamples: 0, nonzeroRatio: 0, fftSize: exists ? this.analyser.fftSize : 0, samples: exists ? this._analyserBuf.length : 0,
+    };
+    if (exists) {
+      try {
+        this.analyser.getByteTimeDomainData(this._analyserBuf);
+        let sum = 0, peak = 0, nz = 0; const n = this._analyserBuf.length;
+        for (let i = 0; i < n; i++) {
+          const d = this._analyserBuf[i] - 128; const v = d / 128;
+          sum += v * v; const a = Math.abs(v); if (a > peak) peak = a;
+          if (Math.abs(d) > 2) nz++;
+        }
+        out.rms = Math.sqrt(sum / n); out.peak = peak; out.dbRms = +(20 * Math.log10(Math.max(1e-5, out.rms))).toFixed(2);
+        out.nonzeroSamples = nz; out.nonzeroRatio = +(nz / n).toFixed(3);
+      } catch (e) { out.error = e && e.message || String(e); }
+    }
+    return out;
   }
   _satCurve(k = 2) {
     if (!this._satCache) this._satCache = {};

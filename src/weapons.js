@@ -12,7 +12,7 @@ export const WEAPONS = {
     id: 'k50', cn: 'K-50 制式手枪', short: 'K-50', cls: '手枪 · 半自动', mode: 'semi',
     file: 'k50_pistol.glb', optic: null, sight: 'iron',
     unlockLv: 0,
-    rpm: 300, dmg: 42, headMul: 2.5, pellets: 1, mag: 9, reserve: 45, reload: 1.60,
+    rpm: 300, dmg: 36, headMul: 2.5, pellets: 1, mag: 9, reserve: 45, reload: 1.60, // BUILD 68：基础伤害 42 → 36，其余射击参数不变
     hipSpread: 0.020, adsSpread: 0.0028, moveSpread: 0.018, bloom: 0.007, maxBloom: 0.035,
     recoilPitch: 0.048, recoilYaw: 0.018, kick: 1.0, adsFov: 54, adsTime: 0.16,
     hipPos: [0.185, -0.172, -0.445], hipRot: [0.02, 0.055, -0.015], adsEyeZ: -0.235, flashSize: 0.105,

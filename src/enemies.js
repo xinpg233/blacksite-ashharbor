@@ -407,7 +407,11 @@ export class EnemySystem {
     this.skinOk = opts.skinOk !== false;
     this.protos = {};
     this.enemies = []; this.dying = []; this.drops = [];
-    this.flow = new FlowField(world.colliders, -104, 104, 1.25);
+    this.flowMin = world.flowMin ?? -104; this.flowMax = world.flowMax ?? 104;
+    this.bounds = world.playBounds || { minX: -101, maxX: 101, minZ: -101, maxZ: 101 };
+    this.safeZones = (world.meta && world.meta.safeZones) ? world.meta.safeZones.slice() : (world.safeZone ? [world.safeZone] : []);
+    this.useEmberDrops = false;
+    this.flow = new FlowField(world.colliders, this.flowMin, this.flowMax, 1.25);
     this.flowTimer = 0; this.time = 0;
     this.onPlayerHit = null; this.onKill = null; this.onDrop = null;
     this.slowFactors = new Map(); // 供时缓影响敌人 dt
@@ -435,6 +439,12 @@ export class EnemySystem {
       health: new THREE.MeshStandardMaterial({ color: 0x1e8a52, emissive: 0x22ff88, emissiveIntensity: 1.4, roughness: 0.4 }),
       ammo: new THREE.MeshStandardMaterial({ color: 0x8a6a1e, emissive: 0xffb020, emissiveIntensity: 1.4, roughness: 0.4 }),
     };
+    // BUILD 68：碎裂铜灯芯 / 余烬火种（Act1 掉落复用池）
+    this.emberCopper = new THREE.MeshStandardMaterial({ color: 0x9a5327, emissive: 0x2e1205, emissiveIntensity: 0.55, roughness: 0.34, metalness: 0.86, envMapIntensity: 1.35 });
+    this.emberCopperDark = new THREE.MeshStandardMaterial({ color: 0x4a2a18, emissive: 0x1b0903, emissiveIntensity: 0.4, roughness: 0.5, metalness: 0.72, envMapIntensity: 1.1 });
+    this.emberMat = new THREE.MeshStandardMaterial({ color: 0xf08a32, emissive: 0xff4f12, emissiveIntensity: 3.0, roughness: 0.32, metalness: 0.1, toneMapped: false });
+    this.emberPool = [];
+    this.emberProto = this._makeEmberProto();
     // 击杀闪烁环（复用）
     this.hitSpheres = null;
     this.weaponProtos = {};
@@ -587,13 +597,45 @@ export class EnemySystem {
     }
     return this;
   }
+  _makeEmberProto() {
+    const g = new THREE.Group(); g.name = 'EMBER_WICK_DROP';
+    const mk = (geo, mat, x, y, z, rx = 0, ry = 0, rz = 0) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.rotation.set(rx, ry, rz); g.add(m); return m; };
+    // 碎裂铜灯芯：倾斜底环 + 四瓣残破灯芯爪 + 顶环残片
+    mk(new THREE.TorusGeometry(0.19, 0.026, 6, 14), this.emberCopper, 0, 0, 0, Math.PI / 2, 0, 0);
+    mk(new THREE.TorusGeometry(0.15, 0.02, 5, 12, Math.PI * 1.35), this.emberCopperDark, 0, 0.23, 0, Math.PI / 2, 0.5, 0.18);
+    for (let i = 0; i < 4; i++) {
+      const a = i * Math.PI / 2 + 0.36;
+      mk(new THREE.CylinderGeometry(0.015, 0.028, 0.36, 5), this.emberCopper, Math.cos(a) * 0.125, 0.12, Math.sin(a) * 0.125, Math.cos(a) * 0.24, 0, -Math.sin(a) * 0.24);
+    }
+    // 灯芯余烬核心 + 悬浮火星碎片
+    mk(new THREE.IcosahedronGeometry(0.105, 1), this.emberMat, 0, 0.06, 0);
+    mk(new THREE.OctahedronGeometry(0.042, 0), this.emberMat, 0.17, 0.24, 0.04, 0.4, 0.2, 0.3);
+    mk(new THREE.OctahedronGeometry(0.03, 0), this.emberMat, -0.13, 0.31, -0.08, 0.1, 0.8, 0.5);
+    mk(new THREE.OctahedronGeometry(0.026, 0), this.emberMat, -0.02, 0.42, 0.12, 0.7, 0.1, 0.2);
+    return g;
+  }
+  setEmberDrops(on) { this.useEmberDrops = !!on; }
+  _pointInSafe(x, z, pad = 0) {
+    const zs = this.safeZones; if (!zs || !zs.length) return false;
+    for (let i = 0; i < zs.length; i++) { const r = zs[i]; if (x > r.x0 - pad && x < r.x1 + pad && z > r.z0 - pad && z < r.z1 + pad) return true; }
+    return false;
+  }
+  setWorld(world) {
+    this.world = world; this.cols = world.colliders;
+    this.flowMin = world.flowMin ?? -104; this.flowMax = world.flowMax ?? 104;
+    this.bounds = world.playBounds || { minX: -101, maxX: 101, minZ: -101, maxZ: 101 };
+    this.safeZones = (world.meta && world.meta.safeZones) ? world.meta.safeZones.slice() : (world.safeZone ? [world.safeZone] : []);
+    this.flow = new FlowField(world.colliders, this.flowMin, this.flowMax, 1.25);
+    this.flowTimer = 0;
+    this.reset();
+  }
   // 供玩家浮游炮等复用模型
   cloneModel(type) { const m = cloneSkeleton(this.protos[type]); m.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; o.frustumCulled = false; } }); return m; }
 
   reset() {
     for (const e of this.enemies) { this.scene.remove(e.root); if (e.ao) this.scene.remove(e.ao); this._releaseLaser(e); }
     for (const e of this.dying) { this.scene.remove(e.root); if (e.ao) this.scene.remove(e.ao); this._releaseLaser(e); }
-    for (const d of this.drops) this.scene.remove(d.mesh);
+    for (const d of this.drops) { this.scene.remove(d.mesh); if (d.kind === 'ember') this.emberPool.push(d.mesh); }
     this.enemies.length = 0; this.dying.length = 0; this.drops.length = 0;
   }
   _releaseLaser(e) { if (e.laserLine) { e.laserLine.line.visible = false; e.laserLine.used = false; e.laserLine = null; } }
@@ -607,11 +649,11 @@ export class EnemySystem {
     return false;
   }
   moveEnemy(e, dx, dz, dt) {
-    const r = e.spec.radius, feet = 0;
+    const r = e.spec.radius, feet = 0, b = this.bounds || { minX: -101, maxX: 101, minZ: -101, maxZ: 101 };
     let nx = e.x + dx, nz = e.z + dz;
-    nx = Math.max(-101, Math.min(101, nx)); nz = Math.max(-101, Math.min(101, nz));
-    if (!this.collidesAt(nx, e.z, r, feet, 1.6)) e.x = nx;
-    if (!this.collidesAt(e.x, nz, r, feet, 1.6)) e.z = nz;
+    nx = Math.max(b.minX + r, Math.min(b.maxX - r, nx)); nz = Math.max(b.minZ + r, Math.min(b.maxZ - r, nz));
+    if (!this._pointInSafe(nx, e.z, r + 0.22) && !this.collidesAt(nx, e.z, r, feet, 1.6)) e.x = nx;
+    if (!this._pointInSafe(e.x, nz, r + 0.22) && !this.collidesAt(e.x, nz, r, feet, 1.6)) e.z = nz;
   }
 
   // ---- BUILD 50：风格化感染体（行尸 / 疾行者 / 防化行尸 / 喷吐者）----
@@ -1300,9 +1342,10 @@ export class EnemySystem {
 
   // BUILD 48：掉落物生命周期与去重——同点不叠球、总数封顶、过一会儿自动清掉并缩小闪烁提示
   // （原先可无限累积：多个回血球堆在一起 + 湿地面 SSR 反射，看起来像“四个反射体”，还持续吃绘制/反射/泛光开销）
-  _removeDrop(i) { const d = this.drops[i]; if (d) this.scene.remove(d.mesh); this.drops.splice(i, 1); }
+  _removeDrop(i) { const d = this.drops[i]; if (d) { this.scene.remove(d.mesh); if (d.kind === 'ember') this.emberPool.push(d.mesh); } this.drops.splice(i, 1); }
   spawnDrop(kind, x, z) {
-    const lives = this.dropLives || { health: 24, ammo: 28 }, dedupR = this.dropDedupR ?? 1.8;
+    if (this.useEmberDrops && kind === 'ammo') kind = 'ember';
+    const lives = this.dropLives || { health: 24, ammo: 28, ember: 30 }, dedupR = this.dropDedupR ?? 1.8;
     // 同类型 1.8m 内已有掉落：刷新存在时间，不新建（消除堆叠/重影）
     for (const d of this.drops) {
       if (d.kind === kind && Math.hypot(d.x - x, d.z - z) < dedupR) {
@@ -1317,8 +1360,15 @@ export class EnemySystem {
       let oi = 0; for (let i = 1; i < this.drops.length; i++) if (this.drops[i].age > this.drops[oi].age) oi = i;
       this._removeDrop(oi);
     }
-    const mesh = new THREE.Mesh(this.dropGeo, this.dropMats[kind]);
-    mesh.position.set(x, 0.55, z); mesh.castShadow = false; this.scene.add(mesh);
+    let mesh;
+    if (kind === 'ember') {
+      mesh = this.emberPool.pop() || this.emberProto.clone();
+      mesh.visible = true; mesh.position.set(x, 0.55, z); mesh.rotation.set(0, Math.random() * 6.28, 0); mesh.scale.setScalar(1);
+    } else {
+      mesh = new THREE.Mesh(this.dropGeo, this.dropMats[kind]);
+      mesh.position.set(x, 0.55, z);
+    }
+    mesh.castShadow = false; this.scene.add(mesh);
     const d = { kind, mesh, x, z, t: Math.random() * 5, age: 0, life: lives[kind] || 24, serial: (this.dropSerial = (this.dropSerial || 0) + 1) };
     this.drops.push(d);
     return d;
@@ -1329,6 +1379,7 @@ export class EnemySystem {
       const d = this.drops[i];
       if (d.kind === 'health' && !canHealth) continue;
       if (d.kind === 'ammo' && !canAmmo) continue;
+      // ember 不受“是否缺弹”过滤，统一交给主程序按 30%/12% 结算并记录 consumed
       if (Math.hypot(d.x - px, d.z - pz) < 1.5) {
         got.push(d); this._removeDrop(i);
       }
@@ -1475,7 +1526,7 @@ export class EnemySystem {
       const d = this.drops[i];
       d.age = (d.age || 0) + dt; d.t += dt;
       if (d.age >= d.life) { this._removeDrop(i); continue; }
-      d.mesh.rotation.y += dt * 2.6; d.mesh.position.y = 0.55 + Math.sin(d.t * 3) * 0.12;
+      d.mesh.rotation.y += dt * (d.kind === 'ember' ? 1.5 : 2.6); d.mesh.position.y = 0.55 + Math.sin(d.t * (d.kind === 'ember' ? 2.2 : 3)) * (d.kind === 'ember' ? 0.1 : 0.12);
       const rem = d.life - d.age;
       if (rem < fadeT) {
         const k = Math.max(0, rem / fadeT);
@@ -1535,6 +1586,13 @@ export class EnemySystem {
       e.model.rotation.x = -0.35; e.model.rotation.z = Math.sin(this.time * 22 + e.phase) * 0.04;
       if (e.bar && e.bar.visible) { e.bar.quaternion.copy(ctx.camQuat); }
       return;
+    }
+    // BUILD 68：玩家进入安全区后敌人脱战、不攻击、不进入走廊（由 moveEnemy 安全区拒绝兜底）
+    const playerSafe = !!(ctx && (ctx.playerInSafeZone || this._pointInSafe(px, pz, 0.05)));
+    if (playerSafe) {
+      if (e.state === 'windup' || e.state === 'burst') { e.state = 'advance'; e.stateT = 0; this._setAttackAnim(e, false); }
+      if (e.laserLine) e.laserLine.line.visible = false;
+      e.awake = false; e.cd = Math.max(e.cd, 0.8); e.fireT = 0;
     }
     // 可见性看门狗：任何 NaN 变换 / 异常缩放都会让整只怪消失，这里兜底复位
     if (!isFinite(e.root.scale.x) || e.root.scale.x < 0.2) e.root.scale.setScalar(1);
@@ -1631,6 +1689,9 @@ export class EnemySystem {
       }
     }
 
+    if (playerSafe) { wantX = 0; wantZ = 0; e.state = 'advance'; if (e.laserLine) e.laserLine.line.visible = false; }
+    const _bb = this.bounds || { minX: -101, maxX: 101, minZ: -101, maxZ: 101 };
+    const boxMinX = _bb.minX, boxMaxX = _bb.maxX, boxMinZ = _bb.minZ, boxMaxZ = _bb.maxZ;
     // 移动
     const sp = s.speed * speedMul * (s.flying ? 1 : 1);
     let stepX = wantX * sp * dt, stepZ = wantZ * sp * dt;
@@ -1643,7 +1704,8 @@ export class EnemySystem {
     if (s.flying) {
       // 飞行：简单避开高阻挡（忽略低掩体）
       let nx = e.x + stepX, nz = e.z + stepZ;
-      if (!this.collidesAt(nx, nz, 0.35, 0, 1.2)) { e.x = nx; e.z = nz; }
+      nx = Math.max(boxMinX + 0.35, Math.min(boxMaxX - 0.35, nx)); nz = Math.max(boxMinZ + 0.35, Math.min(boxMaxZ - 0.35, nz));
+      if (!this.collidesAt(nx, nz, 0.35, 0, 1.2) && !this._pointInSafe(nx, nz, 0.55)) { e.x = nx; e.z = nz; }
       const hoverY = s.floatY + Math.sin(this.time * 1.7 + e.phase) * 0.35;
       e.root.position.y += (hoverY - e.root.position.y) * Math.min(1, dt * 2.5);
       e.y = e.root.position.y;
@@ -1693,6 +1755,11 @@ export class EnemySystem {
   }
   enemyShoot(e, ctx, muzzleY, px, chestY, pz) {
     const s = e.spec, atk = s.attack || 'rifle';
+    // BUILD 68：玩家位于安全区（防雨补给走廊）时，敌人不隔门/墙开火，投射物不进入安全区
+    if (ctx && (ctx.playerInSafeZone || this._pointInSafe(ctx.px, ctx.pz, 0.05))) {
+      if (e.laserLine) e.laserLine.line.visible = false;
+      return;
+    }
     if (Math.abs(ctx.py - e.root.position.y) > RANGED_VERTICAL_REACH) {
       if (e.laserLine) e.laserLine.line.visible = false;
       return;

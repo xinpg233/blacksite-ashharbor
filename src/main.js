@@ -4647,7 +4647,7 @@ async function boot() {
     if (params.get('autostart') === '1') { try { audio.unlock(); } catch (e) { } startGame(); }
     else if (params.get('skipintro') !== '1') { startOpening(); }
     if (FREEZE) { try { stepGame(0.016, performance.now()); } catch (e) { console.error(e); } }
-    window.__build = 'BUILD 67.5'; window.__renderDebug = { viewmodelLayer: 2, worldLayer: 0, depthClearBetween: true, viewmodelPostProcessed: false, viewmodelPostProcessedNote: 'viewmodel overlay after DoF/SSAO/SSR/grade (always sharp, never clips on walls)', build67: true, build675: true };
+    window.__build = 'BUILD 67.75'; window.__renderDebug = { viewmodelLayer: 2, worldLayer: 0, depthClearBetween: true, viewmodelPostProcessed: false, viewmodelPostProcessedNote: 'viewmodel overlay after DoF/SSAO/SSR/grade (always sharp, never clips on walls)', build67: true, build675: true, build6775: true };
     window.__ready = true;
     // 调试 / 自动化接口
     window.__game = {

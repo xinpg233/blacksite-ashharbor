@@ -14,7 +14,7 @@ export class GameAudio {
     this.verbIn = null; this.verbConv = null; this.verbOut = null;
     this.volume = 0.8; this.killVol = 1.0; this.gunVol = 1.0; this.enemyVol = 1.0; this.sfxVol = 1.0; this.stepVol = 1.0; this.ambVol = 1.0; this.uiVol = 1.0; this.lastStep = 0; this.enemyShotTick = 0;
     this.droneNodes = null; this.audioOff = {};
-    this.__sampleStats = { played: 0, fallback: 0, killed: 0, killFallback: 0, lastKill: 0, lastKillName: '', fallbackByKind: {} };
+    this.__sampleStats = { played: 0, fallback: 0, mechPlayed: 0, mechFallback: 0, lastMech: '', lastMechSample: '', lastGun: '', lastGunSample: '', killed: 0, killFallback: 0, lastKill: 0, lastKillName: '', fallbackByKind: {} };
     this.deaf = false;
     // BUILD 63：雨声遮挡低通 + 材质脚步 + Hitmarker 分层提示
     this.rainHP = null; this.rainLP = null; this.rainGain = null; this.rainBaseGain = 0.145; this.rainShelter = 0; this.rainLog = { shelter: 0, cut: 6500 };
@@ -31,7 +31,7 @@ export class GameAudio {
     this.gunKind = { k50: 'pistol', mp9: 'smg', m890: 'shotgun', vx47: 'rifle', ax338: 'sniper', aa12: 'shotgun', enemy: 'rifle' };
     this.killTiers = ['kill_1', 'kill_2', 'kill_3', 'kill_4', 'kill_5'];
     this.killTierHi = 'kill_5_hi';
-    this.audioVer = '51';
+    this.audioVer = '52';
     this.samples = [
       'pistol_1', 'pistol_2', 'smg_1', 'smg_2', 'rifle_1', 'rifle_2', 'shotgun_1', 'shotgun_2', 'sniper_1', 'sniper_2', 'enemy_1', 'enemy_2',
       'step_1', 'step_2', 'step_3', 'step_4', 'step_5', 'step_6',
@@ -45,7 +45,7 @@ export class GameAudio {
     ];
     // 外部 CC0 素材加工提示音（VSCO-2 CE 大提琴 / Kenney UI Audio）；击杀确认改为真实钟/鼓/锣 CC0 采样（v38）
     this.sfxMap = {
-      magOut: ['sfx_magout', 1.0], magIn: ['sfx_magin', 1.0], bolt: ['mech_sniper_boltback', 1.15], equip: ['sfx_equip', 1.05],
+      magOut: ['sfx_magout', 1.0], magIn: ['sfx_magin', 1.0], bolt: ['mech_sniper_boltback', 1.15], equip: ['mech_pistol_magin', 0.62],
       // BUILD 67.5：分枪型真实机械音效（CC0 实录，失败时由 mech() 的 _mechFallback 回退到原有合成音）
       magOutPistol: ['mech_pistol_magout', 1.30], magInPistol: ['mech_pistol_magin', 1.25], slidePistol: ['mech_pistol_rack', 1.08],
       magOutRifle: ['mech_rifle_magout', 1.15], magInRifle: ['mech_rifle_magin', 1.18], rackRifle: ['mech_rifle_rack', 1.12], chargeRifle: ['mech_rifle_boltback', 0.88],
@@ -55,7 +55,9 @@ export class GameAudio {
       shellIn: ['mech_shotgun_shell', 1.20], pump: ['mech_shotgun_pump', 1.05], rackFast: ['mech_rifle_boltclose', 1.05], rackShotgun: ['mech_shotgun_close', 1.08], rackSniperShort: ['mech_sniper_boltclose', 1.05],
       dry: ['sfx_dry', 1.35], hit: ['sfx_hit', 1.15], head: ['sfx_head', 1.25], pickup: ['sfx_pickup', 1.05],
       level: ['sfx_level', 1.25], unlock: ['sfx_unlock', 1.18], ui: ['sfx_ui', 1.45], deny: ['sfx_deny', 1.0],
-      reloadDone: ['sfx_reload', 1.12], hurt: ['sfx_hurt', 1.0], pulse: ['sfx_pulse', 1.0], dash: ['sfx_dash', 1.05],
+      // BUILD 67.75：原 reloadDone/tap/equip 仍走旧合成/旧提示音 → 全部换成 CC0 实录机械采样，换弹过程不再混入“自己的声音”
+      tap: ['mech_drum_lock', 0.60], reloadDone: ['mech_rifle_boltclose', 0.42],
+      hurt: ['sfx_hurt', 1.0], pulse: ['sfx_pulse', 1.0], dash: ['sfx_dash', 1.05],
       focus: ['sfx_focus', 1.0], over: ['sfx_over', 1.1], overload: ['sfx_over', 1.1], wave: ['sfx_wave', 1.1], death: ['sfx_death', 1.05],
     };
     this.mechFallback = {
@@ -64,22 +66,47 @@ export class GameAudio {
       magOutSniper: 'drumOut', magInSniper: 'heavyLock', boltLift: 'boltLift', boltClose: 'bolt', rackSniper: 'bolt',
       drumOut: 'drumOut', drumIn: 'heavyLock', magLock: 'magLock', heavyLock: 'heavyLock',
       shellIn: 'shellIn', pump: 'pump', bolt: 'bolt', rackFast: 'boltClose', rackShotgun: 'pump', rackSniperShort: 'boltClose',
+      tap: 'magLock', reloadDone: 'reloadDone', equip: 'equip',
     };
+    this._loadMissing = []; this._loadRetries = 0;
     this._mechPrewarm = null;
   }
-  async load() {
-    const out = {};
-    await Promise.all(this.samples.map(async (n) => {
+  // BUILD 67.75：音频加载改为「4 路限流 + 失败重试」——原 65 个 MP3 全并发在 GitHub Pages 偶发 503 时会静默漏掉枪声/机械采样，
+  // 导致枪声消失或退回旧合成音。现在枪声样本排在最前，单文件最多 5 次重试（指数退避），全部加载完成后再进入 prewarm。
+  async _fetchSample(n, tries = 5) {
+    for (let k = 0; k < tries; k++) {
       try {
-        const r = await fetch(`./assets/audio/${n}.mp3?v=${this.audioVer}`);
+        const url = `./assets/audio/${n}.mp3?v=${this.audioVer}` + (k ? `&r=${k}` : '');
+        const r = await fetch(url, { cache: k ? 'reload' : 'default' });
         if (!r.ok) throw new Error('HTTP ' + r.status);
-        out[n] = await r.arrayBuffer();
-      } catch (e) { console.warn('audio fetch fail', n); }
+        const ab = await r.arrayBuffer();
+        if (!ab || ab.byteLength < 500) throw new Error('empty audio body');
+        return ab;
+      } catch (e) {
+        if (k === tries - 1) console.warn('audio fetch fail', n, e && e.message || e);
+        else { this._loadRetries++; await new Promise(r => setTimeout(r, 140 + 190 * k)); }
+      }
+    }
+    return null;
+  }
+  async load() {
+    const out = {}; const order = this.samples.slice();
+    const q = order.slice(); const workers = 4;
+    await Promise.all(Array.from({ length: workers }, async () => {
+      while (q.length) { const n = q.shift(); const ab = await this._fetchSample(n); if (ab) out[n] = ab; }
     }));
-    this.raw = out;
+    // 第二遍串行补齐漏网文件（含枪声 12 条优先）
+    const miss = order.filter(n => !out[n]);
+    for (const n of miss) { const ab = await this._fetchSample(n, 4); if (ab) out[n] = ab; }
+    this.raw = out; this._loadMissing = order.filter(n => !out[n]);
+    window.__audioLoad = { loaded: Object.keys(out).length, total: order.length, missing: this._loadMissing.slice(), retries: this._loadRetries, ver: this.audioVer };
+  }
+  _kickResume() {
+    if (!this.ctx || this.ctx.state === 'running') return;
+    try { const p = this.ctx.resume(); if (p && p.catch) p.catch(() => { }); } catch (e) { }
   }
   async unlock() {
-    if (this.ctx) { if (this.ctx.state === 'suspended') { try { await this.ctx.resume(); } catch (e) { } } return; }
+    if (this.ctx) { this._kickResume(); return; }
     const AC = window.AudioContext || window.webkitAudioContext;
     if (!AC) return;
     const c = this.ctx = new AC();
@@ -132,15 +159,25 @@ export class GameAudio {
     }
     this._applyBusVolumes(true);
     if (this.raw) {
-      await Promise.all(Object.entries(this.raw).map(async ([k, ab]) => {
-        try { this.buffers[k] = await c.decodeAudioData(ab.slice(0)); } catch (e) { console.warn('decode fail', k); }
+      // 限流解码（4 路）+ 单文件失败重试一次，避免移动端一次并发 65 个 decodeAudioData 失败后 gun() 只能退回合成音
+      const q = Object.entries(this.raw); const decFails = [];
+      await Promise.all(Array.from({ length: 4 }, async () => {
+        while (q.length) {
+          const [k, ab] = q.shift();
+          for (let t = 0; t < 2; t++) {
+            try { this.buffers[k] = await c.decodeAudioData(ab.slice(0)); break; }
+            catch (e) { if (t === 1) { decFails.push(k); console.warn('decode fail', k); } else await new Promise(r => setTimeout(r, 60)); }
+          }
+        }
       }));
+      this._decodeFails = decFails;
     }
     // 扫描每个采样前 0.25s，找出首个 |sample|>0.022 的位置并回退 24 samples，作为起播 offset 去掉假延迟
     for (const k of Object.keys(this.buffers)) this.audioOff[k] = this.hqFirstVoice(this.buffers[k]);
     this.ready = true;
     this._startAmbient();
-    if (this.ctx.state === 'suspended') { try { await this.ctx.resume(); } catch (e) { } }
+    // BUILD 67.75：不 await resume()——无用户手势时该 Promise 会挂起，曾让加载页卡在 90%；改为非阻塞唤醒，用户点击时恢复
+    this._kickResume();
   }
   // 扫描采样头部静音：返回起播偏移（秒）
   hqFirstVoice(buf) {
@@ -184,6 +221,7 @@ export class GameAudio {
   }
   _playBuffer(name, gain = 0.8, rate = 1, pan = 0, delay = 0, offset = 0, bus = null) {
     if (!this.ready || !this.buffers[name]) return false;
+    this._kickResume();
     const c = this.ctx, s = c.createBufferSource(); s.buffer = this.buffers[name];
     s.playbackRate.value = rate;
     const g = c.createGain(); g.gain.value = gain;
@@ -348,8 +386,9 @@ export class GameAudio {
     const pan = (Math.random() - 0.5) * 0.04;
     const buf = this.buffers[n];
     if (this.ready && buf) {
+      this._kickResume();
       this._playGunSample(n, buf, this.audioOff[n] || 0, gain, rate, pan, kind, id);
-      this.__sampleStats.played++;
+      this.__sampleStats.played++; this.__sampleStats.lastGun = id; this.__sampleStats.lastGunSample = n;
     } else {
       // 仅采样丢失时回退（正常永远不触发）
       this.__sampleStats.fallback++;
@@ -584,10 +623,11 @@ export class GameAudio {
     if (m && this.ready && this.buffers[m[0]]) {
       const rate = kind === 'ui' ? 0.985 + Math.random() * 0.03 : 0.975 + Math.random() * 0.05;
       this._playBuffer(m[0], m[1], rate, 0, 0, 0, bus);
+      this.__sampleStats.mechPlayed++; this.__sampleStats.lastMech = kind; this.__sampleStats.lastMechSample = m[0];
       return;
     }
     // 外部 CC0 素材未加载/解码失败：回退到原有合成机械音（保证离线或加载失败时仍有反馈）
-    if (this.mechFallback && this.mechFallback[kind]) { kind = this.mechFallback[kind]; this.__sampleStats.fallback++; }
+    if (this.mechFallback && this.mechFallback[kind]) { kind = this.mechFallback[kind]; this.__sampleStats.fallback++; this.__sampleStats.mechFallback++; }
     switch (kind) {
       case 'magOut': this._noiseBurst(0.07, 1400, 1.5, 0.22); this._tone(260, 0.05, 0.12, 'square', -80); break;
       case 'magIn': this._noiseBurst(0.05, 2600, 2.0, 0.26); this._tone(420, 0.05, 0.14, 'square', -120); break;

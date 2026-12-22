@@ -258,3 +258,19 @@ fades, peak-normalised to -1 dBFS, encoded 44.1 kHz stereo 128 kbps MP3. Origina
 to v3/assets/audio/ (mech_*.mp3). Build 67.5 audioVer = 51; runtime keeps the premix key in sfxMap,
 and if a mech_* buffer fails to fetch/decode mech() falls back to the existing synthetic mechanical cues
 (mechFallback map in audio.js), so offline / failed external audio still gives reload feedback.
+
+19. BUILD 67.75 external CC0 reload animation keyframes (no network request at runtime)
+  Source: 3DAssets.dev — "Scout Carbine, Folding Stock (FPS Survival Forest Outpost)"
+  Page: https://3dassets.dev/assets/fps-survival-forest-outpost-weapon-scout-carbine-55d669ba
+  GLB:  https://cdn.3dassets.dev/assets/32651/v1/model.glb (downloaded copy: _dev/ext_reload/scout_carbine.glb)
+  License: CC0-1.0 Universal (public domain)
+  Extracted clips: magazine-open / magazine-close (1.2 s, 5 translation keys on magazine Y),
+  bolt-open / bolt-close (0.9 s, 5 translation keys on bolt Z). The five normalized keyframe
+  values of each clip are embedded verbatim in v3/src/reload_clips.js and sampled by player.js
+  for magazine draw/insert, M890 shell push/pump, AX-338 two-stage bolt lift/rack/lock and
+  weapon-equip rack pulse. If the table is unavailable player.js falls back to the previous
+  cubic easing. Build 67.75 audioVer = 52: the same 20 CC0 mech_*.mp3 recordings were re-encoded
+  by _audio_work/build_mech_v52.py with up to +15 dB body gain and a 0.62/0.86 soft-knee limiter
+  (160 kbps MP3, peaks kept below -0.3 dBFS) so reload foley is audible over rain/music on phone
+  speakers; tap / reloadDone / equip now also route to these real CC0 samples instead of the old
+  synthetic cues. Fetch retry + fallback map retained if an external sample fails to load.

@@ -8,15 +8,27 @@
 // ============================================================
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { buildFPGloves, buildFPSleeve, collapseOriginalHands, stripOriginalForearms, decorateFPArms } from './fp_hands.js?v=67.5';
+import { buildFPGloves, buildFPSleeve, collapseOriginalHands, stripOriginalForearms, decorateFPArms } from './fp_hands.js?v=67.75';
+import { sampleReloadClip } from './reload_clips.js?v=67.75';
 
 const V3 = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const lerp = (a, b, t) => a + (b - a) * t;
 const sm01 = (t) => { t = clamp(t, 0, 1); return t * t * (3 - 2 * t); };
-// BUILD 67.5：换弹抽匣/插匣的爆发式缓动（快起、到位急停，配合锁紧回弹与音效卡点，去掉线性/慢启动的塑料漂浮感）
-const snapOut = (t) => { t = clamp(t, 0, 1); return 1 - Math.pow(1 - t, 3.0); };
-const snapPush = (t) => { t = clamp(t, 0, 1); return 1 - Math.pow(1 - t, 2.2); };
+// BUILD 67.75：换弹抽匣/插匣改用外部 CC0 动画库的关键帧曲线（3DAssets.dev Scout Carbine, CC0-1.0）
+// magazine-open 为 1.2s 5 帧真实抽匣位移；insert 进度取 magazine-close 的反向（均带应急回退）
+const snapOut = (t) => {
+  try { return sampleReloadClip('magazine-open', t); } catch (e) { t = clamp(t, 0, 1); return 1 - Math.pow(1 - t, 3.0); }
+};
+const snapPush = (t) => {
+  try { return 1 - sampleReloadClip('magazine-close', t); } catch (e) { t = clamp(t, 0, 1); return 1 - Math.pow(1 - t, 2.2); }
+};
+// 外部 bolt-open/bolt-close 片段合成的往返脉冲（切枪检视 / 泵动护木复用）
+const extBoltPulse = (t) => {
+  t = clamp(t, 0, 1);
+  try { return t < 0.5 ? sampleReloadClip('bolt-open', t * 2) : sampleReloadClip('bolt-close', (t - 0.5) * 2); }
+  catch (e) { return Math.sin(t * Math.PI); }
+};
 const Y_AXIS = V3(0, 1, 0);
 const _v = V3(), _v2 = V3(), _v3 = V3(), _v4 = V3(), _q = new THREE.Quaternion(), _q2 = new THREE.Quaternion();
 // BUILD 67：热路径复用临时对象（避免每帧 10+ 个 Vector3/Euler/Quaternion 分配触发 GC 抖动）
@@ -160,7 +172,7 @@ export class PlayerModel {
     this.loaded = false;
     this.guns = {};
     this.activeGunId = null;
-    this.flashT = 0;
+    this.flashT = 0; this.flashMaxT = 0.042; this._flashHoldFrames = 0;
     this._bones = {}; this._rest = {};
     this._arm = {};
     this._mixer = null; this._acts = {}; this._animActive = false; this._fpRestDone = false;
@@ -735,8 +747,11 @@ export class PlayerModel {
 
   fire() {
     const g = this.guns[this.activeGunId]; if (!g) return;
-    // BUILD 65 P0 1.1：仅 2 帧（0.036s）的 3D 火焰体：随机滚转主瓣/侧瓣，短促动态点光只照亮枪身与手部
-    this.flashT = 0.028;
+    // BUILD 67.75：枪口焰“时有时无”修复——旧版 0.028s 在同帧 update 被 dt 直接扣完（≤35fps 或任意掉帧即当帧隐藏）。
+    // 现在改为 42ms 瞬态 + 至少保住 1 个渲染帧（hold），任何帧率下开火必看到火光，同时保持短促不拖尾。
+    this.flashMaxT = 0.042;
+    this.flashT = this.flashMaxT;
+    this._flashHoldFrames = Math.max(this._flashHoldFrames || 0, 1);
     this.flashGroup.visible = true;
     this._flashMain.rotation.z = Math.random() * Math.PI * 2;
     this._flashCoreMesh.rotation.z = Math.random() * Math.PI * 2;
@@ -904,7 +919,7 @@ export class PlayerModel {
         const sp = clamp((t - idx * sd) / sd, 0, 1);
         if ((rstate.loaded || 0) < need) {
           out.shellVis = sp > 0.06 && sp < 0.90;
-          out.shellK = sm01(clamp((sp - 0.20) / 0.46, 0, 1));
+          out.shellK = snapPush(clamp((sp - 0.20) / 0.46, 0, 1)); // BUILD 67.75：外部 magazine-close 反向曲线驱动推弹
           out.shellIndex = idx;
           out.handX = 0.022; out.handOut = sp < 0.80 ? 1 : 0.2;
           out.handY = -0.070 + out.shellK * 0.060;
@@ -912,7 +927,8 @@ export class PlayerModel {
         }
         if (rstate.pumpAt != null && t >= rstate.pumpAt) {
           const pk = clamp((t - rstate.pumpAt) / (rstate.pumpDur || 0.56), 0, 1);
-          out.pump = Math.sin(Math.min(1, pk * 1.02) * Math.PI);
+          out.pump = extBoltPulse(pk); // BUILD 67.75：外部 bolt-open/close 关键帧驱动泵动护木
+          if (rstate && rstate.kind !== 'pump') rstate._extClip = 'bolt-open+bolt-close';
           out.handOut = 0; out.handY = -0.010; out.handZ = -out.pump * 0.100;
         }
       }
@@ -956,13 +972,20 @@ export class PlayerModel {
       else {
         // BUILD 66 1.5：AX-338 任何换弹都严格「先换弹匣 → 再拉栓上膛」；提栓解锁 → 后拉到底(抛壳) → 前推闭锁 → 下压锁紧
         const q = seg(0.75, 1.0);
-        if (q < 0.12) { out.emptyBoltLift = sm01(q / 0.12); }
-        else if (q < 0.46) { out.emptyBoltLift = 1; out.emptyBoltPull = sm01((q - 0.12) / 0.34); }
-        else if (q < 0.56) { out.emptyBoltLift = 1; out.emptyBoltPull = 1; }
-        else if (q < 0.86) { const k = sm01((q - 0.56) / 0.30); out.emptyBoltPull = 1 - k; out.emptyBoltLift = 1 - k * 0.8; }
-        else { out.emptyBoltPull = 0; out.emptyBoltLift = Math.max(0, 0.2 * (1 - sm01((q - 0.86) / 0.14))); }
-        // 标记抛壳只触发一次
-        if (rstate && !rstate._ejected && q >= 0.48) rstate._ejected = true;
+        // BUILD 67.75：保留「先提栓 → 后拉抛壳 → 前推闭锁 → 下压」两段式；拉栓/闭锁位移改由外部 CC0 bolt-open / bolt-close 关键帧曲线驱动
+        if (q < 0.12) {
+          const k = q / 0.12; out.emptyBoltLift = sm01(k); out.emptyBoltPull = 0.12 * sampleReloadClip('bolt-open', k);
+        } else if (q < 0.60) {
+          const k = (q - 0.12) / 0.48; out.emptyBoltLift = 1; out.emptyBoltPull = 0.12 + 0.88 * sampleReloadClip('bolt-open', k);
+        } else if (q < 0.70) {
+          out.emptyBoltLift = 1; out.emptyBoltPull = 1;
+        } else if (q < 0.93) {
+          const k = (q - 0.70) / 0.23; out.emptyBoltLift = 0.20 + 0.80 * sampleReloadClip('bolt-close', k); out.emptyBoltPull = 0.12 + 0.88 * sampleReloadClip('bolt-close', k);
+        } else {
+          const k = sm01((q - 0.93) / 0.07); out.emptyBoltPull = 0.12 * (1 - k); out.emptyBoltLift = 0.20 * (1 - k);
+        }
+        // 标记抛壳只触发一次（后拉到位时刻）
+        if (rstate && !rstate._ejected && q >= 0.56) rstate._ejected = true;
       }
       return out;
     }
@@ -1277,7 +1300,7 @@ export class PlayerModel {
     const equip = clamp(ws.equipT === undefined ? 1 : ws.equipT, 0, 1);
     const eq = 1 - Math.pow(1 - equip, 4.2); // BUILD 66：切枪更快起势+干脆收止（避免线性平移拖沓）
     const _eqK = clamp((equip - 0.10) / 0.66, 0, 1);
-    const equipAction = (equip > 0.001 && equip < 0.999) ? Math.sin(_eqK * Math.PI) * (1 - 0.18 * _eqK) : 0;
+    const equipAction = (equip > 0.001 && equip < 0.999) ? extBoltPulse(_eqK) * (1 - 0.18 * _eqK) : 0; // BUILD 67.75：切枪拉栓脉冲同样走外部 bolt 关键帧
     const equipRack = def.id === 'm890' ? 0 : equipAction;
     const equipPump = def.id === 'm890' ? equipAction : 0;
     const equipLift = def.mode === 'bolt' ? equipAction : 0;
@@ -1473,13 +1496,14 @@ export class PlayerModel {
 
     // 枪口焰衰减
     if (this.flashT > 0) {
-      this.flashT -= dt;
-      const fk = Math.max(0, this.flashT / 0.028);
+      if (this._flashHoldFrames > 0) { this._flashHoldFrames--; }
+      else { this.flashT = Math.max(0, this.flashT - dt); }
+      const fk = clamp(this.flashT / (this.flashMaxT || 0.042), 0, 1);
       if (this.flashT <= 0) { this.flashGroup.visible = false; this.flashLight.intensity = 0; }
       else {
-        this.flashLight.intensity = fk * 2.6;
+        this.flashLight.intensity = Math.max(0.85, fk * 2.6);
         for (const fm of this._flashMats) fm.uniforms.uOpacity.value = 0.22 + 0.78 * fk;
-        this._flashBallMat.opacity = 0.34 * fk;
+        this._flashBallMat.opacity = 0.34 * Math.max(0.35, fk);
       }
     }
   }

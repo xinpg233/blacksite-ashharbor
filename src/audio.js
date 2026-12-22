@@ -124,15 +124,15 @@ export class GameAudio {
     const comp = this.comp = c.createDynamicsCompressor();
     comp.threshold.value = -12; comp.knee.value = 18; comp.ratio.value = 2.6; comp.attack.value = 0.002; comp.release.value = 0.16;
     const makeup = this.makeup = c.createGain(); makeup.gain.value = 1.20;
-    // 软限幅保护：0.60 以下完全线性，0.60~0.76 平滑 tanh 过渡；0.76 留出 2x 过采样振铃余量，实测单发/连射峰值均 < -1 dBFS
+    // 软限幅保护：0.58 以下完全线性，0.58~0.74 平滑 tanh 过渡；关闭过采样避免重建振铃过冲，输出采样严格 ≤0.74（-2.62 dBFS），单发/连射+叠加音效均稳在 -1 dBFS 以下
     const lim = this.limiter = c.createWaveShaper();
-    const limKnee = 0.60, limCeil = 0.76;
+    const limKnee = 0.58, limCeil = 0.74;
     const curve = new Float32Array(4097);
     for (let i = 0; i < curve.length; i++) {
       const x = (i / (curve.length - 1)) * 2 - 1, a = Math.abs(x);
       curve[i] = a <= limKnee ? x : Math.sign(x) * (limKnee + (limCeil - limKnee) * Math.tanh((a - limKnee) / (limCeil - limKnee)));
     }
-    lim.curve = curve; lim.oversample = '2x';
+    lim.curve = curve; lim.oversample = 'none';
     this.master.connect(comp); comp.connect(makeup); makeup.connect(lim); lim.connect(c.destination);
     // 分类音量总线：彼此独立，统一汇入 master（主音量）；killOut 另走独立输出
     this.sfx = c.createGain(); this.sfx.gain.value = this.sfxVol; this.sfx.connect(this.master);

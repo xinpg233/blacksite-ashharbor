@@ -56,6 +56,20 @@ export const ENEMY_TYPES = {
     xp: 90, floatY: 0, boss: true, shield: 0.35, tracerColor: 0xff7a2a, faceFix: false,
     variant: { eye: 0xffb030, halo: 0xff6a20, haloY: 1.7, haloSize: 1.6, haloOp: 0.26 },
   },
+  // BUILD 68.1 占位精英/Boss（复用现有 brunte 机械体做体型/颜色/血量梯度；BUILD 69 才做正式模型）
+  elite_gatekeeper: {
+    file: 'enemy_brute.glb', cn: '精英守门员 [占位]', hp: 1180, speed: 1.62, radius: 0.72, height: 3.05, headY: 2.72, headR: 0.44,
+    melee: true, attack: 'slash', range: 2.95, cd: 1.45, dmg: 22, windup: 0.46, lunge: 0.95, xp: 160, floatY: 0,
+    boss: true, shield: 0.18, slashColor: 0xffb03a, slashScale: 1.6, tracerColor: 0xffb03a, placeholder: true, detectRange: 30,
+    variant: { eye: 0xffd27a, halo: 0xff8a2a, haloY: 2.45, haloSize: 2.0, haloOp: 0.32 },
+  },
+  vigna: {
+    file: 'enemy_brute.glb', cn: '断闸骑将 · 维格纳 [占位]', hp: 3600, speed: 1.75, radius: 1.15, height: 4.35, headY: 3.9, headR: 0.62,
+    melee: true, attack: 'slash', range: 3.7, cd: 1.5, dmg: 30, windup: 0.5, lunge: 1.0, xp: 650, floatY: 0,
+    boss: true, shield: 0.15, charge: true, chargeRange: 25, chargeSpeed: 13.5, chargeDmg: 34, chargeWindup: 0.62, chargeDuration: 0.95, chargeCooldown: 6.2,
+    slashColor: 0xff5a3a, slashScale: 2.0, tracerColor: 0xff6a3a, placeholder: true, detectRange: 34,
+    variant: { eye: 0xffe08a, halo: 0xff5a30, haloY: 3.7, haloSize: 2.8, haloOp: 0.32 },
+  },
   // 幽灵无人机：只保留模型给玩家浮游炮复用，不参与敌人刷新（天上不再有敌人）
   wraith: {
     file: 'enemy_wraith.glb', cn: '幽灵无人机', hp: 75, speed: 5.2, radius: 0.7, height: 0.9, headY: 0, headR: 0.45, flying: true, faceFix: false, supportOnly: true,
@@ -966,6 +980,8 @@ export class EnemySystem {
       panzer: { armor: 0x4f6276, plate: 0x262f3a, dark: 0x171b21, eye: 0xff7a2a, trim: 0xff6a20 },
       brute:  { armor: 0x7f4532, plate: 0x3d211a, dark: 0x1c1513, eye: 0xff3a12, trim: 0xff4a1a },
       sentinel: { armor: 0x3d4850, plate: 0x1f272d, dark: 0x11161a, eye: 0xa9622e, trim: 0x74402a },
+      elite_gatekeeper: { armor: 0xc98a3a, plate: 0x6a3d1a, dark: 0x1f1913, eye: 0xffd27a, trim: 0xffb347 },
+      vigna: { armor: 0xa03b32, plate: 0x4a1f1b, dark: 0x1a1010, eye: 0xffe08a, trim: 0xffc24a },
     }[type] || { armor: 0x7a876c, plate: 0x3d4438, dark: 0x1e2220, eye: 0xff3a12, trim: 0xff7a2a };
     const vary = (hex, f) => { const c = new THREE.Color(hex); c.multiplyScalar(f); return c.getHex(); };
     const toneF = 0.88 + Math.random() * 0.22;
@@ -995,7 +1011,7 @@ export class EnemySystem {
       return g;
     };
     const CY = (rt, rb, h, seg = 12) => new THREE.CylinderGeometry(rt, rb, h, seg);
-    const bulky = type === 'brute' ? 1.42 : (type === 'panzer' || type === 'hazmat' ? 1.13 : (type === 'spitter' ? 1.18 : 0.96));
+    const bulky = type === 'brute' ? 1.42 : (type === 'vigna' ? 1.52 : (type === 'elite_gatekeeper' ? 1.34 : (type === 'panzer' || type === 'hazmat' ? 1.13 : (type === 'spitter' ? 1.18 : 0.96))));
     const lean = type === 'runner' ? 0.88 : 1;
     // 骨盆 / 机械腰
     R(B(0.34 * bulky * lean, 0.16, 0.24 * bulky), M.plate, 0, 0.94, 0, rig);
@@ -1178,6 +1194,7 @@ export class EnemySystem {
       cd: 0.6 + Math.random() * 1.2, phase: Math.random() * 6, moveAmt: 0, strafe: Math.random() < 0.5 ? 1 : -1, strafeT: 0,
       spawnT: 0, aimPitch: 0, walkT: 0, strafeOff: 7 + Math.random() * 8, targetOffX: 0, targetOffZ: 0,
       slow: 1, dead: false, hpShowT: 0, stunT: 0, spin: 0, baked: false, awake: !!spec.boss,
+      chargeCd: spec.charge ? 2.4 : 0, chargeDirX: 0, chargeDirZ: 0, hasHit: false, placeholder: !!spec.placeholder,
     };
     // 僵尸骨骼动画（行走/奔跑/扑咬/倒地）
     const clips = null; // 手工敌人：不使用任何 GLB 动画
@@ -1590,7 +1607,7 @@ export class EnemySystem {
     // BUILD 68：玩家进入安全区后敌人脱战、不攻击、不进入走廊（由 moveEnemy 安全区拒绝兜底）
     const playerSafe = !!(ctx && (ctx.playerInSafeZone || this._pointInSafe(px, pz, 0.05)));
     if (playerSafe) {
-      if (e.state === 'windup' || e.state === 'burst') { e.state = 'advance'; e.stateT = 0; this._setAttackAnim(e, false); }
+      if (e.state === 'windup' || e.state === 'burst' || e.state === 'charge_windup' || e.state === 'charge') { e.state = 'advance'; e.stateT = 0; this._setAttackAnim(e, false); }
       if (e.laserLine) e.laserLine.line.visible = false;
       e.awake = false; e.cd = Math.max(e.cd, 0.8); e.fireT = 0;
     }
@@ -1599,7 +1616,7 @@ export class EnemySystem {
     if (!isFinite(e.x) || !isFinite(e.z)) { e.x = ctx.px; e.z = ctx.pz + 6; }
     if (e.model) { if (!isFinite(e.model.rotation.x)) e.model.rotation.x = 0; if (!isFinite(e.model.rotation.z)) e.model.rotation.z = 0; e.model.visible = true; }
     if (!e.baked) { e.model.rotation.x = 0; e.model.rotation.z = 0; }
-    e.cd -= dt; e.hpShowT -= dt;
+    e.cd -= dt; e.hpShowT -= dt; if (e.chargeCd > 0) e.chargeCd = Math.max(0, e.chargeCd - dt);
     const eyeY = pyFoot + 1.55; // 玩家胸口上方瞄准点
     const chestY = pyFoot + 1.05;
     const mvx = dx / (dist || 1), mvz = dz / (dist || 1);
@@ -1620,6 +1637,11 @@ export class EnemySystem {
       if (!e.awake && e.alive) {
         const dr = s.detectRange || (s.ranged ? 30 : 20);
         if ((dist < dr && hasLOS && heightOK) || (dist < dr * 0.55 && heightOK)) { e.awake = true; e.cd = Math.max(e.cd, 0.25); }
+      }
+      // BUILD 68.1 Boss 占位：断闸骑将·维格纳 中距冲锋（蓄力→直线突进→接触伤害，撞墙/时长结束收招）
+      if (s.charge && e.awake && e.chargeCd <= 0 && heightOK && hasLOS && dist > 6.0 && dist < (s.chargeRange || 23)) {
+        e.state = 'charge_windup'; e.stateT = s.chargeWindup || 0.62; e.cd = (s.cd || 1.2) + 0.75; e.chargeCd = s.chargeCooldown || 6.2;
+        e.chargeDirX = mvx; e.chargeDirZ = mvz; e.hasHit = false; this._setAttackAnim(e, true);
       }
       // 保持偏好距离 + 侧移
       e.strafeT -= dt; if (e.strafeT <= 0) { e.strafeT = 1.4 + Math.random() * 2.2; e.strafe = Math.random() < 0.5 ? 1 : -1; }
@@ -1655,6 +1677,20 @@ export class EnemySystem {
           this._setAttackAnim(e, true);
         }
       }
+    } else if (e.state === 'charge_windup') {
+      wantX = 0; wantZ = 0; faceTarget = true; e.stateT -= dt;
+      e.chargeDirX = mvx; e.chargeDirZ = mvz; // 蓄力期间持续锁定玩家方向（最后时刻锁定）
+      if (e.stateT <= 0) { e.state = 'charge'; e.stateT = s.chargeDuration || 0.95; e.hasHit = false; }
+    } else if (e.state === 'charge') {
+      wantX = 0; wantZ = 0; faceTarget = true;
+      const cSpd = s.chargeSpeed || 13.5, step = cSpd * dt, bx = e.x, bz = e.z;
+      this.moveEnemy(e, e.chargeDirX * step, e.chargeDirZ * step);
+      if (e.ao) e.ao.position.set(e.x, 0.079, e.z);
+      if (!e.hasHit && Math.hypot(px - e.x, pz - e.z) < e.radius + 1.25 && Math.abs(pyFoot - eFootY) < 2.2) {
+        e.hasHit = true; if (this.onPlayerHit) this.onPlayerHit((s.chargeDmg || 32) * (1 + ((ctx.wave || 1) - 1) * 0.03), e);
+      }
+      e.stateT -= dt;
+      if (e.stateT <= 0 || Math.hypot(e.x - bx, e.z - bz) < step * 0.25) { e.state = 'advance'; e.stateT = 0; this._setAttackAnim(e, false); }
     } else if (e.state === 'windup') {
       wantX *= 0; // 站定瞄准
       if (!heightOK) {
@@ -1689,7 +1725,7 @@ export class EnemySystem {
       }
     }
 
-    if (playerSafe) { wantX = 0; wantZ = 0; e.state = 'advance'; if (e.laserLine) e.laserLine.line.visible = false; }
+    if (playerSafe) { wantX = 0; wantZ = 0; if (e.state === 'charge' || e.state === 'charge_windup') this._setAttackAnim(e, false); e.state = 'advance'; if (e.laserLine) e.laserLine.line.visible = false; }
     const _bb = this.bounds || { minX: -101, maxX: 101, minZ: -101, maxZ: 101 };
     const boxMinX = _bb.minX, boxMaxX = _bb.maxX, boxMinZ = _bb.minZ, boxMaxZ = _bb.maxZ;
     // 移动

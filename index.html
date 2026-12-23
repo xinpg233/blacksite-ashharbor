@@ -944,6 +944,22 @@ body.touch #banner{top:calc(48px + var(--safe-t))}
 /* BUILD 67：加载失败重试/降级按钮 */
 .load-retry{position:absolute;left:50%;bottom:118px;transform:translateX(-50%);z-index:4;display:none;align-items:center;justify-content:center;padding:9px 18px;border:1px solid rgba(255,176,80,.65);border-radius:3px;background:rgba(24,20,16,.88);color:#ffd7a1;font:600 13px/1.4 system-ui,sans-serif;letter-spacing:.06em;cursor:pointer;pointer-events:auto}
 .load-retry:hover{background:rgba(64,42,20,.92);color:#fff}
+
+/* BUILD 68.1：显示 FPS（紧贴右上边缘，极简半透明小字号，不遮挡视野） */
+#fpsHud{position:fixed;right:4px;top:3px;z-index:75;display:none;pointer-events:none;font:600 10px/1.1 Consolas,"SF Mono",monospace;letter-spacing:.6px;color:#bfe7f5;background:rgba(8,14,18,.28);padding:2px 5px;border-radius:2px;text-shadow:0 1px 2px rgba(0,0,0,.65);opacity:.62}
+body.touch #fpsHud{right:3px;top:2px;font-size:9px;padding:1px 4px}
+/* BUILD 68.1：第一幕独立顶部 Boss / 精英血条 */
+#act1BossBar{position:fixed;left:50%;top:calc(20px + var(--safe-t));transform:translateX(-50%);z-index:62;width:min(520px,46vw);display:none;pointer-events:none;text-align:center;padding:7px 14px 9px;background:linear-gradient(90deg,rgba(8,12,15,0),rgba(8,12,15,.62) 18%,rgba(8,12,15,.62) 82%,rgba(8,12,15,0));border-top:1px solid rgba(255,170,70,.32);border-bottom:1px solid rgba(255,170,70,.22)}
+#act1BossBar.on{display:block}
+#act1BossBar.elite{border-color:rgba(255,205,110,.32)}
+#act1BossBar .a1b-top{display:flex;justify-content:center;align-items:baseline;gap:12px;margin-bottom:5px}
+#act1BossName{font-size:14px;font-weight:900;letter-spacing:2.5px;color:#ffcf7a;text-shadow:0 2px 6px rgba(0,0,0,.8)}
+#act1BossBar.elite #act1BossName{color:#ffe2a0}
+#act1BossHp{font:600 10px/1 Consolas,monospace;color:#d8c6a8;letter-spacing:.5px}
+#act1BossBar .bar{height:8px;background:rgba(0,0,0,.58);border:1px solid rgba(255,190,100,.34);overflow:hidden}
+#act1BossFill{display:block;height:100%;width:100%;background:linear-gradient(90deg,#ff5a32,#ff9f3a 55%,#ffd27a);box-shadow:0 0 12px rgba(255,120,50,.55);transition:width .08s linear}
+body.touch #act1BossBar{top:calc(8px + var(--safe-t));width:min(300px,40vw);padding:4px 8px 6px}
+body.touch #act1BossName{font-size:11px;letter-spacing:1.2px} body.touch #act1BossBar .bar{height:6px}
 </style>
 <script>
 // 启动保护：模块加载失败时不再无声卡在加载页，给出可见提示并可点击刷新
@@ -954,7 +970,7 @@ body.touch #banner{top:calc(48px + var(--safe-t))}
   setTimeout(function(){ try{ var t=document.getElementById('loadText'); if(t && !window.__ready && t.textContent.indexOf('出错')<0){ t.textContent='加载较慢，请检查网络（点此刷新重试）'; t.style.cursor='pointer'; t.onclick=function(){ location.reload(); }; } }catch(e){} }, 20000);
 })();
 </script>
-<script type="importmap">{"imports":{"three":"./vendor/three.module.js?v=68.0","three/addons/":"./vendor/jsm/","three/addons/loaders/GLTFLoader.js":"./vendor/jsm/loaders/GLTFLoader.js?v=68.0","three/addons/loaders/RGBELoader.js":"./vendor/jsm/loaders/RGBELoader.js?v=68.0","three/addons/postprocessing/EffectComposer.js":"./vendor/jsm/postprocessing/EffectComposer.js?v=68.0","three/addons/postprocessing/RenderPass.js":"./vendor/jsm/postprocessing/RenderPass.js?v=68.0","three/addons/postprocessing/UnrealBloomPass.js":"./vendor/jsm/postprocessing/UnrealBloomPass.js?v=68.0","three/addons/postprocessing/OutputPass.js":"./vendor/jsm/postprocessing/OutputPass.js?v=68.0","app/world":"./src/world.js?v=68.0","app/weapons":"./src/weapons.js?v=68.0","app/player":"./src/player.js?v=68.0","app/enemies":"./src/enemies.js?v=68.0","app/audio":"./src/audio.js?v=68.0","app/settings":"./src/settings.js?v=68.0","addons/postprocessing/MaskPass.js":"./vendor/jsm/postprocessing/MaskPass.js?v=68.0","addons/postprocessing/Pass.js":"./vendor/jsm/postprocessing/Pass.js?v=68.0","addons/postprocessing/ShaderPass.js":"./vendor/jsm/postprocessing/ShaderPass.js?v=68.0","addons/shaders/CopyShader.js":"./vendor/jsm/shaders/CopyShader.js?v=68.0","addons/shaders/LuminosityHighPassShader.js":"./vendor/jsm/shaders/LuminosityHighPassShader.js?v=68.0","addons/shaders/OutputShader.js":"./vendor/jsm/shaders/OutputShader.js?v=68.0","addons/utils/BufferGeometryUtils.js":"./vendor/jsm/utils/BufferGeometryUtils.js?v=68.0","addons/utils/SkeletonUtils.js":"./vendor/jsm/utils/SkeletonUtils.js?v=68.0","three/addons/postprocessing/ShaderPass.js":"./vendor/jsm/postprocessing/ShaderPass.js?v=68.0","three/addons/postprocessing/MaskPass.js":"./vendor/jsm/postprocessing/MaskPass.js?v=68.0","three/addons/postprocessing/Pass.js":"./vendor/jsm/postprocessing/Pass.js?v=68.0","three/addons/shaders/CopyShader.js":"./vendor/jsm/shaders/CopyShader.js?v=68.0","three/addons/shaders/LuminosityHighPassShader.js":"./vendor/jsm/shaders/LuminosityHighPassShader.js?v=68.0","three/addons/shaders/OutputShader.js":"./vendor/jsm/shaders/OutputShader.js?v=68.0","three/addons/utils/BufferGeometryUtils.js":"./vendor/jsm/utils/BufferGeometryUtils.js?v=68.0","three/addons/utils/SkeletonUtils.js":"./vendor/jsm/utils/SkeletonUtils.js?v=68.0"}}</script>
+<script type="importmap">{"imports":{"three":"./vendor/three.module.js?v=68.1","three/addons/":"./vendor/jsm/","three/addons/loaders/GLTFLoader.js":"./vendor/jsm/loaders/GLTFLoader.js?v=68.1","three/addons/loaders/RGBELoader.js":"./vendor/jsm/loaders/RGBELoader.js?v=68.1","three/addons/postprocessing/EffectComposer.js":"./vendor/jsm/postprocessing/EffectComposer.js?v=68.1","three/addons/postprocessing/RenderPass.js":"./vendor/jsm/postprocessing/RenderPass.js?v=68.1","three/addons/postprocessing/UnrealBloomPass.js":"./vendor/jsm/postprocessing/UnrealBloomPass.js?v=68.1","three/addons/postprocessing/OutputPass.js":"./vendor/jsm/postprocessing/OutputPass.js?v=68.1","app/world":"./src/world.js?v=68.1","app/weapons":"./src/weapons.js?v=68.1","app/player":"./src/player.js?v=68.1","app/enemies":"./src/enemies.js?v=68.1","app/audio":"./src/audio.js?v=68.1","app/settings":"./src/settings.js?v=68.1","addons/postprocessing/MaskPass.js":"./vendor/jsm/postprocessing/MaskPass.js?v=68.1","addons/postprocessing/Pass.js":"./vendor/jsm/postprocessing/Pass.js?v=68.1","addons/postprocessing/ShaderPass.js":"./vendor/jsm/postprocessing/ShaderPass.js?v=68.1","addons/shaders/CopyShader.js":"./vendor/jsm/shaders/CopyShader.js?v=68.1","addons/shaders/LuminosityHighPassShader.js":"./vendor/jsm/shaders/LuminosityHighPassShader.js?v=68.1","addons/shaders/OutputShader.js":"./vendor/jsm/shaders/OutputShader.js?v=68.1","addons/utils/BufferGeometryUtils.js":"./vendor/jsm/utils/BufferGeometryUtils.js?v=68.1","addons/utils/SkeletonUtils.js":"./vendor/jsm/utils/SkeletonUtils.js?v=68.1","three/addons/postprocessing/ShaderPass.js":"./vendor/jsm/postprocessing/ShaderPass.js?v=68.1","three/addons/postprocessing/MaskPass.js":"./vendor/jsm/postprocessing/MaskPass.js?v=68.1","three/addons/postprocessing/Pass.js":"./vendor/jsm/postprocessing/Pass.js?v=68.1","three/addons/shaders/CopyShader.js":"./vendor/jsm/shaders/CopyShader.js?v=68.1","three/addons/shaders/LuminosityHighPassShader.js":"./vendor/jsm/shaders/LuminosityHighPassShader.js?v=68.1","three/addons/shaders/OutputShader.js":"./vendor/jsm/shaders/OutputShader.js?v=68.1","three/addons/utils/BufferGeometryUtils.js":"./vendor/jsm/utils/BufferGeometryUtils.js?v=68.1","three/addons/utils/SkeletonUtils.js":"./vendor/jsm/utils/SkeletonUtils.js?v=68.1"}}</script>
 </head>
 <body>
 <div id="app">
@@ -994,6 +1010,8 @@ body.touch #banner{top:calc(48px + var(--safe-t))}
 
     <div id="minimapWrap"><canvas id="minimap" width="352" height="352"></canvas><span id="mmHeading">000</span><div id="miniCoords">ASH-04 · 锈潮</div></div>
 
+    <div id="fpsHud">FPS 60</div>
+    <div id="act1BossBar"><div class="a1b-top"><span id="act1BossName">精英守门员 [占位]</span><span id="act1BossHp"></span></div><div class="bar"><i id="act1BossFill" style="width:100%"></i></div></div>
     <div id="hudTR">
       <div class="tr-frame">
         <div id="waveInfo"><div class="wv-line1"><span id="wvLabel">波次</span> <b id="waveNum">1</b></div><div class="wv-line2"><span id="enLabel">剩余</span> <b id="enemyLeft">0</b></div></div>
@@ -1171,6 +1189,7 @@ body.touch #banner{top:calc(48px + var(--safe-t))}
                   <div class="row"><label>泛光 Bloom</label><input type="checkbox" id="setBloom"></div>
                   <div class="row"><label>胶片颗粒 / 调色</label><input type="checkbox" id="setGrain"></div>
                   <div class="row"><label>动态阴影</label><input type="checkbox" id="setShadow"></div>
+                  <div class="row"><label>显示 FPS</label><input type="checkbox" id="setShowFps"></div>
                   <div class="row"><label>景深开关</label><input type="checkbox" id="setDof"></div>
                   <div class="row"><label>景深强度</label><input type="range" id="setDofStrength" min="0" max="100" step="1"><span class="val" id="valDofStrength"></span></div>
                   <div class="row"><label>狙击镜模式</label><div class="seg" id="segScopeMode"><button data-m="classic">经典缩放</button><button data-m="pip">真实画中画（默认）</button></div></div>
@@ -1251,7 +1270,7 @@ body.touch #banner{top:calc(48px + var(--safe-t))}
         <button class="menu-link" id="btnMenuHelp">操作说明</button>
         <button class="menu-link" id="btnWorldMode">场景：第一幕 · 遗忘之港（点此切回 67.9）</button>
       </div>
-      <div class="menu-meta"><span>灯塔功率 <b>42%</b></span><span class="pipe"></span><span>ASH-04</span><span class="pipe"></span><span>BUILD 68.0</span></div>
+      <div class="menu-meta"><span>灯塔功率 <b>42%</b></span><span class="pipe"></span><span>ASH-04</span><span class="pipe"></span><span>BUILD 68.1</span></div>
     </div>
   </div>
 
@@ -1269,7 +1288,7 @@ body.touch #banner{top:calc(48px + var(--safe-t))}
         <div class="load-info"><span id="loadText">正在同步武装模块…</span><span id="loadPct"></span></div>
         <div id="loadTrack"><div id="loadBar"></div></div>
       </div>
-      <div class="load-ver"><span id="loadPctBig">0%</span><span id="loadVer">BUILD 68.0</span></div>
+      <div class="load-ver"><span id="loadPctBig">0%</span><span id="loadVer">BUILD 68.1</span></div>
     </div>
     <button id="loadRetry" class="load-retry" style="display:none">加载失败 · 点击重试（自动降级低画质）</button>
   </div>
@@ -1295,7 +1314,7 @@ body.touch #banner{top:calc(48px + var(--safe-t))}
   <div id="toast"></div>
   <div id="rotateHint"><div class="ico">▭</div><div>建议横屏游玩 · 获得完整视野与操作空间</div></div>
 </div>
-<script type="module" src="./src/main.js?v=68.0"></script>
+<script type="module" src="./src/main.js?v=68.1"></script>
   <!-- ================= 开发者模式 ================= -->
   <div id="devPanel" class="overlay hidden" style="z-index:60">
     <div class="ov-box dev-box">

@@ -1,5 +1,5 @@
 // BUILD 68 阶段 B · 第一幕主链布局与路线测量（纯数据模块，可在 Node 中独立测试）
-import { createMapRng } from './rng.js?v=68.0';
+import { createMapRng } from './rng.js?v=68.1';
 
 export const ACT1_MODULE_IDS = ['A', 'B', 'C', 'D'];
 export const ACT1_MODULES = {
@@ -14,19 +14,20 @@ export const ACT1_DIMS = {
   checkpoint: { x0: -14, x1: 14, z0: 0, z1: 32 },
   module: { halfW: 18, depth: 42 },
   tide03: { x0: -19, x1: 19, z0: 116, z1: 154, warehouse: { x0: -12, x1: 12, z0: 118, z1: 144, height: 8.2 } },
-  corridor: { x0: -5, x1: 5, z0: 154, z1: 176 },
-  branch: { left: { x0: -22, x1: -0.7, z0: 176, z1: 210, doorX0: -4.3, doorX1: -0.7, exitX0: -4.8, exitX1: -0.7 }, right: { x0: 0.7, x1: 22, z0: 176, z1: 210, doorX0: 0.7, doorX1: 4.3, exitX0: 0.7, exitX1: 4.8 } },
-  pier: { cx: 0, cz: 232.5, r: 24, x0: -24, x1: 24, z0: 210, z1: 255, gateZ: 216.4, finishZ0: 229, finishZ1: 240, finishZ: 232 },
+  corridor: { x0: -5, x1: 5, z0: 154, z1: 200, length: 46 },
+  branch: { left: { x0: -24, x1: -0.7, z0: 200, z1: 240, doorX0: -4.3, doorX1: -0.7, exitX0: -4.8, exitX1: -0.7 }, right: { x0: 0.7, x1: 24, z0: 200, z1: 240, doorX0: 0.7, doorX1: 4.3, exitX0: 0.7, exitX1: 4.8 } },
+  merge: { x0: -30.5, x1: 30.5, z0: 240, z1: 258.4 },
+  pier: { cx: 0, cz: 298.4, r: 48, x0: -48, x1: 48, z0: 258.4, z1: 346.4, gateZ: 258.4, apronEnd: 298.4, finishZ0: 320.4, finishZ1: 323.6, finishZ: 322, northGateZ: 330 },
   spawn: { x: 0, y: 0.05, z: 7.5, yaw: Math.PI },
-  routeRange: [200, 240],
+  routeRange: [315, 345],
 };
 
 export const MODULE_ROSTER = {
-  // 阶段 C 精简版：只使用已有基础敌人；遭遇数量/波次仍属 T3 占位配置，不新增敌人。
-  A: ['walker', 'runner', 'walker'],
-  B: ['walker', 'spitter', 'runner'],
-  C: ['walker', 'sentinel', 'runner'],
-  D: ['walker', 'spitter', 'hazmat'],
+  // BUILD 68.1：普通随机模块 2 波 × 6 只混编（突进/重装/远程梯度；全部复用现有基础敌人）
+  A: ['runner', 'runner', 'walker', 'hazmat', 'spitter', 'walker', 'panzer', 'runner', 'walker', 'hazmat', 'sentinel', 'runner'],
+  B: ['hazmat', 'hazmat', 'walker', 'runner', 'spitter', 'spitter', 'panzer', 'sentinel', 'hazmat', 'walker', 'runner', 'spitter'],
+  C: ['runner', 'runner', 'sentinel', 'walker', 'hazmat', 'spitter', 'panzer', 'runner', 'sentinel', 'sentinel', 'walker', 'hazmat'],
+  D: ['hazmat', 'walker', 'spitter', 'runner', 'walker', 'spitter', 'panzer', 'panzer', 'hazmat', 'runner', 'sentinel', 'walker'],
 };
 
 function shuffleModules(rng) {
@@ -57,11 +58,12 @@ export function buildWaypoints(layout, branchSide = 'left') {
     { x: 12.0, z: 131.2, tag: 'tide_east_door' },
     { x: 12.6, z: 144.8, tag: 'tide_ne_corner' },
     { x: 0, z: 153.4, tag: 'gate_tide' },
-    { x: 0, z: 165, tag: 'corridor_mid' },
-    { x: 0, z: 176.0, tag: 'branch_choice' },
-    { x: s * 2.4, z: 176.8, tag: `branch_${branchSide}_door` },
-    { x: s * 2.4, z: 209.6, tag: `branch_${branchSide}_exit` },
-    { x: 0, z: 212, tag: 'merge' },
+    { x: 0, z: 177.0, tag: 'corridor_mid' },
+    { x: 0, z: 200.0, tag: 'branch_choice' },
+    { x: s * 2.4, z: 201.4, tag: `branch_${branchSide}_door` },
+    { x: s * 2.4, z: 239.4, tag: `branch_${branchSide}_exit` },
+    { x: 0, z: 249.0, tag: 'merge_gatekeeper' },
+    { x: 0, z: ACT1_DIMS.pier.gateZ, tag: 'gate_pier' },
     { x: 0, z: ACT1_DIMS.pier.finishZ, tag: 'pier_finish' },
   ];
 }
@@ -86,13 +88,14 @@ export function createLayout(seedInput = '682026') {
     { id: 'checkpoint', kind: 'checkpoint', name: '南部检查站', x0: -14, x1: 14, startZ: 0, endZ: 32, depth: 32 },
     mod1, mod2,
     { id: 'tide03', kind: 'tide03', name: 'TIDE·03 号仓', x0: -19, x1: 19, startZ: 116, endZ: 154, depth: 38 },
-    { id: 'corridor', kind: 'corridor', name: '临海防雨补给走廊', x0: -5, x1: 5, startZ: 154, endZ: 176, depth: 22 },
-    { id: 'branch_left', kind: 'branch', side: 'left', name: '西侧高危通道', x0: -22, x1: -0.7, startZ: 176, endZ: 210, depth: 34 },
-    { id: 'branch_right', kind: 'branch', side: 'right', name: '东侧高危通道', x0: 0.7, x1: 22, startZ: 176, endZ: 210, depth: 34 },
-    { id: 'pier', kind: 'pier', name: '北部外闸门码头', x0: -24, x1: 24, startZ: 210, endZ: 255, depth: 45 },
+    { id: 'corridor', kind: 'corridor', name: '临海防雨补给走廊', x0: -5, x1: 5, startZ: 154, endZ: 200, depth: 46 },
+    { id: 'branch_left', kind: 'branch', side: 'left', name: '潮蚀窄窟 · 近战突袭', x0: -24, x1: -0.7, startZ: 200, endZ: 240, depth: 40 },
+    { id: 'branch_right', kind: 'branch', side: 'right', name: '穹顶海窟 · 开阔远距', x0: 0.7, x1: 24, startZ: 200, endZ: 240, depth: 40 },
+    { id: 'merge', kind: 'merge', name: '洞窟汇合口', x0: -30.5, x1: 30.5, startZ: 240, endZ: 258.4, depth: 18.4 },
+    { id: 'pier', kind: 'pier', name: '北部外闸门码头', x0: -48, x1: 48, startZ: 258.4, endZ: 346.4, depth: 88 },
   ];
   const layout = {
-    version: 'BUILD68-B-C-v2.1', seed, seedHash: rng.hash, moduleIds: picked,
+    version: 'BUILD68.1-B-C', seed, seedHash: rng.hash, moduleIds: picked,
     segments, spawn: { ...ACT1_DIMS.spawn },
     route: {
       left: null, right: null,

@@ -17,10 +17,11 @@ import { PlayerModel } from 'app/player';
 import { EnemySystem, ENEMY_TYPES, raycastWorld, raycastWorldHit, raySphere, colliderOverlapCircle } from 'app/enemies';
 import { GameAudio } from 'app/audio';
 import { ACTIONS, TOUCH_ACT, TOUCH_HUD, DEFAULT_SETTINGS, DEFAULT_KEYS, ADS_WEAPONS, loadSettings, saveSettings, keyLabel, keyShort, bindAction, actionHasCode, adsModeFor, defaultTouchBtns, exportSettingsCode, exportSettingsJson, importSettingsText, getSettingsLoadInfo } from 'app/settings';
-import { WorldLifecycle } from './act1/world_lifecycle.js?v=68.5';
-import { buildAct1World } from './act1/act1_world.js?v=68.5';
-import { applyEmberSeed } from './act1/ember_seed.js?v=68.5';
-import { pointInRect } from './act1/map_gen.js?v=68.5';
+import { WorldLifecycle } from './act1/world_lifecycle.js?v=68.6';
+import { buildAct1World } from './act1/act1_world.js?v=68.6';
+import { applyEmberSeed } from './act1/ember_seed.js?v=68.6';
+import { pointInRect } from './act1/map_gen.js?v=68.6';
+import { createRunGraphRuntime, RUN_GRAPH_VERSION, RUN_MODIFIER_DEFS } from './act1/run_graph.js?v=68.6';
 
 const $ = (id) => document.getElementById(id);
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -1447,6 +1448,48 @@ function updateAbyssFall(dt) {
   }
   return true;
 }
+// BUILD 68.6：runGraph 右门选择 → 0.55s 黑屏节点跃迁（冻结移动，落点 mod2 入口；保留血量）
+const rgPortal = { active: false, t: 0, dur: 0.55, last: null };
+let rgPortalEl = null;
+function rgPortalOverlay() {
+  if (!rgPortalEl) {
+    rgPortalEl = document.createElement('div'); rgPortalEl.id = 'runGraphPortalBlackout';
+    rgPortalEl.style.cssText = 'position:fixed;inset:0;background:#03070a;opacity:0;pointer-events:none;z-index:9997;transition:opacity .10s linear';
+    document.body.appendChild(rgPortalEl);
+  }
+  return rgPortalEl;
+}
+function resetRgPortal() {
+  rgPortal.active = false; rgPortal.t = 0; rgPortal.last = null;
+  if (rgPortalEl) rgPortalEl.style.opacity = '0';
+  window.__runGraphPortal = { active: false, t: 0, blackoutSec: 0.55, teleported: false, last: null };
+}
+function startRunGraphPortal(data) {
+  if (!data) return false;
+  const fromX = +player.x.toFixed(2), fromZ = +player.z.toFixed(2);
+  const hpBefore = Math.round(player.hp);
+  player.x = data.x; player.y = data.y; player.z = data.z; player.vx = 0; player.vy = 0; player.vz = 0;
+  player.yaw = Number.isFinite(data.yaw) ? data.yaw : Math.PI; player.pitch = 0; player.onGround = true; player.dashT = 0;
+  player.invuln = Math.max(player.invuln || 0, 1.2);
+  rgPortal.active = true; rgPortal.t = 0; rgPortal.dur = data.blackoutSec || 0.55;
+  rgPortal.last = { ...data, fromX, fromZ, hpBefore, hpAfter: Math.round(player.hp), teleported: true, at: +combat.clock.toFixed(2) };
+  const ov = rgPortalOverlay(); ov.style.opacity = '1';
+  window.__runGraphPortal = { active: true, t: 0, blackoutSec: rgPortal.dur, teleported: true, from: [fromX, fromZ], to: [data.x, data.y, data.z], yaw: +player.yaw.toFixed(2), nodeId: data.nodeId, encounterId: data.encounterId, title: data.title || '', skipEncounters: data.skipEncounters || [], applied: data.applied || [], last: rgPortal.last };
+  return true;
+}
+function updateRunGraphPortal(dt) {
+  if (!rgPortal.active) return false;
+  rgPortal.t += dt;
+  const ov = rgPortalOverlay(); ov.style.opacity = '1';
+  player.vx = 0; player.vz = 0; player.speedNow = 0;
+  if (rgPortal.t >= rgPortal.dur) {
+    rgPortal.active = false; ov.style.opacity = '0';
+    window.__runGraphPortal = { active: false, t: +rgPortal.t.toFixed(2), blackoutSec: rgPortal.dur, teleported: true, last: rgPortal.last, overlayOpacity: ov.style.opacity };
+  } else if (window.__runGraphPortal) {
+    window.__runGraphPortal.t = +rgPortal.t.toFixed(2); window.__runGraphPortal.active = true;
+  }
+  return true;
+}
 function blockedAt(x, z, r, yBottom, yTop) {
   const cols = world.colliders;
   for (let i = 0; i < cols.length; i++) {
@@ -1471,7 +1514,9 @@ function movePlayerHoriz(dx, dz) {
 const WIN_BOUND = 102.5;
 
 function updatePlayerPhysics(dt) {
-  // BUILD 68.5：废弃港务办公区坠海检测与 0.6s 黑屏复活（期间冻结移动）
+  // BUILD 68.6：runGraph 节点跃迁黑屏（0.55s 冻结移动）
+  if (rgPortal.active) { updateRunGraphPortal(dt); return; }
+  // BUILD 68.6：全图陆地掩码坠海检测与 0.6s 黑屏复活（期间冻结移动；保留当前血量，保命底线 25）
   if (world && world.mode === 'act1' && !abyssFall.active) {
     if (world.isAbyssAt && world.isAbyssAt(player.x, player.z) && player.invuln <= 0.0001) triggerAbyssFall();
     else if (world.isAbyssAt && world.isAbyssAt(player.x, player.z)) triggerAbyssFall();
@@ -2830,6 +2875,7 @@ function updateSkillHUD() {
   });
   setText('upPts', String(combat.upgradePoints));
   setText('upBadge', `强化点 ${combat.upgradePoints}`);
+  syncArmoryLockUI(armoryGateInfo());
 }
 let bannerTimer = 0;
 function showBanner(title, sub, dur = 2.2) {
@@ -3767,11 +3813,95 @@ function bindSettingsUI() {
 // ============================================================
 //  暂停 / 菜单 / 面板
 // ============================================================
+// BUILD 68.6：强化面板开启时机正式定规 —— 仅 1/2 号防雨走廊整备期 + 每关清场后；战斗中禁用并给轻量提示
+const armoryAccessState = { deniedCount: 0, allowedCount: 0, lastAttempt: null, lastSuccess: null };
+function armoryGateInfo() {
+  if (!world || world.mode !== 'act1') return { ok: true, reason: 'legacy', label: '旧港模式', inCorridor: false, fighting: false, clearedCount: 0 };
+  const meta = world.meta || {};
+  const inCorridor = !!(world.isSafeZone && world.isSafeZone(player.x, player.z));
+  const encs = Array.isArray(meta.encounters) ? meta.encounters : [];
+  const fighting = encs.some(e => e && (e.state === 'spawning' || e.state === 'active' || e.state === 'gap' || e.state === 'await_chest'));
+  const clearedCount = meta.clearedEncounters ? Object.keys(meta.clearedEncounters).length : 0;
+  // 战斗中优先禁用（即使玩家退到走廊整备期也不允许手滑打开打断射击）
+  if (fighting) return { ok: false, reason: 'in_combat', label: '战斗中禁用', inCorridor, fighting, clearedCount };
+  if (inCorridor) return { ok: true, reason: 'corridor_supply', label: '防雨走廊整备期', inCorridor: true, fighting, clearedCount };
+  if (clearedCount > 0) return { ok: true, reason: 'post_clear', label: '区域清场后', inCorridor: false, fighting, clearedCount };
+  return { ok: false, reason: 'pre_clear', label: '清场后可用', inCorridor: false, fighting, clearedCount };
+}
+function publishArmoryAccessDebug(info) {
+  const cur = info || armoryGateInfo();
+  window.__armoryAccessDebug = {
+    rule: 'act1: corridor supply period OR post-clear window; disabled during combat',
+    current: cur, currentKey: cur.ok ? cur.reason : 'locked:' + cur.reason,
+    deniedCount: armoryAccessState.deniedCount, allowedCount: armoryAccessState.allowedCount,
+    lastAttempt: armoryAccessState.lastAttempt, lastSuccess: armoryAccessState.lastSuccess,
+    legacyUnchanged: (!world || world.mode !== 'act1'),
+  };
+  return window.__armoryAccessDebug;
+}
+function syncArmoryLockUI(info) {
+  const ag = info || armoryGateInfo();
+  const locked = !ag.ok;
+  const key = locked ? ('locked:' + ag.reason) : ag.reason;
+  for (const id of ['armoryBtn', 'upBadge']) {
+    const el = $(id); if (!el || el._armoryKey === key) continue;
+    el._armoryKey = key;
+    el.classList.toggle('armory-locked', locked);
+    el.classList.toggle('armory-ready', !locked && ag.reason !== 'legacy');
+    el.dataset.armoryState = locked ? 'locked' : ag.reason;
+    el.title = locked ? '战斗中不可开启 · 清场后或防雨走廊整备期可用' : (ag.reason === 'corridor_supply' ? '防雨走廊整备期 · 可开启强化面板' : (ag.reason === 'post_clear' ? '区域清场后 · 可开启强化面板' : '改装 / 强化（B）'));
+  }
+  if (!window.__armoryAccessDebug || window.__armoryAccessDebug.currentKey !== key) publishArmoryAccessDebug(ag);
+  return ag;
+}
+function pulseArmoryDenied() {
+  for (const id of ['armoryBtn', 'upBadge']) {
+    const el = $(id); if (!el) continue;
+    el.classList.remove('armory-denied'); void el.offsetWidth; el.classList.add('armory-denied');
+    clearTimeout(el._armoryDenyTm); el._armoryDenyTm = setTimeout(() => el.classList.remove('armory-denied'), 320);
+  }
+}
+function recordArmoryDenied(from, info, extra = {}) {
+  armoryAccessState.deniedCount++;
+  armoryAccessState.lastAttempt = { allowed: false, from, reason: info.reason, label: info.label, at: +(combat.clock || 0).toFixed(2), x: +player.x.toFixed(2), z: +player.z.toFixed(2), ...extra };
+  publishArmoryAccessDebug(info);
+  return armoryAccessState.lastAttempt;
+}
+function recordArmoryAllowed(from, info) {
+  armoryAccessState.allowedCount++;
+  armoryAccessState.lastAttempt = { allowed: true, from, reason: info.reason, label: info.label, at: +(combat.clock || 0).toFixed(2), x: +player.x.toFixed(2), z: +player.z.toFixed(2) };
+  armoryAccessState.lastSuccess = { ...armoryAccessState.lastAttempt };
+  publishArmoryAccessDebug(info);
+  return armoryAccessState.lastAttempt;
+}
+function showArmoryDenied(from, info, extra = {}) {
+  const rec = recordArmoryDenied(from, info, extra);
+  showToast('战斗中 · 强化面板暂不可用（清场后或防雨走廊整备期可开启）', 1600);
+  pulseArmoryDenied();
+  try { audio.mech('deny'); } catch (e) { }
+  return rec;
+}
+function tryOpenArmory(from = 'ui') {
+  if (gameState !== 'playing') return false;
+  const info = armoryGateInfo();
+  if (!info.ok) { showArmoryDenied(from, info); return false; }
+  recordArmoryAllowed(from, info);
+  openPause();
+  setPausePane('armory');
+  return true;
+}
 function resetPauseNav() {
   for (const id of ['navMain', 'navArmory', 'navSettings', 'navHelp', 'navDev', 'btnRestart', 'btnBackMenu']) { const el = $(id); if (el) el.style.display = ''; }
   $('pause').classList.remove('settings-view');
 }
 function setPausePane(pane) {
+  if (pane === 'armory' && pauseOpenedFrom === 'playing' && world && world.mode === 'act1') {
+    const ag = armoryGateInfo();
+    if (!ag.ok) {
+      showArmoryDenied('pause_nav', ag);
+      pane = 'main';
+    }
+  }
   document.querySelectorAll('#pause .pane').forEach(p => p.classList.toggle('on', p.id === 'pane-' + pane));
   document.querySelectorAll('.pause-nav .btn[data-pane]').forEach(b => b.classList.toggle('active', b.dataset.pane === pane));
   const settingsView = pane === 'settings';
@@ -3894,8 +4024,8 @@ $('btnReplayIntro').addEventListener('click', () => {
   startOpening();
 });
 $('btnRestart').addEventListener('click', () => { $('pause').classList.add('hidden'); startGame(); });
-$('armoryBtn').addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); if (gameState === 'playing') { openPause(); setPausePane('armory'); } });
-$('upBadge').addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); if (gameState === 'playing') { openPause(); setPausePane('armory'); } });
+$('armoryBtn').addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); if (gameState === 'playing') tryOpenArmory('armoryBtn'); });
+$('upBadge').addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); if (gameState === 'playing') tryOpenArmory('upBadge'); });
 window.addEventListener('keydown', (e) => {
   if (rebind) return;
   if (gameState === 'act1ui') {
@@ -3910,7 +4040,7 @@ window.addEventListener('keydown', (e) => {
   if (e.code === 'Escape') {
     if (editingLayout) { e.preventDefault(); exitLayoutEdit(); }
     else if (gameState === 'paused') { e.preventDefault(); closePause(false); }
-  } else if (e.code === 'KeyB' && !e.repeat && gameState === 'playing' && settings.keys.armory === 'KeyB') { openPause(); setPausePane('armory'); }
+  } else if (e.code === 'KeyB' && !e.repeat && gameState === 'playing' && settings.keys.armory === 'KeyB') { tryOpenArmory('key'); }
   else if (e.code === 'KeyT' && !e.repeat && gameState === 'playing') { if (triggerAct1Interact()) { e.preventDefault(); return; } }
   else if (gameState === 'levelup') { if (e.code === 'Digit1') chooseCard(0); else if (e.code === 'Digit2') chooseCard(1); else if (e.code === 'Digit3') chooseCard(2); }
 });
@@ -4074,7 +4204,7 @@ window.addEventListener('keydown', (e) => {
 
 // 行动：改装键（若被重绑到别的键）
 // 在 actionPressed 处理中触发：放在 updatePlaying 里
-function checkArmoryKey() { if (actionPressed('armory') && gameState === 'playing') { if (!editingLayout) { openPause(); setPausePane('armory'); } } if (actionPressed('pause') && gameState === 'playing') { openPause(); } }
+function checkArmoryKey() { if (actionPressed('armory') && gameState === 'playing') { if (!editingLayout) tryOpenArmory('action'); } if (actionPressed('pause') && gameState === 'playing') { openPause(); } }
 
 function checkRotateHint() {
   const hint = $('rotateHint'); if (!hint) return;
@@ -4087,6 +4217,7 @@ function checkRotateHint() {
 //  游戏流程
 // ============================================================
 function resetRun() {
+  disposeAct1RunGraph('resetRun'); resetRgPortal();
   abyssFall.active = false; abyssFall.t = 0; abyssFall.last = null; if (abyssEl) { abyssEl.style.opacity = '0'; } window.__abyssDebug = { active: false, t: 0, blackoutSec: 0.6, fellCount: abyssFall.count };
   const isAct1 = !!(world && world.mode === 'act1');
   const saved = loadProgress();
@@ -4272,6 +4403,19 @@ function updateDoF(dt) {
 // ============================================================
 //  BUILD 68 · 第一幕运行态与机制状态机（阶段 B + 精简 C）
 // ============================================================
+function ensureRunGraph(rt) {
+  if (!rt) return null;
+  if (!rt.runGraph) {
+    const w = rt.world || world;
+    rt.runGraph = createRunGraphRuntime({ world: w, scene, clock: () => combat.clock });
+    window.__runGraphDebug = rt.runGraph.snapshot();
+  }
+  return rt.runGraph;
+}
+function disposeAct1RunGraph(reason = 'dispose') {
+  try { if (act1Runtime && act1Runtime.runGraph) act1Runtime.runGraph.dispose(reason); } catch (e) { }
+  window.__runGraphDebug = null;
+}
 function makeAct1Runtime(w) {
   const rt = {
     mode: 'act1', world: w, seed: w.seed, layout: w.layout, meta: w.meta,
@@ -4286,13 +4430,17 @@ function makeAct1Runtime(w) {
     guardChecks: 0, outOfBoundsPulls: 0, outOfBoundsLog: [], lastGuard: null, oobGuardT: 0, spawnRelocations: 0,
     resetState() { try { w.resetState(); } catch (e) { } },
   };
+  ensureRunGraph(rt);
+  window.__runGraphDebug = rt.runGraph.snapshot();
   return rt;
 }
 function act1ClearedCount(meta) {
-  // BUILD 68.5：7 个必经节点：检查站、模块1、模块2、TIDE·03、所选分支、精英守门员、Boss 维格纳；未选分支不计入
+  // BUILD 68.6：7 个必经节点：检查站、mod1（右门 runGraph 跳过时计入跳过通过）、mod2、TIDE·03、所选分支、精英守门员、Boss 维格纳
   let n = 0;
   for (const id of ['enc_checkpoint', 'enc_mod1', 'enc_mod2', 'enc_tide03', 'enc_gatekeeper', 'enc_boss']) if (meta.clearedEncounters[id]) n++;
   if (meta.branchChoice && meta.clearedEncounters['enc_branch_' + meta.branchChoice]) n++;
+  const rg = meta.runGraph || {};
+  if (rg.skippedNodes && rg.skippedNodes.includes('enc_mod1') && !meta.clearedEncounters['enc_mod1'] && meta.clearedEncounters['enc_mod2']) n++;
   return n;
 }
 
@@ -4316,7 +4464,7 @@ function _setAct1Modal(kind, title, sub, html, closable) {
   const box = $('act1Modal'), body = $('act1ModalBody'), tt = $('act1ModalTitle'), ss = $('act1ModalSub'), kk = $('act1ModalKicker'), cl = $('act1ModalClose');
   if (!box || !body) return false;
   if (act1Runtime) act1Runtime.modal = Object.assign(act1Runtime.modal || {}, { kind, closable: !!closable });
-  if (kk) kk.textContent = kind === 'rogue' ? 'BUILD 68.5 // ROGUE PERK' : 'BUILD 68.5 // FIELD STATION';
+  if (kk) kk.textContent = 'BUILD 68.6 // ' + (kind === 'rogue' ? 'ROGUE PERK' : 'FIELD STATION');
   if (tt) tt.textContent = title || '';
   if (ss) ss.textContent = sub || '';
   body.innerHTML = html || '';
@@ -4511,6 +4659,32 @@ function claimSniperAmmo(source) {
   audio.mech('pickup'); refreshWeaponBar(); updateWeaponHUD(true);
   return true;
 }
+// BUILD 68.6：runGraph 双门节点选择（检查站北门左→mod1 常规，右→mod2 浓雾异常并跳过 mod1）
+function chooseRunGraphDoor(side, via = 'gate') {
+  if (!world || world.mode !== 'act1' || !act1Runtime) return false;
+  const rg = ensureRunGraph(act1Runtime);
+  if (!rg || rg.selectedDoor) return false;
+  const res = rg.chooseDoor(side, { x: +player.x.toFixed(2), z: +player.z.toFixed(2), via });
+  if (!res || !res.ok) return false;
+  const node = rg.graph.nodes.find(n => n.id === res.nodeId) || { title: res.nodeId };
+  act1Runtime.runGraphDoorLog = act1Runtime.runGraphDoorLog || [];
+  act1Runtime.runGraphDoorLog.push({ side, nodeId: res.nodeId, title: node.title, at: +combat.clock.toFixed(2), x: +player.x.toFixed(2), z: +player.z.toFixed(2), via });
+  if (side === 'left') {
+    showBanner('节点选择 · <em>左门 常规节点</em>', `${node.title} · 常规战斗推进 / 清场后继续深入下一节点`, 2.4);
+    addKillFeed('runGraph：<b>左门 → 常规节点</b>（无异常词条）', '');
+    audio.mech('ui');
+  } else {
+    try { if (world.lockGate) world.lockGate('gate_rg_node_L'); } catch (e) { }
+    const ent = rg.enterNode('mod2', { via: 'door_right_skip_mod1' });
+    const applied = (ent && ent.applied) || [];
+    startRunGraphPortal({ nodeId: 'mod2', encounterId: 'enc_mod2', title: '浓雾异常', x: 0, y: 0.05, z: 147.2, yaw: Math.PI, skipEncounters: ['enc_mod1'], blackoutSec: 0.55, applied });
+    showBanner('节点选择 · <em>右门 高危节点</em>', `${node.title} · 跳过前置空节点 · 异常词条【浓雾异常】已注入（清场后消散）`, 2.8);
+    addKillFeed('runGraph：<b>右门 → 高危节点 · 浓雾异常 apply</b>', '');
+    audio.mech('wave');
+  }
+  window.__runGraphDebug = rg.snapshot();
+  return true;
+}
 // BUILD 68.5：双门选择严格贴合各自门前区域（中线 ±0.95m 为缓冲带，绝不跨区误锁右门）
 function act1DoorSideAt(x, z, forInteract = false) {
   const z0 = forInteract ? 315.6 : 317.3, z1 = forInteract ? 321.9 : 321.2;
@@ -4528,8 +4702,8 @@ function chooseAct1Branch(side, via = 'zone') {
   if (!chosen) return false;
   act1Runtime.branchSelectLog = { side, via, x: +player.x.toFixed(2), z: +player.z.toFixed(2), at: +combat.clock.toFixed(2) };
   window.__act1BranchSelect = { ...act1Runtime.branchSelectLog, branchChoice: meta.branchChoice };
-  showBanner(side === 'left' ? '已选择 · <em>左门 暗潮岩道</em>' : '已选择 · <em>右门 废弃港务办公区</em>', side === 'left' ? '100m 海蚀岩洞 · 礁石柱掩体 · 3 波高密度压进' : '100m 临海废弃港务办公区长廊 · 无护栏破窗坠海回走廊 · 跨海峡对岸高台需步枪/狙击', 2.6);
-  addKillFeed(side === 'left' ? '双门锁定：<b>左门 暗潮岩道 active</b> / 右门 废弃港务办公区 locked' : '双门锁定：<b>右门 废弃港务办公区 active</b> / 左门 暗潮岩道 locked', '');
+  showBanner(side === 'left' ? '已选择 · <em>左门 蚀锈号 · 搁浅游轮</em>' : '已选择 · <em>右门 废弃港务办公区</em>', side === 'left' ? '100m 废弃港务码头 + 搁浅游轮 · 甲板/上层建筑隔距对射 · 中下层舷窗埋伏' : '100m 临海废弃港务办公区长廊 · 无护栏破窗坠海回走廊 · 跨海峡对岸高台需步枪/狙击', 2.6);
+  addKillFeed(side === 'left' ? '双门锁定：<b>左门 蚀锈号 · 搁浅游轮 active</b> / 右门 废弃港务办公区 locked' : '双门锁定：<b>右门 废弃港务办公区 active</b> / 左门 蚀锈号 · 搁浅游轮 locked', '');
   audio.mech('ui');
   return true;
 }
@@ -4557,8 +4731,8 @@ function updateAct1Prompt() {
     const meta = world.meta;
     if (!meta.branchChoice && player.z > 315.4 && player.z < 321.8) {
       const bs = act1DoorSideAt(player.x, player.z, true);
-      if (bs) label = bs === 'left' ? '左门 · 暗潮岩道（按 T / 交互键确认）' : '右门 · 废弃港务办公区（按 T / 交互键确认）';
-      else if (Math.abs(player.x) < 0.98) label = '双门通道 · 向左站暗潮岩道 / 向右站废弃港务办公区（按 T / 交互键确认）';
+      if (bs) label = bs === 'left' ? '左门 · 蚀锈号 · 搁浅游轮（按 T / 交互键确认）' : '右门 · 废弃港务办公区（按 T / 交互键确认）';
+      else if (Math.abs(player.x) < 0.98) label = '双门通道 · 向左站蚀锈号 · 搁浅游轮 / 向右站废弃港务办公区（按 T / 交互键确认）';
     }
     if (!label) { if (meta.chest && !meta.chest.opened && Math.hypot(player.x - meta.chest.x, player.z - meta.chest.z) < (meta.chest.r || 1.9) + 0.45) label = 'TIDE·03 潮汐宝藏箱 · 开启';
     else { const sa = meta.sniperAmmo; if (sa && !sa.claimed && Math.hypot(player.x - sa.x, player.z - sa.z) < (sa.r || 2.1) + 0.45) label = '狙击弹药补给点 · 领取 AX-338'; } }
@@ -4571,9 +4745,16 @@ function updateAct1(dt) {
   if (!act1Runtime || act1Runtime.world !== world) { act1Runtime = makeAct1Runtime(world); window.__act1Runtime = act1Runtime; }
   if (!Array.isArray(act1Runtime.waveActivations)) act1Runtime.waveActivations = [];
   const rt = act1Runtime, meta = world.meta;
+  const rg = ensureRunGraph(rt);
+  if (rg) rg.tick(dt);
   if (rt.stationCooldown > 0) rt.stationCooldown -= dt;
   const gapSecs = meta.waveGapSeconds || 1.7;
-  // 1) 双门选择（BUILD 68.5）：仅当玩家站进对应门的门前区域（左 x[-4.44,-1.16] / 右 x[1.16,4.44]、z317.3..321.2）才自动锁定；中线缓冲带不选门，可按 E 确认
+  // 1) runGraph 双门节点选择（BUILD 68.6）：检查站清场后穿过北门左/右门洞即锁节点；左→mod1 常规，右→mod2 浓雾异常并传送到 mod2 入口
+  if (rg && !rg.selectedDoor && !rgPortal.active && meta.clearedEncounters['enc_checkpoint'] && player.z > 64.02 && player.z < 70.0 && player.x > -4.4 && player.x < 4.4) {
+    const rgSide = player.x < -0.25 ? 'left' : (player.x > 0.25 ? 'right' : null);
+    if (rgSide) chooseRunGraphDoor(rgSide, 'gate');
+  }
+  // 1.5) 分支双门选择（BUILD 68.5）：仅当玩家站进对应门的门前区域（左 x[-4.44,-1.16] / 右 x[1.16,4.44]、z317.3..321.2）才自动锁定；中线缓冲带不选门，可按 E 确认
   if (!meta.branchChoice && player.z > 315.4 && player.z < 321.8) {
     const side = act1DoorSideAt(player.x, player.z, false);
     if (side) chooseAct1Branch(side, 'zone');
@@ -4595,6 +4776,10 @@ function updateAct1(dt) {
     enc.state = 'cleared'; enc.cleared = true; enc.clearedAt = +combat.clock.toFixed(2);
     if (meta.clearedEncounters[enc.id]) return;
     meta.clearedEncounters[enc.id] = true;
+    if (rt.runGraph) {
+      if (enc.id === 'enc_mod1') rt.runGraph.completeNode('mod1', { reason: 'clear', encounterId: enc.id });
+      else if (enc.id === 'enc_mod2') rt.runGraph.completeNode('mod2', { reason: 'clear', encounterId: enc.id });
+    }
     const openedGates = [];
     for (const gid of (enc.gateIds || [enc.gateId])) if (gid && world.openGate(gid)) openedGates.push(gid);
     const beforeHp = player.hp;
@@ -4650,7 +4835,11 @@ function updateAct1(dt) {
       }
       const fixedY = (entry.at && Number.isFinite(entry.at.y)) ? entry.at.y : 0;
       const sniperPost = enc.id === 'enc_branch_right' && fixedY > 1.0;
-      const e = enemies.spawn(entry.type, sx, sz, 1, { baseY: fixedY, sniper: sniperPost, holdRect: sniperPost ? { x0: 53.2, x1: 60.8, z0: 329.5, z1: 410.5 } : null });
+      const portholePost = !!(entry.porthole || entry.deck);
+      const hx = Number.isFinite(entry.holdX) ? entry.holdX : 0.8;
+      const hz = Number.isFinite(entry.holdZ) ? entry.holdZ : 1.3;
+      const holdRect = portholePost ? { x0: sx - hx, x1: sx + hx, z0: sz - hz, z1: sz + hz } : (sniperPost ? { x0: 53.2, x1: 60.8, z0: 329.5, z1: 410.5 } : null);
+      const e = enemies.spawn(entry.type, sx, sz, 1, { baseY: fixedY, sniper: sniperPost, holdRect });
       if (!e) continue;
       e.act1EncounterId = enc.id; e.act1Wave = idx;
       enc.enemyList.push(e); enc.waveList.push(e);
@@ -4663,9 +4852,12 @@ function updateAct1(dt) {
   for (const enc of meta.encounters) {
     if (gameState === 'act1ui') break;
     if (enc.branchSide && meta.branchChoice !== enc.branchSide) continue;
+    if (enc.id === 'enc_mod1' && rg && rg.skippedNodes.includes('enc_mod1')) continue;
     if (enc.id === 'enc_gatekeeper' && !(meta.branchChoice && meta.clearedEncounters['enc_branch_' + meta.branchChoice])) continue;
     if (enc.id === 'enc_boss' && !meta.clearedEncounters['enc_gatekeeper']) continue;
     if (enc.state === 'idle' && !meta.clearedEncounters[enc.id] && pointInRect(player.x, player.z, enc.trigger, 0)) {
+      // BUILD 68.6：进入 mod1 / mod2 节点时激活 runGraph 节点（mod2 注入浓雾异常 apply；清场 finishClear -> completeNode dispose）
+      if (rg) { if (enc.id === 'enc_mod1') rg.enterNode('mod1', { via: 'encounter_trigger' }); else if (enc.id === 'enc_mod2') rg.enterNode('mod2', { via: 'encounter_trigger' }); }
       // BUILD 68.5：进入新关卡/大遭遇立即重置连杀音效计数与音高
       combat.roundKills = 0; hideKillEmblem();
       enc.state = 'spawning'; enc.enemyList = []; enc.waveList = []; enc.waveIndex = -1; enc.spawned = 0; enc.remainingToSpawn = 0; enc.cleared = false;
@@ -4732,13 +4924,19 @@ function updateAct1(dt) {
   if (meta.clearedEncounters['enc_boss'] && world.isGateOpen('gate_north')) {
     if (pointInRect(player.x, player.z, meta.finish, 0) && !rt.finished) {
       rt.finished = true; rt.finishedAt = +combat.clock.toFixed(2); window.__act1Finished = true;
-      showBanner('第一幕主链完成 · <em>遗忘之港</em>', '北部外闸门码头 · BUILD 68.5', 3.4);
+      showBanner('第一幕主链完成 · <em>遗忘之港</em>', '北部外闸门码头 · BUILD 68.6', 3.4);
       audio.mech('level'); addKillFeed('第一幕主链已打通 · <b>北部外闸门码头</b>', '');
     }
   }
   const activeBoss = enemies.enemies.find(e => e.alive && e.type === 'vigna') || enemies.enemies.find(e => e.alive && e.spec && e.spec.boss && e.act1EncounterId) || null;
+  if (rg) {
+    rt._rgDbgT = (rt._rgDbgT == null ? 0 : rt._rgDbgT) - dt;
+    if (rt._rgDbgT <= 0 || !window.__runGraphDebug) { rt._rgDbgT = 0.15; window.__runGraphDebug = rg.snapshot(); }
+  }
+  syncArmoryLockUI(armoryGateInfo());
   window.__act1Progress = {
     cleared: act1ClearedCount(meta), total: 7, branchChoice: meta.branchChoice, corridorResupplied: !!meta.corridorResupplied,
+    runGraph: meta.runGraph ? { door: meta.runGraph.selectedDoor, selectedNode: meta.runGraph.selectedNode, currentNode: meta.runGraph.currentNode, skipped: (meta.runGraph.skippedNodes || []).slice(), activeModifiers: (meta.runGraph.activeModifiers || []).slice(), fogActive: !!meta.runGraph.fogActive, fogApplyCount: meta.runGraph.fogApplyCount || 0, fogTickCalls: meta.runGraph.fogTickCalls || 0, fogDisposeCount: meta.runGraph.fogDisposeCount || 0 } : null,
     finished: rt.finished, activeEncounter: (meta.encounters.find(e => e.state === 'active' || e.state === 'gap' || e.state === 'await_chest') || {}).id || null,
     aliveEnemies: enemies.getAlive(), inSafeZone: inCorridor, chestOpened: !!meta.chest.opened,
     activeWave: (meta.encounters.find(e => e.state === 'active') || {}).waveIndex != null ? (meta.encounters.find(e => e.state === 'active').waveIndex + 1) : 0,
@@ -5004,8 +5202,9 @@ async function switchWorld(target) {
   resetShotColliderCache();
   try {
     if (world && act1Runtime) act1SeedChoice = String(act1Runtime.seed || act1SeedChoice);
+    disposeAct1RunGraph('switchWorld'); resetRgPortal();
     if (worldLifecycle.active) worldLifecycle.disposeWorld();
-    world = null; act1Runtime = null; window.__act1 = null; window.__act1Runtime = null; window.__act1Finished = false; resetShotColliderCache();
+    world = null; act1Runtime = null; window.__act1 = null; window.__act1Runtime = null; window.__act1Finished = false; window.__runGraphDebug = null; resetShotColliderCache();
     try { if (enemies) enemies.reset(); } catch (e) { }
     await mountWorldMode(target, { seed: act1SeedChoice });
     const rec = { from, to: target, ok: true, ms: Math.round(performance.now() - t0), t: Date.now() };
@@ -5026,9 +5225,10 @@ function disposeWorld() {
     try { gotoMenu(); } catch (e) { }
     gameState = 'menu';
   }
+  disposeAct1RunGraph('disposeWorld'); resetRgPortal();
   const res = worldLifecycle.disposeWorld();
   world = null; act1Runtime = null; worldMode = null; resetShotColliderCache();
-  window.__act1 = null; window.__act1Runtime = null; window.__act1Finished = false;
+  window.__act1 = null; window.__act1Runtime = null; window.__act1Finished = false; window.__runGraphDebug = null;
   try { if (enemies) enemies.reset(); } catch (e) { }
   updateWorldModeUi();
   return res;
@@ -5603,13 +5803,15 @@ async function boot() {
     if (params.get('autostart') === '1') { try { audio.unlock(); } catch (e) { } startGame(); }
     else if (params.get('skipintro') !== '1') { startOpening(); }
     if (FREEZE) { try { stepGame(0.016, performance.now()); } catch (e) { console.error(e); } }
-    window.__build = 'BUILD 68.5'; window.__renderDebug = { ...(window.__renderDebug || {}), viewmodelLayer: 2, worldLayer: 0, depthClearBetween: true, viewmodelPostProcessed: false, viewmodelPostProcessedNote: 'viewmodel overlay after DoF/SSAO/SSR/grade (always sharp, never clips on walls)', build67: true, build675: true, build6775: true, build678: true, build679: true, build68: true, build681: true, build682: true, build683: true, build684: true, build685: true, build68Stage: '8.5 branch-office-selective-sea-compass-abyss', gunAudioVer: 68, gyroInvertY: true, settingsSidebar: true, reloadScale: 1.15, reloadSnappier: true, gunClarity: 'presence-air-snap-v1' };
+    window.__build = 'BUILD 68.6'; window.__renderDebug = { ...(window.__renderDebug || {}), viewmodelLayer: 2, worldLayer: 0, depthClearBetween: true, viewmodelPostProcessed: false, viewmodelPostProcessedNote: 'viewmodel overlay after DoF/SSAO/SSR/grade (always sharp, never clips on walls)', build67: true, build675: true, build6775: true, build678: true, build679: true, build68: true, build681: true, build682: true, build683: true, build684: true, build685: true, build686: true, build68Stage: '8.6 gerstner-sea-liner-nodegraph-armory-window', gunAudioVer: 68, gyroInvertY: true, settingsSidebar: true, reloadScale: 1.15, reloadSnappier: true, gunClarity: 'presence-air-snap-v1' };
     window.__audioProbe = () => audio.getProbeLevel();
     window.__ready = true;
     // 调试 / 自动化接口
     window.__game = {
       get state() { return gameState; }, player, combat, settings, weapons, playerModel, enemies, get world() { return world; }, get worldMode() { return worldMode; }, get act1() { return world && world.mode === 'act1' ? world : null; }, get seed() { return (world && world.seed != null) ? world.seed : null; }, get act1Runtime() { return act1Runtime; }, camera, renderer, input, audio,
       triggerAct1Interact, chooseRogueOption, closeAct1Modal, openRogueChoice, grantWeaponUnlock, handleStationInteract, getNearbyStation: () => world && world.getNearbyStation ? world.getNearbyStation(player.x, player.z) : null,
+      get runGraph() { return act1Runtime && act1Runtime.runGraph ? act1Runtime.runGraph : null; }, getRunGraphDebug: () => window.__runGraphDebug, chooseRunGraphDoor,
+      tryOpenArmory, armoryGateInfo, getArmoryAccessDebug: () => publishArmoryAccessDebug(),
       switchWorld, disposeWorld, mountWorldMode, getWorldStats: () => worldLifecycle.getStats(), worldLifecycle, probeAudio: () => audio.getProbeLevel(), handleWorldModeBtn: () => { const b = $('btnWorldMode'); if (b) b.click(); },
       get weaponDefs() { return WEAPONS; }, get weaponOrder() { return WEAPON_ORDER; }, tryShoot, finishReload, reserveCap,
       startGame, openPause, closePause, chooseCard, addXP, switchWeapon, useSkill, upgradeItem, startReload, openLevelUp,
@@ -5671,5 +5873,6 @@ startGame = function () { _startGame(); setHudVisible(true); };
 const _gotoMenu = gotoMenu;
 gotoMenu = function () { _gotoMenu(); setHudVisible(false); };
 
+publishArmoryAccessDebug();
 if (FREEZE) { lastT = performance.now(); } else requestAnimationFrame(frame);
 boot();

@@ -112,9 +112,9 @@ async function loadTexMaps(renderer, onProgress, useHD = false) {
     // BUILD 47：桌面端优先读 2K PBR（4 倍像素量），触屏/加载失败时回退 1K，兼顾清晰度与手机显存
     let base = (useHD && HD2K_NAMES.has(n)) ? './assets/tex2k/' : './assets/tex/';
     let [diff, nor, arm] = await Promise.all([
-      loader.loadAsync(`${base}${n}_diff.webp?v=68.5`).catch(() => loader.loadAsync(`./assets/tex/${n}_diff.webp?v=68.5`)),
-      loader.loadAsync(`${base}${n}_nor.webp?v=68.5`).catch(() => loader.loadAsync(`./assets/tex/${n}_nor.webp?v=68.5`)),
-      loader.loadAsync(`${base}${n}_arm.webp?v=68.5`).catch(() => loader.loadAsync(`./assets/tex/${n}_arm.webp?v=68.5`)),
+      loader.loadAsync(`${base}${n}_diff.webp?v=68.6`).catch(() => loader.loadAsync(`./assets/tex/${n}_diff.webp?v=68.6`)),
+      loader.loadAsync(`${base}${n}_nor.webp?v=68.6`).catch(() => loader.loadAsync(`./assets/tex/${n}_nor.webp?v=68.6`)),
+      loader.loadAsync(`${base}${n}_arm.webp?v=68.6`).catch(() => loader.loadAsync(`./assets/tex/${n}_arm.webp?v=68.6`)),
     ]);
     done += 3; onProgress && onProgress(done / total);
     diff.colorSpace = THREE.SRGBColorSpace;
@@ -780,15 +780,15 @@ export async function buildWorld(renderer, scene, opts = {}) {
   // BUILD 47：扫描级墙缝植被 + 建筑外挂件 + 地面杂物（Poly Haven CC0 1k GLTF）
   const detailNames = ['fern_02','weed_plant_02','shrub_03','nettle_plant','exterior_aircon_unit','trashbag','old_tyre','planter_box_01'];
   onProgress({ stage: 'sky', p: 0.04 });
-  const hdrPromise = new RGBELoader().loadAsync('./assets/hdri/sky.hdr?v=68.5');
-  const skyTexPromise = new THREE.TextureLoader().loadAsync('./assets/tex/sky_overcast.jpg?v=68.5');
+  const hdrPromise = new RGBELoader().loadAsync('./assets/hdri/sky.hdr?v=68.6');
+  const skyTexPromise = new THREE.TextureLoader().loadAsync('./assets/tex/sky_overcast.jpg?v=68.6');
   const hdTex = opts.hdTex ?? !isMobile;
   const texPromise = loadTexMaps(renderer, (p) => onProgress({ stage: 'textures', p: 0.06 + p * 0.28 }), hdTex);
   const protoPromise = (async () => {
     const protos = {}; let done = 0; const total = propNames.length + detailNames.length;
     await Promise.all(propNames.map(async (n) => {
       try {
-        const g = await gltfLoader.loadAsync(`./assets/models/props/${n}/${n}.gltf?v=68.5`);
+        const g = await gltfLoader.loadAsync(`./assets/models/props/${n}/${n}.gltf?v=68.6`);
         g.scene.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; if (o.material) { o.material.envMapIntensity = 0.55;
           // BUILD 48 性能：便携发电机玻璃的 glTF 材质带 transmission=1，会触发 three 的全场景透射预渲染 Pass
           // （每帧把整个不透明场景再画一遍，draw call/三角形直接翻倍）。改为普通半透明高光玻璃，观感一致但不再重画全场景。
@@ -805,7 +805,7 @@ export async function buildWorld(renderer, scene, opts = {}) {
     }));
     await Promise.all(detailNames.map(async (n) => {
       try {
-        const g = await gltfLoader.loadAsync(`./assets/models/detail/${n}/${n}_1k.gltf?v=68.5`);
+        const g = await gltfLoader.loadAsync(`./assets/models/detail/${n}/${n}_1k.gltf?v=68.6`);
         g.scene.traverse(o => {
           if (!o.isMesh) return;
           o.castShadow = true; o.receiveShadow = true;
@@ -836,7 +836,7 @@ export async function buildWorld(renderer, scene, opts = {}) {
   const sciProtos = {}; const sciNames = ['blast_door', 'containment_relay', 'power_console'];
   await Promise.all(sciNames.map(async n => {
     try {
-      const g = await gltfLoader.loadAsync(`./assets/models/scifi/${n}.glb?v=68.5`);
+      const g = await gltfLoader.loadAsync(`./assets/models/scifi/${n}.glb?v=68.6`);
       g.scene.traverse(o => {
         if (o.isMesh) {
           o.castShadow = true; o.receiveShadow = true; o.frustumCulled = false;

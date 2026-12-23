@@ -501,7 +501,7 @@ export class EnemySystem {
     const files = [...new Set(types.map(t => ENEMY_TYPES[t].file))];
     let done = 0; const raw = {}, clips = {};
     await Promise.all(files.map(async f => {
-      const g = await gl.loadAsync('./assets/models/enemies/' + f + '?v=68.5');
+      const g = await gl.loadAsync('./assets/models/enemies/' + f + '?v=68.6');
       raw[f] = g.scene; clips[f] = g.animations || [];
       done++; onProgress && onProgress(done / files.length);
     }));

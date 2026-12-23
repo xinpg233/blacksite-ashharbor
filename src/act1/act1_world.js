@@ -1,10 +1,10 @@
-// BUILD 68.5 · 第一幕（Act1）场景：67.9 地面水坑保留 + 68.5 解析平滑海面 · 单侧实墙防雨走廊港口摆件 · 暗潮岩道/废弃港务办公区 · 远海白垩长明塔全程可见
+// BUILD 68.6 · 第一幕（Act1）场景：67.9 地面水坑保留 + 真 Gerstner 顶点波浪暗海 · 单侧实墙防雨走廊港口摆件 · 左「蚀锈号 · 搁浅游轮」/ 右「废弃港务办公区」· runGraph 双门节点 · 远海白垩长明塔全程可见
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { createLayout, ACT1_DIMS, MODULE_ROSTER, pointInRect } from './map_gen.js?v=68.5';
-import { createMapRng } from './rng.js?v=68.5';
+import { createLayout, ACT1_DIMS, MODULE_ROSTER, pointInRect } from './map_gen.js?v=68.6';
+import { createMapRng } from './rng.js?v=68.6';
 
-const V = '68.5';
+const V = '68.6';
 const FOG_COLOR = 0x748893;
 
 export async function buildAct1World(renderer, scene, opts = {}) {
@@ -65,6 +65,11 @@ export async function buildAct1World(renderer, scene, opts = {}) {
     wood:        { tex: 'wood', color: 0x6f6558, rough: 0.82, metal: 0.04, env: 0.7, tile: 1.8, nrm: 0.5 },
     chalk:       { tex: 'sand', color: 0xa8b1b5, rough: 0.88, metal: 0.02, env: 0.7, tile: 2.8, nrm: 0.45 },
     rock:        { tex: 'wall', color: 0x4f5c61, rough: 0.86, metal: 0.05, env: 0.65, tile: 2.4, nrm: 0.75 },
+    // BUILD 68.6：搁浅废弃游轮「蚀锈号」专用低饱和海损材质（复用共享贴图）
+    shipHull:    { tex: 'rust', color: 0x3e4b4f, rough: 0.62, metal: 0.40, env: 0.80, tile: 2.4, nrm: 0.68 },
+    shipWhite:   { tex: 'plaster', color: 0x989c96, rough: 0.78, metal: 0.06, env: 0.64, tile: 2.6, nrm: 0.45 },
+    shipTeal:    { tex: 'steel', color: 0x4b6468, rough: 0.64, metal: 0.24, env: 0.80, tile: 2.2, nrm: 0.50 },
+    shipTrim:    { tex: 'steel_paint', color: 0x748082, rough: 0.55, metal: 0.32, env: 0.88, tile: 2.0, nrm: 0.45 },
   };
   const M = {};
   M.contact = reg('material', 'act1:mat:contact', new THREE.MeshStandardMaterial({ name: 'act1:contact', color: 0x090c0e, roughness: 0.96, metalness: 0.0, envMapIntensity: 0.45 }));
@@ -79,60 +84,144 @@ export async function buildAct1World(renderer, scene, opts = {}) {
   M.puddle = reg('material', 'act1:mat:puddle', new THREE.MeshStandardMaterial({ name: 'act1:puddle', color: 0x16262e, roughness: 0.09, metalness: 0.34, transparent: true, opacity: 0.52, depthWrite: false, envMapIntensity: 1.55, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 }));
   M.safety = reg('material', 'act1:mat:safety', new THREE.MeshStandardMaterial({ name: 'act1:safety', color: 0x96752f, roughness: 0.84, metalness: 0.08, envMapIntensity: 0.5 }));
   M.officeTube = reg('material', 'act1:mat:officeTube', new THREE.MeshStandardMaterial({ name: 'act1:officeTube', color: 0xb6cbd0, emissive: 0x79aebb, emissiveIntensity: 1.45, roughness: 0.44, metalness: 0.08 }));
-  // BUILD 68.5：海面独立轻量解析波纹（不铺旧版水坑贴图；无贴图、无方形块，双层错向滚动平滑法线）
+  M.porthole = reg('material', 'act1:mat:porthole', new THREE.MeshStandardMaterial({ name: 'act1:porthole', color: 0xffcf8a, emissive: 0xff9a3e, emissiveIntensity: 1.55, roughness: 0.36, metalness: 0.04 }));
+  // BUILD 68.6：电影感真波浪暗海 —— 6 组错向 Gerstner 顶点波浪 + 波谷深暗/浪峰白沫 + 码头/礁石拍岸浪带
   // 地面水坑继续使用旧版 M.puddle + 几何涟漪池，二者互不混用
   const seaUniforms = {
     uTime: { value: 0 },
     uCam: { value: new THREE.Vector3(0, 1.65, 0) },
-    uDeep: { value: new THREE.Color(0x0c1f28) },
-    uMid: { value: new THREE.Color(0x29434e) },
-    uSky: { value: new THREE.Color(0x91a9b5) },
+    uWaveAmp: { value: 1.0 },
+    uDeep: { value: new THREE.Color(0x07171e) },
+    uMid: { value: new THREE.Color(0x1d3742) },
+    uSky: { value: new THREE.Color(0x8199a5) },
     uSun: { value: new THREE.Color(0xd8d2c4) },
     uSunDir: { value: new THREE.Vector3(-0.48, 0.66, -0.33).normalize() },
+    uFoam: { value: new THREE.Color(0x9eafb4) },
     uFogColor: { value: new THREE.Color(FOG_COLOR) },
     uFogDensity: { value: 0.00235 },
   };
   M.sea = reg('material', 'act1:mat:sea', new THREE.ShaderMaterial({
-    name: 'act1:sea_smooth685',
+    name: 'act1:sea_gerstner686',
     uniforms: seaUniforms,
-    vertexShader: `varying vec3 vW; void main(){ vec4 wp = modelMatrix * vec4(position, 1.0); vW = wp.xyz; gl_Position = projectionMatrix * viewMatrix * wp; }`,
+    vertexShader: `
+      uniform float uTime;
+      uniform float uWaveAmp;
+      uniform vec3 uCam;
+      varying vec3 vW;
+      varying vec3 vN;
+      varying float vCrest;
+      varying float vHeight;
+      varying float vFoam;
+      const float SEA_G = 9.8;
+      void addWave(vec2 p, vec2 dir, float len, float amp, float steep, float time, float fine, inout vec3 P, inout vec3 T, inout vec3 B, inout float foam, inout float h) {
+        vec2 D = normalize(dir);
+        float k = 6.2831853 / len;
+        float wA = amp * uWaveAmp * fine;
+        float Q = steep / max(0.001, k * wA * 6.0);
+        float ph = k * dot(D, p) - sqrt(SEA_G * k) * 0.9 * time;
+        float s = sin(ph), c = cos(ph);
+        float WA = k * wA;
+        P.x += D.x * Q * wA * c;
+        P.z += D.y * Q * wA * c;
+        P.y += wA * s;
+        T += vec3(-D.x * D.x * Q * WA * s, D.x * WA * c, -D.x * D.y * Q * WA * s);
+        B += vec3(-D.x * D.y * Q * WA * s, D.y * WA * c, -D.y * D.y * Q * WA * s);
+        h += wA * s;
+        foam += max(s - 0.64, 0.0) * (0.35 + steep) * fine;
+      }
+      void main() {
+        vec2 p = position.xz;
+        vec3 P = vec3(p.x, 0.0, p.y);
+        vec3 T = vec3(1.0, 0.0, 0.0);
+        vec3 B = vec3(0.0, 0.0, 1.0);
+        float foam = 0.0;
+        float h = 0.0;
+        float dCam = distance(p, uCam.xz);
+        float fine = clamp(1.0 - dCam * 0.0055, 0.0, 1.0);
+        float f3 = 0.20 + 0.80 * fine;
+        float f4 = 0.16 + 0.84 * fine;
+        float f5 = 0.12 + 0.88 * fine;
+        float f6 = 0.10 + 0.90 * fine;
+        addWave(p, vec2(0.86, 0.51), 38.0, 0.38, 0.62, uTime, 1.0, P, T, B, foam, h);
+        addWave(p, vec2(-0.58, 0.81), 24.0, 0.28, 0.56, uTime, 1.0, P, T, B, foam, h);
+        addWave(p, vec2(0.62, -0.78), 15.5, 0.20, 0.50, uTime, f3, P, T, B, foam, h);
+        addWave(p, vec2(-0.93, 0.36), 9.5, 0.14, 0.44, uTime, f4, P, T, B, foam, h);
+        addWave(p, vec2(0.24, 0.97), 5.8, 0.09, 0.38, uTime, f5, P, T, B, foam, h);
+        addWave(p, vec2(0.96, -0.28), 3.6, 0.055, 0.30, uTime, f6, P, T, B, foam, h);
+        vec3 N = normalize(cross(B, T));
+        vN = normalize(mat3(modelMatrix) * N);
+        vec4 wp = modelMatrix * vec4(P, 1.0);
+        vW = wp.xyz;
+        vHeight = h;
+        vCrest = clamp(h / max(0.001, 1.145 * uWaveAmp) * 0.5 + 0.5, 0.0, 1.0);
+        vFoam = clamp(foam * 0.72, 0.0, 1.0);
+        gl_Position = projectionMatrix * viewMatrix * wp;
+      }`,
     fragmentShader: `
       varying vec3 vW;
-      uniform float uTime; uniform vec3 uCam, uDeep, uMid, uSky, uSun, uSunDir, uFogColor; uniform float uFogDensity;
-      void main(){
-        vec2 p = vW.xz; float t = uTime;
-        float dist = distance(uCam, vW);
-        float damp = clamp(1.0 - dist * 0.0035, 0.22, 1.0);
-        // Layer A：大尺度缓慢涌浪
-        float a1 = p.x * 0.023 + p.y * 0.014 + t * 0.30;
-        float a2 = p.x * -0.018 + p.y * 0.030 - t * 0.24;
-        float a3 = p.x * 0.012 + p.y * 0.009 + t * 0.13;
-        vec2 ga = vec2(
-          0.023 * cos(a1) * 0.95 - 0.018 * cos(a2) * 0.68 + 0.012 * cos(a3) * 0.55,
-          0.014 * cos(a1) * 0.95 + 0.030 * cos(a2) * 0.68 + 0.009 * cos(a3) * 0.55
-        );
-        // Layer B：错向细小风纹（远处自动收敛，避免摩尔纹与块感）
-        float b1 = p.x * 0.072 + p.y * -0.055 + t * 0.47;
-        float b2 = p.x * 0.038 + p.y * 0.081 - t * 0.36;
-        vec2 gb = vec2(
-          0.072 * cos(b1) * 0.34 + 0.038 * cos(b2) * 0.30,
-          -0.055 * cos(b1) * 0.34 + 0.081 * cos(b2) * 0.30
-        );
-        vec2 g = ga + gb * damp;
-        vec3 N = normalize(vec3(-g.x * 6.8, 1.0, -g.y * 6.8));
+      varying vec3 vN;
+      varying float vCrest;
+      varying float vHeight;
+      varying float vFoam;
+      uniform float uTime;
+      uniform vec3 uCam, uDeep, uMid, uSky, uSun, uSunDir, uFogColor, uFoam;
+      uniform float uFogDensity;
+      float sdRect(vec2 p, vec2 center, vec2 halfSize) {
+        vec2 d = abs(p - center) - halfSize;
+        return length(max(d, 0.0)) + min(max(d.x, d.y), 0.0);
+      }
+      float coastSD(vec2 p) {
+        float d = sdRect(p, vec2(0.0, 160.0), vec2(5.2, 160.0));
+        d = min(d, sdRect(p, vec2(0.0, 44.0), vec2(26.0, 20.0)));
+        d = min(d, sdRect(p, vec2(0.0, 144.0), vec2(29.0, 80.0)));
+        d = min(d, sdRect(p, vec2(0.0, 249.0), vec2(22.0, 25.0)));
+        d = min(d, sdRect(p, vec2(-17.4, 370.0), vec2(16.6, 50.0)));
+        d = min(d, sdRect(p, vec2(5.7, 370.0), vec2(4.9, 50.0)));
+        d = min(d, sdRect(p, vec2(57.0, 370.0), vec2(5.0, 42.0)));
+        d = min(d, sdRect(p, vec2(0.0, 436.0), vec2(32.0, 16.0)));
+        d = min(d, sdRect(p, vec2(0.0, 472.0), vec2(48.0, 20.0)));
+        d = min(d, length(p - vec2(0.0, 492.0)) - 48.0);
+        return d;
+      }
+      void main() {
+        vec2 p = vW.xz;
+        float sd = coastSD(p);
+        if (sd < -0.35) discard;
+        vec3 N = normalize(vN);
         vec3 V = normalize(uCam - vW);
+        float crest = clamp(vCrest, 0.0, 1.0);
+        float trough = smoothstep(0.08, 0.78, crest);
+        // 波谷压暗（深墨青），浪峰带回一点冷灰蓝；避免整片发白磨砂玻璃
+        vec3 deepC = uDeep * (0.42 + 0.34 * trough);
+        vec3 midC = mix(uMid * 0.50, uMid, 0.25 + 0.55 * trough);
+        vec3 col = mix(deepC, midC, 0.24 + 0.34 * trough);
         float ndv = clamp(dot(N, V), 0.0, 1.0);
-        float fres = pow(1.0 - ndv, 3.2);
-        // 冷灰蓝基调 + 宽缓色带，避免整片死黑或塑料蓝镜
-        float band = 0.5 + 0.5 * sin(p.x * 0.0062 + p.y * 0.0041 + t * 0.06);
-        vec3 deepC = mix(uDeep, uMid, clamp(0.24 + 0.44 * band, 0.0, 1.0));
-        vec3 skyC = mix(uMid, uSky, clamp(0.30 + 0.52 * band + 0.18 * N.z, 0.0, 1.0));
-        vec3 col = mix(deepC, skyC, clamp(0.09 + 0.74 * fres, 0.0, 1.0));
-        vec3 H = normalize(normalize(uSunDir) + V);
+        float fres = pow(1.0 - ndv, 3.8);
+        vec3 skyRef = mix(uMid * 0.62, uSky, clamp(0.18 + 0.52 * max(N.y, 0.0) + 0.16 * N.x, 0.0, 1.0));
+        col = mix(col, skyRef, clamp(fres * 0.42, 0.0, 0.34));
+        vec3 L = normalize(uSunDir);
+        float diff = clamp(dot(N, normalize(vec3(-0.45, 0.75, -0.30))), 0.0, 1.0);
+        col += uSky * diff * 0.055 * trough;
+        vec3 H = normalize(L + V);
         float ndh = max(dot(N, H), 0.0);
-        col += uSun * (pow(ndh, 84.0) * 0.42 + pow(ndh, 11.0) * 0.055);
+        float spec = pow(ndh, 150.0) * 0.25 + pow(ndh, 18.0) * 0.032;
+        col += uSun * spec * smoothstep(0.32, 0.92, crest);
+        // 浪峰白沫：只在真正高起的浪尖/陡坡出现，碎而克制
+        float peel = 0.5 + 0.5 * sin(vW.x * 1.15 + vW.z * 0.82 + uTime * 2.1 + vHeight * 5.6);
+        float peel2 = 0.5 + 0.5 * sin(vW.x * 2.35 - vW.z * 1.62 - uTime * 1.4);
+        float crestFoam = smoothstep(0.64, 0.96, crest) * smoothstep(0.16, 0.86, vFoam) * smoothstep(0.22, 0.84, peel * 0.62 + peel2 * 0.38 + 0.18);
+        // 码头/礁石边拍岸浪带：按离岸距离 + 两道错向冲洗波
+        float shoreBand = (1.0 - smoothstep(0.15, 4.2, sd)) * smoothstep(-0.10, 0.35, sd);
+        float lap1 = 0.5 + 0.5 * sin(sd * 2.35 + uTime * 1.75 + p.x * 0.15 + p.y * 0.12);
+        float lap2 = 0.5 + 0.5 * sin(sd * 4.6 - uTime * 2.15 + p.x * 0.31 - p.y * 0.26);
+        float shoreFoam = shoreBand * (0.22 + 0.78 * pow(lap1, 2.2)) * (0.55 + 0.45 * lap2);
+        shoreFoam += (1.0 - smoothstep(0.05, 0.75, sd)) * smoothstep(-0.05, 0.25, sd) * (0.34 + 0.46 * lap2);
+        float foamMix = clamp(crestFoam * 0.72 + shoreFoam * 0.68, 0.0, 0.82);
+        vec3 foamCol = mix(uFoam, uSky, 0.18) * 0.92;
+        col = mix(col, foamCol, foamMix);
+        float dist = distance(uCam, vW);
         float fog = 1.0 - exp(-uFogDensity * uFogDensity * dist * dist);
-        col = mix(col, uFogColor, clamp(fog * 0.93, 0.0, 1.0));
+        col = mix(col, uFogColor, clamp(fog * 0.94, 0.0, 1.0));
         gl_FragColor = vec4(col, 1.0);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
@@ -140,6 +229,10 @@ export async function buildAct1World(renderer, scene, opts = {}) {
     fog: false,
   }));
   M.sea.userData.seaUniforms = seaUniforms;
+  M.sea.userData.seaStyle = 'gerstner686';
+  M.sea.userData.seaWaves = 6;
+  M.sea.userData.seaFoam = true;
+  M.sea.userData.seaShoreBand = true;
   M.gateLocked = reg('material', 'act1:mat:gateLocked', new THREE.MeshStandardMaterial({ name: 'act1:gateLocked', map: TEX.steel.d, normalMap: TEX.steel.n, color: 0x4f3f40, roughness: 0.55, metalness: 0.48, emissive: 0x320b08, emissiveIntensity: 0.55 }));
   M.lampWarm = reg('material', 'act1:mat:lampWarm', new THREE.MeshStandardMaterial({ name: 'act1:lampWarm', color: 0xffd190, emissive: 0xffae4a, emissiveIntensity: 2.8, roughness: 0.32 }));
   M.lampCool = reg('material', 'act1:mat:lampCool', new THREE.MeshStandardMaterial({ name: 'act1:lampCool', color: 0xd5e8f2, emissive: 0xa7d6ee, emissiveIntensity: 2.2, roughness: 0.3 }));
@@ -291,10 +384,42 @@ export async function buildAct1World(renderer, scene, opts = {}) {
   const lightPool = [];
   for (let i = 0; i < LIGHT_POOL_N; i++) { const pl = new THREE.PointLight(0xffc27a, 0, 16, 2); pl.name = `act1_pool_light_${i}`; pl.castShadow = false; root.add(pl); lightPool.push(pl); }
 
-  // 海面：BUILD 67.9 旧版暗沉波纹海面（y=-4.2 形成海崖落差；法线偏移在 update 中缓慢流动）
+  // 海面：BUILD 68.6 真 Gerstner 顶点波浪（y=-4.2 形成海崖落差）
+  // 非均匀网格：近海（海湾/码头/两侧分支）约 1.5–3m 细分做真实 3D 翻涌，远海平滑降细分
   const SEA_Y = -4.2;
-  const seaGeo = regGeo('sea', new THREE.PlaneGeometry(1900, 2200, 1, 1)); seaGeo.rotateX(-Math.PI / 2);
-  const sea = new THREE.Mesh(seaGeo, M.sea); sea.name = 'act1_smooth_sea_685'; sea.position.set(80, SEA_Y, 620); sea.receiveShadow = false; sea.frustumCulled = false; root.add(sea);
+  const SEA_NX = opts.isMobile ? 88 : 148;
+  const SEA_NZ = opts.isMobile ? 104 : 168;
+  const seaGeo = (() => {
+    const nx = SEA_NX, nz = SEA_NZ;
+    const verts = new Float32Array((nx + 1) * (nz + 1) * 3);
+    let vi = 0;
+    for (let j = 0; j <= nz; j++) {
+      const tv = j / nz * 2 - 1;
+      const z = 300 + 1150 * tv * (0.12 + 0.88 * tv * tv);
+      for (let i = 0; i <= nx; i++) {
+        const su = i / nx * 2 - 1;
+        const x = 30 + 980 * su * (0.12 + 0.88 * su * su);
+        verts[vi++] = x; verts[vi++] = 0; verts[vi++] = z;
+      }
+    }
+    const idx = new Uint32Array(nx * nz * 6);
+    let ii = 0;
+    const row = nx + 1;
+    for (let j = 0; j < nz; j++) {
+      for (let i = 0; i < nx; i++) {
+        const a = j * row + i, b = (j + 1) * row + i, c = j * row + i + 1, d = (j + 1) * row + i + 1;
+        idx[ii++] = a; idx[ii++] = b; idx[ii++] = c;
+        idx[ii++] = b; idx[ii++] = d; idx[ii++] = c;
+      }
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(verts, 3));
+    g.setIndex(new THREE.BufferAttribute(idx, 1));
+    g.computeBoundingBox(); g.computeBoundingSphere();
+    g.name = 'act1:geo:sea_gerstner686';
+    return regGeo('sea_gerstner686', g);
+  })();
+  const sea = new THREE.Mesh(seaGeo, M.sea); sea.name = 'act1_gerstner_sea_686'; sea.position.set(0, SEA_Y, 0); sea.receiveShadow = false; sea.frustumCulled = false; root.add(sea);
   mapRects.push({ kind: 'water', x0: -60, x1: 60, z0: -10, z1: 600 });
 
   // ---------- 4. 远海白垩长明塔：距终点 390m 海平线孤礁，全程远海可见（塔身/信标关闭雾遮蔽），纤细渐收白垩尖塔剪影 ----------
@@ -532,8 +657,19 @@ export async function buildAct1World(renderer, scene, opts = {}) {
   for (const [x, z, w, d] of [[7.5, 38.5, 4.2, 1.0], [-7.4, 43.5, 5.0, 1.0], [12.5, 46.5, 4.0, 1.0], [-14.5, 50.5, 4.4, 1.0], [2.5, 52.2, 4.4, 1.0]]) solidBox('wall', w, 1.1, d, x, 0, z, { tag: 'cp_barrier', mapKind: 'wall' });
   for (const [x, z] of [[-19, 28], [19.5, 42], [-21, 58], [21, 57.5]]) { solidBox('steelDark', 2.6, 1.25, 1.25, x, 0, z, { tag: 'cp_gen', mapKind: 'prop' }); addLamp(x, 2.6, z, 'cool', { intensity: 2.6, dist: 12, halo: 1.2 }); }
   addPuddle(-8, 37, 8.5, 4.2, 0.2); addPuddle(10.5, 44, 7.2, 3.6, -0.3); addPuddle(-1, 56, 9.0, 4.0, 0.1); addPuddle(17, 36, 5.5, 3.0);
-  gateMake('gate_checkpoint', -4.0, 4.0, 63.7, 64.2, { height: 4.1 });
+  // BUILD 68.6 runGraph 双门节点选择：检查站北门改为左右双门（左 → mod1，右 → mod2 浓雾异常）
+  gateMake('gate_rg_node_L', -4.0, -0.35, 63.7, 64.2, { height: 4.1 });
+  gateMake('gate_rg_node_R', 0.35, 4.0, 63.7, 64.2, { height: 4.1 });
+  // 双门中柱：物理隔开门洞，防止玩家从中间缝隙穿过或误判左右门
+  wallH(-0.35, 0.35, 64.0, 'wallDark', 4.3, 0.55, 'rg_gate_center');
+  pushBox('steelDark', 0.86, 4.35, 0.62, 0, 2.175, 64.0, 0, 2.2, false);
+  pushBox('safety', 0.72, 0.16, 0.64, 0, 1.15, 63.68, 0, 1, false);
+  pushBox('safety', 0.72, 0.16, 0.64, 0, 1.15, 64.32, 0, 1, false);
   addLamp(-4.8, 4.05, 63.2, 'amber', { intensity: 3.2, dist: 12, halo: 1.3 }); addLamp(4.8, 4.05, 63.2, 'amber', { intensity: 3.2, dist: 12, halo: 1.3 });
+  // 双门门楣节点标识灯：左青（普通节点）/ 右暖橙（浓雾异常）
+  pushBox('lampCyan', 1.35, 0.10, 0.08, -2.18, 4.96, 63.62, 0, 1, false);
+  pushBox('lampAmber', 1.35, 0.10, 0.08, 2.18, 4.96, 63.62, 0, 1, false);
+  addHalo(-2.18, 4.96, 63.6, 'cyan', 1.35); addHalo(2.18, 4.96, 63.6, 'warm', 1.35);
 
   // ---------- 8. 随机模块 A/B/C/D：每个 58×80m（较 68.5 面积扩大 3 倍以上） ----------
   const MOD_COLORS = ['containerBlue', 'containerGrey', 'containerGreen', 'containerOchre', 'containerRed'];
@@ -721,7 +857,7 @@ export async function buildAct1World(renderer, scene, opts = {}) {
     { x: -4.52, z: 281.0 }, { x: -4.52, z: 288.2 }, { x: -4.52, z: 295.4 }, { x: -4.52, z: 303.2 },
   ], { benchZ: 284.6, crateZ: 309.2, deco: { benches: [278.3, 312.2], lockers: [276.2, 317.2], ropes: [305.3], toolboxes: [291.8] } });
 
-  // ---------- 11. 双分支 100m：左「暗潮岩道」洞穴礁柱推进 / 右「废弃港务办公区」单侧海崖 + 半岩洞穹顶 + 对岸高台 ----------
+  // ---------- 11. 双分支 100m：左「蚀锈号 · 搁浅游轮」港务码头 + 搁浅游轮舷窗对射 / 右「废弃港务办公区」单侧海崖 + 半岩洞穹顶 + 对岸高台 ----------
   // 入口/出口立面统一在 z=320 / z=420 留门洞
   wallH(-34, -4.6, 320, 'wall', 5.6, 0.55, 'branch_south_L'); wallH(-0.8, 0.8, 320, 'wall', 5.6, 0.55, 'branch_south_mid'); wallH(4.6, 10.6, 320, 'rock', 3.0, 0.55, 'branch_south_R', { mapKind: 'ruin' }); // 压低入口东段，2号走廊海侧可望见灯塔
   wallH(-34, -4.6, 420, 'wall', 5.6, 0.55, 'branch_north_L'); wallH(-0.8, 0.8, 420, 'wall', 5.6, 0.55, 'branch_north_mid'); wallH(4.6, 10.6, 420, 'rock', 3.0, 0.55, 'branch_north_R', { mapKind: 'ruin' });
@@ -732,39 +868,209 @@ export async function buildAct1World(renderer, scene, opts = {}) {
   gateMake('gate_branch_exit_left', -4.6, -0.8, 419.75, 420.25, { height: 3.9 });
   gateMake('gate_branch_exit_right', 0.8, 4.6, 419.75, 420.25, { height: 3.9 });
 
-  // —— 左：暗潮岩道（100m 海蚀岩洞：岩壁/礁石柱包裹，高密度压进战斗）——
-  groundSlab(-34, -0.8, 320, 420, 'road', 0);
-  wallV(-34, 320, 420, 'wall', 5.9, 0.55, 'cave_west_wall');
-  for (let z = 323; z < 419; z += 6.5) pushBox('rock', 0.82, 5.0 + (Math.round(z) % 3) * 0.22, 6.1, -1.25, 3.2, z, 0.03, 2.6); // 东侧岩壁贴饰（不共面、不重复碰撞）
-  // 洞穴岩顶：分片交叠岩板 + 两侧垂挂岩檐/钟乳碎块（无任何工业铁皮顶/钢梁）
-  for (let i = 0; i < 13; i++) {
-    const z = 324.5 + i * 7.9;
-    pushBox('rock', 30.4 + (i % 3) * 0.9, 0.95 + (i % 2) * 0.22, 8.7, -17.4 + (i % 2 ? 0.7 : -0.5), 6.16 + (i % 3) * 0.16, z, i % 2 ? 0.05 : -0.04, 2.8);
-    pushBox('rock', 3.2, 1.45, 5.4, -32.1, 4.92 + (i % 2) * 0.16, z + 0.5, 0.08, 2.6);
-    pushBox('rock', 2.3, 1.25, 5.0, -2.3, 5.02, z - 0.4, -0.06, 2.6);
-    if (i % 2 === 0) pushBox('rock', 1.25, 2.0, 1.45, -28.4 - (i % 3) * 0.9, 4.72, z + 1.5, 0.28, 2.2);
-    if (i % 3 === 1) pushBox('rock', 1.35, 1.85, 1.35, -7.6 + (i % 2) * 1.1, 4.78, z - 1.2, 0.24, 2.2);
+  // —— 左：蚀锈号 · 搁浅游轮（100m 废弃港务码头 + 搁浅游轮甲板/上层建筑；中下层舷窗内探头敌人隔距对射）——
+  groundSlab(-34, -0.8, 320, 420, 'pierFloor', 0);
+  // 西侧低矮防波堤（不再封成洞穴；游轮上层建筑/烟囱直接压在灰蓝天空下）
+  wallV(-34, 320, 420, 'wallDark', 2.55, 0.55, 'shipyard_west_quay');
+  pushBox('steelDark', 0.66, 0.14, 100.0, -34, 2.62, 370, 0, 2, false);
+  for (let z = 324; z < 418; z += 8.0) {
+    pushBox('contact', 0.42, 0.03, 0.42, -33.55, 2.685, z, 0, 3, false);
+    pushBox('steelDark', 0.28, 0.46, 0.28, -33.55, 2.92, z, 0, 2, false);
   }
-  roofBox('branch_left_cave', -33.7, -0.9, 320.4, 419.6);
-  // 礁石柱掩体（落地 + 接触底座，全静态合批）
-  const cavePillars = [
-    [-28.8, 338, 3.0, 4.6, 3.0, 0.30], [-6.4, 345, 2.7, 4.9, 2.9, -0.25], [-20.8, 353, 3.1, 5.0, 3.2, 0.40],
-    [-11.8, 362, 2.7, 4.5, 2.9, -0.32], [-28.6, 374, 3.0, 4.8, 3.1, 0.20], [-5.4, 380, 2.7, 4.7, 3.0, -0.28],
-    [-19.2, 389, 3.2, 5.1, 3.3, 0.42], [-26.8, 401, 2.8, 4.6, 3.0, -0.18], [-9.2, 407, 2.9, 4.8, 3.1, 0.34], [-15.4, 415, 2.6, 4.5, 2.8, -0.22],
-  ];
-  for (const [x, z, w, h, d, ry] of cavePillars) solidBox('rock', w, h, d, x, 0, z, { ry, tag: 'reef_pillar', mapKind: 'ruin' });
-  // 交错掩体（混凝土隔离墩 + 集装箱 + 木箱，保持高密度推进掩体线）
-  for (let i = 0; i < 6; i++) {
-    const z = 333 + i * 14.0; const cx = -17.4 + (i % 2 ? 7.0 : -7.0);
-    barrier(cx, z, 5.8, 0.85, 0, 1.22); barrier(cx + (i % 2 ? -10.5 : 10.2), z + 3.6, 4.6, 0.85, 0, 1.22);
-    if (i % 3 === 1) container(-29.2, z + 4.2, 0, i, 0, 0, 6.8); if (i % 3 === 2) container(-5.2, z - 3.6, 0, i + 2, 0, 0, 6.8);
-    if (i % 2 === 0) { crate(cx - 3.8, z + 4.4, 1.4, 0.2); crate(cx + 3.4, z - 2.0, 1.25, -0.15); }
+  // 码头地面标线 / 排水槽 / 泊位编号块
+  pushBox('safety', 0.22, 0.012, 96.0, -10.85, 0.013, 370.0, 0, 1, false);
+  for (let z = 324; z < 418; z += 6.0) pushBox('contact', 0.14, 0.014, 0.55, -11.15, 0.014, z, 0, 3, false);
+  for (let z = 330; z < 416; z += 14.0) {
+    pushBox('safety', 0.85, 0.012, 0.22, -9.9, 0.013, z, 0, 1, false);
+    pushBox('safety', 0.22, 0.012, 0.85, -9.62, 0.013, z + 0.32, 0, 1, false);
   }
-  addPuddle(-22.0, 358, 9.0, 4.0, 0.15); addPuddle(-11.0, 395, 8.0, 3.6, -0.1);
-  // 洞穴暖灯：吊杆固定到岩顶（无悬空灯）
-  for (const [x, z, k] of [[-25.5, 331, 'warm'], [-9.0, 341, 'amber'], [-24.0, 355, 'warm'], [-11.0, 366, 'cool'], [-27.0, 379, 'warm'], [-8.0, 390, 'amber'], [-23.0, 402, 'warm'], [-11.5, 412, 'warm']]) {
-    addLamp(x, 4.28, z, k, { mount: 'ceiling', ceilingY: 5.72, intensity: k === 'cool' ? 3.6 : 4.4, dist: 18, halo: 1.85 });
+  // 局部合批小工具：圆柱/斜置构件（全部并入静态合批，0 额外 draw call）
+  const pushCyl = (key, rTop, rBot, h, x, y, z, axis = 'x', seg = 10) => {
+    const g = new THREE.CylinderGeometry(rTop, rBot, h, seg);
+    if (axis === 'x') g.rotateZ(Math.PI / 2); else if (axis === 'z') g.rotateX(Math.PI / 2);
+    g.translate(x, y, z); pushBatchGeo(key, g);
+  };
+  const pushRotBox = (key, w, h, d, x, y, z, rx = 0, ry = 0, rz = 0) => {
+    const g = new THREE.BoxGeometry(w, h, d); if (rx) g.rotateX(rx); if (ry) g.rotateY(ry); if (rz) g.rotateZ(rz); g.translate(x, y, z); pushBatchGeo(key, g);
+  };
+  const pushTiltCyl = (key, rTop, rBot, h, x, y, z, rz = 0, rx = 0, seg = 12) => {
+    const g = new THREE.CylinderGeometry(rTop, rBot, h, seg); if (rx) g.rotateX(rx); if (rz) g.rotateZ(rz); g.translate(x, y, z); pushBatchGeo(key, g);
+  };
+
+  // 船体主尺度：宽 20.15m、长 88m；东舷外表面 x=-12.35，东侧留约 11.5m 码头步道
+  const SHIP = { x0: -32.5, x1: -12.35, z0: 328, z1: 416, deckY: 3.15 };
+  // 船壳低位碰撞带：挡住玩家进入船体，但子弹在窗口高度（y>1.2）可以真实穿过舷窗命中敌人
+  addCol(SHIP.x0, SHIP.x1, SHIP.z0, SHIP.z1, 0, 1.20, 'cruise_hull', 'prop', true);
+  // 船壳西侧 / 船尾 / 船首（封闭剪影，靠外海一侧）
+  pushBox('shipHull', 0.50, 3.05, 88.0, -32.25, 1.525, 372.0, 0, 2.4);
+  pushBox('shipTeal', 0.54, 0.26, 88.0, -32.25, 0.86, 372.0, 0, 2.2, false);
+  pushBox('shipHull', 20.0, 3.05, 0.50, -22.5, 1.525, 328.25, 0, 2.4);
+  // 船首收窄（仍在 z<420 北墙以内）
+  pushBox('shipHull', 17.2, 3.05, 11.0, -23.1, 1.525, 410.6, 0, 2.4);
+  pushBox('shipHull', 13.6, 2.75, 5.2, -22.6, 1.375, 416.6, 0, 2.4);
+  pushBox('shipHull', 8.2, 2.20, 3.0, -21.6, 1.10, 419.2, 0, 2.4);
+  pushBox('shipTeal', 17.2, 0.20, 11.0, -23.1, 0.88, 410.6, 0, 2.2, false);
+  pushBox('shipTeal', 13.6, 0.20, 5.2, -22.6, 0.86, 416.6, 0, 2.2, false);
+  // 船尾圆弧收窄（船尾楼外的小平台）
+  pushBox('shipHull', 17.6, 3.05, 3.6, -23.2, 1.525, 326.2, 0, 2.4);
+  pushBox('shipHull', 12.4, 2.70, 2.4, -22.8, 1.35, 324.2, 0, 2.4);
+  // 东舷窗墙：下带 y0..1.20 / 窗洞 y1.20..2.75 / 上带 y2.75..3.05，20 个 4.2m 开间
+  pushBox('shipHull', 0.52, 1.20, 84.0, -12.6, 0.60, 372.0, 0, 2.4);
+  pushBox('shipHull', 0.56, 0.30, 84.0, -12.6, 2.90, 372.0, 0, 2.4);
+  addCol(-12.88, -12.32, 330.0, 414.0, 2.75, 3.05, 'cruise_hull_band', 'prop', false);
+  pushBox('shipTeal', 0.06, 0.22, 84.0, -12.32, 1.07, 372.0, 0, 2.2, false);
+  pushBox('shipTrim', 0.05, 0.10, 84.0, -12.30, 2.97, 372.0, 0, 2.0, false);
+  // 船壳内部暗背景（在舷窗敌人身后，真实开窗不封死）
+  pushBox('wallDark', 0.22, 2.0, 84.0, -15.0, 2.05, 372.0, 0, 2.4, false);
+  for (let i = 0; i <= 20; i++) {
+    const zb = 330.0 + i * 4.2;
+    pushBox('shipHull', 0.56, 1.55, 0.90, -12.6, 1.975, zb, 0, 2.2);
+    addCol(-12.88, -12.32, zb - 0.45, zb + 0.45, 1.20, 2.75, 'cruise_window_pillar', 'prop', false);
   }
+  // 下舷窗上的圆形舷窗灯/暗窗（每开间一枚，暖灯少量点亮）
+  for (let i = 0; i < 20; i++) {
+    const zc = 332.1 + i * 4.2;
+    pushCyl('steelDark', 0.215, 0.215, 0.06, -12.315, 0.62, zc, 'x', 10);
+    const lit = (i % 5 === 1 || i % 5 === 3);
+    pushCyl(lit ? 'porthole' : 'contact', 0.155, 0.155, 0.075, -12.285, 0.62, zc, 'x', 10);
+  }
+  // 主甲板 / 船舷压顶（y=3.15 甲板面）
+  pushBox('shipTeal', 20.15, 0.12, 86.0, -22.425, 3.09, 372.0, 0, 2.4);
+  pushBox('shipTrim', 0.16, 0.18, 86.0, -12.36, 3.20, 372.0, 0, 2.0, false);
+  pushBox('shipTrim', 0.14, 0.16, 86.0, -32.44, 3.19, 372.0, 0, 2.0, false);
+  // 主甲板东侧外廊护栏（下甲板外廊，不挡上层舷窗）
+  for (let z = 330.5; z <= 413.5; z += 3.6) pushBox('shipTrim', 0.07, 0.95, 0.07, -12.58, 3.62, z, 0, 2, false);
+  pushBox('shipTrim', 0.08, 0.07, 84.0, -12.58, 4.09, 372.0, 0, 2, false);
+  pushBox('steelDark', 0.055, 0.055, 84.0, -12.58, 3.66, 372.0, 0, 2, false);
+
+  // 上层建筑：白色海损楼体 + 东侧中排窗洞（y3.65..5.20，14 个 4.2m 开间）
+  const SUP = { x0: -31.2, x1: -14.2, z0: 343, z1: 402, y0: 3.15, y1: 5.70 };
+  pushBox('shipWhite', 0.50, 2.55, 59.0, -30.95, 4.425, 372.5, 0, 2.6); // 西内壁
+  pushBox('shipWhite', 17.0, 0.20, 59.0, -22.7, 5.80, 372.5, 0, 2.6);  // 顶棚
+  pushBox('shipWhite', 17.0, 2.55, 0.50, -22.7, 4.425, 343.25, 0, 2.6); // 南端壁
+  pushBox('shipWhite', 17.0, 2.55, 0.50, -22.7, 4.425, 401.75, 0, 2.6); // 北端壁
+  pushBox('wallDark', 0.22, 2.05, 58.2, -17.65, 4.40, 372.5, 0, 2.6, false); // 窗后暗内舱
+  pushBox('shipWhite', 0.50, 0.50, 59.0, -14.45, 3.40, 372.5, 0, 2.6); // 东立面下带
+  pushBox('shipWhite', 0.50, 0.50, 59.0, -14.45, 5.45, 372.5, 0, 2.6); // 东立面上带
+  pushBox('shipTeal', 0.065, 0.16, 59.0, -14.18, 3.57, 372.5, 0, 2.2, false);
+  pushBox('shipTrim', 0.07, 0.10, 59.0, -14.16, 5.22, 372.5, 0, 2.0, false);
+  addCol(-14.72, -14.18, 343.0, 402.0, 3.15, 3.65, 'cruise_upper_band_low', 'prop', false);
+  addCol(-14.72, -14.18, 343.0, 402.0, 5.20, 5.70, 'cruise_upper_band_high', 'prop', false);
+  for (let i = 0; i <= 14; i++) {
+    const zb = 343.0 + i * 4.2;
+    pushBox('shipWhite', 0.52, 1.55, 0.90, -14.45, 4.425, zb, 0, 2.6);
+    addCol(-14.72, -14.18, zb - 0.45, zb + 0.45, 3.65, 5.20, 'cruise_upper_pillar', 'prop', false);
+  }
+  // 上层窗框压条（每开间上下沿）
+  for (let i = 0; i < 14; i++) {
+    const zc = 345.1 + i * 4.2;
+    pushBox('shipTrim', 0.12, 0.09, 3.34, -14.16, 3.69, zc, 0, 2.0, false);
+    pushBox('shipTrim', 0.12, 0.09, 3.34, -14.16, 5.16, zc, 0, 2.0, false);
+    if (i === 2 || i === 7) pushBox('contact', 0.06, 1.2, 0.50, -14.155, 4.42, zc + 0.95, 0, 2.4, false); // 破损垂落窗板
+  }
+  // 上层建筑屋顶栏杆
+  for (let z = 343.8; z <= 401.2; z += 3.6) pushBox('shipTrim', 0.07, 0.82, 0.07, -14.10, 6.31, z, 0, 2, false);
+  pushBox('shipTrim', 0.08, 0.07, 58.6, -14.10, 6.71, 372.5, 0, 2, false);
+  // 驾驶台（后缩一层）+ 深色窗带 + 桅杆/雷达
+  pushBox('shipWhite', 11.8, 1.90, 16.0, -22.9, 6.85, 390.0, 0, 2.6);
+  pushBox('shipTeal', 12.2, 0.16, 16.4, -22.9, 7.86, 390.0, 0, 2.2);
+  pushBox('contact', 0.08, 0.56, 10.4, -16.97, 7.18, 390.0, 0, 3.0, false);
+  for (let k = 0; k < 4; k++) pushBox('porthole', 0.05, 0.42, 1.55, -16.92, 7.18, 386.6 + k * 2.25, 0, 1, false);
+  pushBox('steelDark', 0.18, 3.10, 0.18, -23.0, 9.55, 390.0, 0, 2);
+  pushBox('steelDark', 1.65, 0.08, 0.08, -23.0, 10.25, 390.0, 0, 2);
+  pushBox('steelDark', 0.08, 0.08, 1.0, -23.0, 10.65, 390.0, 0, 2);
+  pushCyl('steelDark', 0.74, 0.74, 0.16, -23.0, 10.98, 390.0, 'z', 12);
+  pushBox('lampRed', 0.16, 0.16, 0.16, -23.0, 11.42, 390.0, 0, 1, false); addHalo(-23.0, 11.45, 390.0, 'red', 1.45);
+  // 烟囱（倾斜海损感）
+  pushTiltCyl('shipHull', 0.66, 0.96, 4.4, -25.4, 8.05, 363.0, 0.16, 0, 12);
+  pushTiltCyl('shipTeal', 0.69, 0.79, 0.75, -25.02, 9.72, 363.0, 0.16, 0, 12);
+  pushTiltCyl('contact', 0.56, 0.62, 0.24, -24.68, 10.13, 363.0, 0.16, 0, 12);
+  // 救生艇（两艘倒扣在艇架上）
+  for (const [bz, tag] of [[354.8, 'a'], [373.6, 'b']]) {
+    pushBox('containerOchre', 2.1, 0.72, 5.8, -20.2, 6.30, bz, 0, 2.2);
+    pushBox('containerOchre', 1.55, 0.42, 4.6, -20.2, 6.84, bz, 0, 2.2);
+    pushBox('shipTrim', 0.12, 0.10, 5.9, -20.2, 6.66, bz, 0, 2, false);
+    for (const dz of [-2.0, 2.0]) {
+      pushBox('steelDark', 0.14, 2.05, 0.14, -18.95, 6.88, bz + dz, 0, 2);
+      pushBox('steelDark', 0.65, 0.12, 0.12, -19.22, 7.90, bz + dz, 0, 2);
+      pushBox('steelDark', 0.10, 1.25, 0.10, -19.45, 7.30, bz + dz, 0, 2);
+    }
+  }
+  // 上层建筑侧面挂载救生圈 / 消防栓
+  for (const zr of [359.2, 376.6, 394.0]) {
+    pushBox('containerOchre', 0.09, 0.58, 0.58, -14.13, 4.95, zr, 0, 1, false);
+    pushBox('contact', 0.10, 0.28, 0.28, -14.08, 4.95, zr, 0, 2, false);
+  }
+
+  // 船尾甲板（z328..343，开阔船尾楼甲板）
+  for (let x = -31.6; x <= -13.2; x += 3.0) pushBox('shipTrim', 0.07, 0.92, 0.07, x, 3.61, 330.2, 0, 2, false);
+  pushBox('shipTrim', 18.6, 0.07, 0.08, -22.4, 4.07, 330.2, 0, 2, false);
+  for (let z = 331.0; z <= 341.5; z += 3.4) pushBox('shipTrim', 0.07, 0.92, 0.07, -13.0, 3.61, z, 0, 2, false);
+  pushBox('shipTrim', 0.08, 0.07, 11.6, -13.0, 4.07, 336.0, 0, 2, false);
+  pushBox('steelDark', 2.6, 0.95, 1.8, -28.2, 3.63, 334.0, 0, 2);
+  pushCyl('steelDark', 0.55, 0.55, 0.18, -28.2, 4.24, 334.0, 'z', 10);
+  pushBox('containerGrey', 2.2, 1.1, 2.2, -29.0, 3.70, 340.0, 0, 2.2);
+  pushBox('wood', 1.4, 0.75, 1.0, -15.2, 3.53, 340.6, 0.12, 1.8);
+  // 船首甲板（z402..414，露天前甲板）
+  for (let x = -29.5; x <= -14.2; x += 3.0) {
+    pushBox('shipTrim', 0.07, 0.95, 0.07, x, 3.62, 412.8, 0, 2, false);
+    pushBox('shipTrim', 0.08, 0.07, 0.08, x, 4.09, 412.8, 0, 2, false);
+  }
+  pushBox('shipTrim', 15.8, 0.07, 0.08, -21.85, 4.09, 412.8, 0, 2, false);
+  for (let z = 403.4; z <= 412.4; z += 3.0) pushBox('shipTrim', 0.07, 0.95, 0.07, -14.25, 3.62, z, 0, 2, false);
+  pushBox('shipTrim', 0.08, 0.07, 9.4, -14.25, 4.09, 408.0, 0, 2, false);
+  pushBox('steelDark', 2.4, 0.85, 1.8, -27.0, 3.58, 409.4, 0, 2);
+  pushCyl('steelDark', 0.48, 0.48, 0.16, -27.0, 4.12, 409.4, 'z', 10);
+  pushBox('containerGrey', 2.0, 1.0, 2.0, -29.2, 3.65, 404.6, 0, 2.2);
+  // 船首锚链孔与系缆桩
+  pushCyl('contact', 0.26, 0.26, 0.10, -21.0, 2.20, 421.4, 'z', 10);
+  for (const [bx, bz] of [[-17.0, 415.4], [-25.5, 415.4]]) pushBox('steelDark', 0.28, 0.55, 0.28, bx, 3.42, bz, 0, 2);
+
+  // 靠泊码头：断裂舷梯（贴船边，不挡主步道）
+  pushRotBox('shipTrim', 0.58, 0.12, 5.0, -11.95, 1.95, 338.0, 0.08, 0, -0.15);
+  pushBox('steelDark', 0.07, 0.7, 0.07, -11.62, 2.55, 337.2, 0, 2, false);
+  pushBox('steelDark', 0.07, 0.7, 0.07, -11.62, 2.55, 338.8, 0, 2, false);
+  pushBox('safety', 0.06, 0.06, 2.0, -11.62, 2.92, 338.0, 0, 1, false);
+  // 码头系缆桩 + 缆绳（不增碰撞，贴船边）
+  for (let z = 334; z <= 414; z += 10.0) {
+    pushBox('contact', 0.38, 0.03, 0.38, -11.5, 0.015, z, 0, 3, false);
+    pushBox('steelDark', 0.26, 0.48, 0.26, -11.5, 0.27, z, 0, 2);
+    pushBox('steelDark', 0.38, 0.09, 0.38, -11.5, 0.50, z, 0, 2, false);
+  }
+  for (const [z0, z1] of [[334, 344], [364, 374], [394, 404]]) {
+    pushRotBox('wood', 0.055, 0.055, 10.3, -11.46, 0.30, (z0 + z1) / 2, 0, 0, 0.03);
+  }
+  // 码头补给 / 旅客遗落物小摆件（沿东侧隔墙与掩体线分布）
+  const dockLockerZ = [348.5, 372.5, 406.0];
+  dockLockerZ.forEach((z, i) => {
+    solidBox(i % 2 ? 'containerGrey' : 'steelDark', 0.66, 1.78, 1.15, -1.72, 0, z, { tag: 'dock_locker', mapKind: 'prop' });
+    pushBox('safety', 0.035, 0.10, 0.24, -1.375, 1.36, z - 0.25, 0, 1, false);
+    pushBox('safety', 0.035, 0.10, 0.24, -1.375, 1.36, z + 0.25, 0, 1, false);
+  });
+  for (const [z, ry] of [[335.2, 0.04], [359.0, -0.05], [388.0, 0.06], [411.0, -0.04]]) {
+    // 长椅（靠东墙）
+    pushBox('contact', 0.72, 0.035, 2.3, -2.05, 0.018, z, ry, 3, false);
+    pushBox('wood', 0.64, 0.09, 2.2, -2.05, 0.48, z, ry, 1.8);
+    pushBox('wood', 0.10, 0.56, 2.2, -1.78, 0.86, z, ry, 1.8);
+    for (const dz of [-0.82, 0.82]) pushBox('steelDark', 0.08, 0.46, 0.08, -2.05, 0.25, z + dz, ry, 2);
+    addCol(-2.42, -1.68, z - 1.15, z + 1.15, 0, 0.95, 'dock_bench', 'prop', false);
+  }
+  // 旅客行李箱 / 木箱（长椅旁与掩体后，少量碰撞体）
+  for (const [x, z, w, h, d, key, ry] of [[-3.15, 341.2, 1.15, 0.62, 0.72, 'wood', 0.18], [-3.25, 377.0, 1.20, 0.60, 0.74, 'containerGrey', -0.14], [-8.95, 367.8, 1.05, 0.58, 0.68, 'wood', 0.25], [-9.05, 397.6, 1.15, 0.66, 0.72, 'containerOchre', -0.2]]) {
+    solidBox(key, w, h, d, x, 0, z, { ry, tag: 'passenger_trunk', mapKind: 'prop' });
+    pushBox('steelDark', 0.08, 0.08, d + 0.06, x, h + 0.045, z, ry, 2, false);
+  }
+  for (let i = 0; i < 3; i++) { const z = 333.5 + i * 14.2 + (i % 2) * 2.2; const cx = -6.2 - (i % 2) * 0.9; barrier(cx, z, 3.5, 0.74, 0, 1.16); crate(cx + (i % 2 ? -2.5 : 2.35), z + 1.2, 1.05, 0.18); }
+  crate(-7.4, 405.0, 1.15, -0.12); crate(-8.55, 405.35, 0.9, 0.22); crate(-7.95, 345.0, 1.0, 0.28);
+  // 码头积水（旧版水坑材质 + 涟漪效果继续复用）
+  addPuddle(-8.0, 354.5, 7.4, 3.4, 0.14); addPuddle(-7.1, 389.0, 8.0, 3.8, -0.12); addPuddle(-9.0, 334.5, 6.4, 3.0, 0.08);
+  // 码头/船体灯光（全部有实体支撑：落地灯杆或贴船壁支架）
+  addLamp(-10.7, 3.65, 336.0, 'warm', { intensity: 3.5, dist: 16, halo: 1.7 });
+  addLamp(-10.7, 3.65, 372.0, 'warm', { intensity: 3.6, dist: 16, halo: 1.7 });
+  addLamp(-10.7, 3.65, 408.0, 'warm', { intensity: 3.4, dist: 16, halo: 1.7 });
+  addLamp(-11.95, 3.92, 356.0, 'cool', { mount: 'wall', wallX: -12.35, intensity: 3.7, dist: 16, halo: 1.55 });
+  addLamp(-11.95, 3.92, 386.0, 'cool', { mount: 'wall', wallX: -12.35, intensity: 3.7, dist: 16, halo: 1.55 });
+  addLamp(-15.0, 4.70, 372.0, 'warm', { mount: 'wall', wallX: -17.54, intensity: 3.2, dist: 15, halo: 1.5 });
 
   // —— 右：废弃港务办公区（临海港务办公/档案长廊：矮隔断、破损档案柜、微弱闪烁顶灯、临海破窗；保留无护栏坠崖回 2 号走廊）——
   const RIGHT_CLIFF = { edgeX: 10.6, z0: 320, z1: 420, platform: { x0: 52, x1: 62, z0: 328, z1: 412, topY: 3.2 } };
@@ -1015,7 +1321,7 @@ export async function buildAct1World(renderer, scene, opts = {}) {
     { id: 'enc_checkpoint', title: '南部检查站', trigger: { x0: -12.5, x1: 12.5, z0: 26.0, z1: 29.2 },
       walkableBounds: { x0: -25.5, x1: 25.5, z0: 24.6, z1: 63.4 },
       spawnZones: [{ x0: -20, x1: 20, z0: 32, z1: 60 }],
-      waves: [W(['walker', 'walker', 'runner', 'walker', 'runner']), W(['walker', 'runner', 'hazmat', 'walker', 'spitter', 'runner'])], gateId: 'gate_checkpoint', gateIds: ['gate_checkpoint'], style: 'checkpoint-2w' },
+      waves: [W(['walker', 'walker', 'runner', 'walker', 'runner']), W(['walker', 'runner', 'hazmat', 'walker', 'spitter', 'runner'])], gateId: 'gate_rg_node_L', gateIds: ['gate_rg_node_L', 'gate_rg_node_R'], style: 'checkpoint-2w' },
     { id: 'enc_mod1', title: `${seg1.moduleId} · ${seg1.name}`, trigger: { x0: -26, x1: 26, z0: seg1.startZ + 2.0, z1: seg1.startZ + 4.2 },
       walkableBounds: { x0: -28.5, x1: 28.5, z0: seg1.startZ + 0.6, z1: seg1.endZ - 0.6 },
       spawnZones: [{ x0: -26, x1: 26, z0: seg1.startZ + 5, z1: seg1.endZ - 4 }],
@@ -1028,10 +1334,33 @@ export async function buildAct1World(renderer, scene, opts = {}) {
       walkableBounds: { x0: -11.4, x1: 11.4, z0: 238.8, z1: 263.2 },
       spawnZones: [{ x0: -9.0, x1: 9.0, z0: 243.0, z1: 260.8 }],
       waves: [W(['hazmat', 'runner', 'spitter', 'sentinel', 'walker', 'hazmat']), W(['panzer', 'sentinel', 'hazmat', 'runner', 'spitter', 'hazmat'])], gateId: 'gate_tide', gateIds: ['gate_tide_exit', 'gate_tide'], style: 'warehouse-2w-inside', requiresChest: true },
-    { id: 'enc_branch_left', branchSide: 'left', title: '暗潮岩道', trigger: { x0: -32, x1: -1.4, z0: 322.0, z1: 325.4 },
+    { id: 'enc_branch_left', branchSide: 'left', title: '蚀锈号 · 搁浅游轮', trigger: { x0: -32, x1: -1.4, z0: 322.0, z1: 325.4 },
       walkableBounds: { x0: -33.3, x1: -1.2, z0: 320.7, z1: 419.4 },
-      spawnZones: [{ x0: -31.0, x1: -3.0, z0: 331, z1: 416 }],
-      waves: [W(['runner', 'runner', 'walker', 'hazmat', 'runner', 'spitter', 'walker', 'runner']), W(['panzer', 'runner', 'hazmat', 'runner', 'walker', 'spitter', 'hazmat', 'runner']), W(['panzer', 'panzer', 'hazmat', 'runner', 'runner', 'sentinel', 'walker', 'runner'])], gateId: 'gate_branch_exit_left', gateIds: ['gate_branch_exit_left'], style: 'undertow-cave-3w-24' },
+      spawnZones: [{ x0: -10.4, x1: -3.1, z0: 331, z1: 415 }],
+      waves: [
+        W([
+          { type: 'sentinel', at: { x: -13.10, z: 348.9, y: 0.78 }, porthole: true, holdX: 0.65, holdZ: 1.3 },
+          { type: 'spitter', at: { x: -13.10, z: 369.9, y: 0.78 }, porthole: true, holdX: 0.65, holdZ: 1.3 },
+          { type: 'sentinel', at: { x: -15.25, z: 349.3, y: 3.25 }, porthole: true, upper: true, holdX: 0.55, holdZ: 1.3 },
+          'runner', 'runner', 'walker', 'hazmat', 'runner',
+        ]),
+        W([
+          { type: 'spitter', at: { x: -13.10, z: 390.9, y: 0.78 }, porthole: true, holdX: 0.65, holdZ: 1.3 },
+          { type: 'spitter', at: { x: -13.10, z: 407.7, y: 0.78 }, porthole: true, holdX: 0.65, holdZ: 1.3 },
+          { type: 'sentinel', at: { x: -15.25, z: 370.3, y: 3.25 }, porthole: true, upper: true, holdX: 0.55, holdZ: 1.3 },
+          { type: 'sentinel', at: { x: -15.25, z: 387.1, y: 3.25 }, porthole: true, upper: true, holdX: 0.55, holdZ: 1.3 },
+          { type: 'panzer', at: { x: -17.5, z: 408.0, y: 3.22 }, deck: true, holdX: 2.2, holdZ: 2.6 },
+          'runner', 'hazmat', 'walker',
+        ]),
+        W([
+          { type: 'spitter', at: { x: -13.10, z: 353.1, y: 0.78 }, porthole: true, holdX: 0.65, holdZ: 1.3 },
+          { type: 'sentinel', at: { x: -15.25, z: 395.5, y: 3.25 }, porthole: true, upper: true, holdX: 0.55, holdZ: 1.3 },
+          { type: 'panzer', at: { x: -18.0, z: 332.8, y: 3.22 }, deck: true, holdX: 2.2, holdZ: 2.6 },
+          { type: 'sentinel', at: { x: -22.0, z: 334.2, y: 3.22 }, deck: true, holdX: 2.2, holdZ: 2.6 },
+          { type: 'panzer', at: { x: -20.5, z: 412.2, y: 3.22 }, deck: true, holdX: 2.0, holdZ: 2.2 },
+          'runner', 'hazmat', 'runner',
+        ]),
+      ], gateId: 'gate_branch_exit_left', gateIds: ['gate_branch_exit_left'], style: 'derelict-liner-portholes-deck-3w-24' },
     { id: 'enc_branch_right', branchSide: 'right', title: '废弃港务办公区', trigger: { x0: 1.4, x1: 10.2, z0: 322.0, z1: 325.4 },
       walkableBounds: { x0: 1.0, x1: 61.5, z0: 320.5, z1: 419.7 },
       walkableRects: [
@@ -1058,10 +1387,11 @@ export async function buildAct1World(renderer, scene, opts = {}) {
   const corridor1Meta = { x0: -4.65, x1: 4.65, z0: 0.3, z1: 23.7, length: 24, template: 'single-wall-seaside-shelter-v2', solidSide: 'W', openSeaSide: 'E' };
   const corridor2Meta = { x0: -4.65, x1: 4.65, z0: 274.3, z1: 319.7, length: 46, template: 'single-wall-seaside-shelter-v2', solidSide: 'W', openSeaSide: 'E' };
   const meta = {
-    mode: 'act1', title: 'BUILD 68.5 · 第一幕 潮蚀防线', seed: layout.seed, layout,
+    mode: 'act1', title: 'BUILD 68.6 · 第一幕 潮蚀防线', seed: layout.seed, layout,
     corridorTemplate: 'single-wall-seaside-shelter-v2',
     abyssRespawn: { x: 0, y: 0.05, z: 276.2, yaw: Math.PI },
     branchChoice: null, branchChosenAt: null, branchLengths: { left: 100, right: 100 },
+    runGraph: { prototype: 'run_graph_v1', version: '68.6', graphId: 'act1_nodegraph_v1_686', selectedDoor: null, selectedNode: null, currentNode: null, visitedNodes: [], skippedNodes: [], activeModifiers: [], fogActive: false, fogApplyCount: 0, fogTickCalls: 0, fogDisposeCount: 0, nodeTitles: { mod1: `${seg1.moduleId} · ${seg1.name}`, mod2: `${seg2.moduleId} · ${seg2.name}` }, edgeLabels: { left: 'mod1', right: 'mod2' } },
     encounters, corridorResupplied: false, visitedVisits: {}, clearedEncounters: {},
     chest: { x: chestState.x, z: chestState.z, r: 1.9, opened: false, emberDrops: 4, grantedWeapon: 'vx47', rogueChoice: true,
       tempBuff: { id: 'tide_overcharge', name: '潮汐过载 [原型]', dmgMul: 1.18, duration: 45, label: '临时强化原型' } },
@@ -1177,6 +1507,7 @@ export async function buildAct1World(renderer, scene, opts = {}) {
     if (chestRefs.innerGlow) chestRefs.innerGlow.visible = false;
     if (chestRefs.halo) chestRefs.halo.visible = true;
     meta.branchChoice = null; meta.branchChosenAt = null; meta.corridorResupplied = false; meta.visitedVisits = {}; meta.clearedEncounters = {};
+    if (meta.runGraph) { meta.runGraph.selectedDoor = null; meta.runGraph.selectedNode = null; meta.runGraph.currentNode = null; meta.runGraph.visitedNodes = []; meta.runGraph.skippedNodes = []; meta.runGraph.activeModifiers = []; meta.runGraph.fogActive = false; meta.runGraph.fogApplyCount = 0; meta.runGraph.fogTickCalls = 0; meta.runGraph.fogDisposeCount = 0; }
     meta.chest.opened = false; meta.sniperAmmo.claimed = false;
     for (const s of stations) s.used = false;
     for (const enc of encounters) { enc.state = 'idle'; enc.spawned = 0; enc.remainingToSpawn = 0; enc.cleared = false; enc.waveIndex = -1; enc.waveList = []; enc.waveGap = 0; enc.aliveCount = 0; enc.pendingChest = false; }
@@ -1201,19 +1532,24 @@ export async function buildAct1World(renderer, scene, opts = {}) {
       if (z < 224) return { id: 'mod2', name: `${seg2.moduleId} · ${seg2.name}` };
       if (z < 274) return { id: 'tide03', name: 'TIDE·03 号仓' };
       if (z < 320) return { id: 'corridor2', name: '2号防雨补给走廊' };
-      if (z < 420) return (meta.branchChoice === 'right' || (!meta.branchChoice && x > 0)) ? { id: 'branch_right', name: '废弃港务办公区' } : { id: 'branch_left', name: '暗潮岩道' };
+      if (z < 420) return (meta.branchChoice === 'right' || (!meta.branchChoice && x > 0)) ? { id: 'branch_right', name: '废弃港务办公区' } : { id: 'branch_left', name: '蚀锈号 · 搁浅游轮' };
       if (z < 452) return { id: 'merge', name: '汇合口 · 精英守门员' };
       return { id: 'pier', name: '北部外闸门码头' };
     },
     isCorridor(x, z) { return pointInRect(x, z, corridor1Meta, 0) || pointInRect(x, z, corridor2Meta, 0); },
-    // BUILD 68.5：废弃港务办公区东侧无护栏悬崖 —— 越出办公区东缘即坠入海峡（由 main.js 触发 0.6s 黑屏回 2 号走廊入口）
-    isAbyssAt(x, z) {
-      if (!(z > 320.15 && z < 419.9)) return false;
-      if (x <= RIGHT_CLIFF.edgeX + 0.02) return false;
-      const sp = RIGHT_CLIFF.platform;
-      if (x >= sp.x0 && x <= sp.x1 && z >= sp.z0 && z <= sp.z1) return false;
-      return x < 120;
+    // BUILD 68.6：全球陆地蒙版 —— 玩家离开任何合法陆地/码头/平台即落入海面（黑屏回 2 号走廊入口并保留当前血量）
+    // 覆盖：1/2 号走廊、检查站、mod1/mod2、TIDE、左右分支、汇合口、码头半圆广场与对岸高台；不再允许踩海面行走
+    isOnLand(x, z) {
+      const rects = [
+        [-5.2, 5.2, 0, 24], [-26, 26, 24, 64], [-29, 29, 64, 224], [-22, 22, 224, 274], [-5.2, 5.2, 274, 320],
+        [-34, -0.8, 320, 420], [0.8, 10.6, 320, 420], [RIGHT_CLIFF.platform.x0, RIGHT_CLIFF.platform.x1, RIGHT_CLIFF.platform.z0, RIGHT_CLIFF.platform.z1],
+        [-32, 32, 420, 452], [-48, 48, 452, 492],
+      ];
+      for (let i = 0; i < rects.length; i++) { const r = rects[i]; if (x >= r[0] && x <= r[1] && z >= r[2] && z <= r[3]) return true; }
+      if (z >= 492 && Math.hypot(x, z - 492) <= 47.8) return true; // 半圆码头广场（护栏内侧）
+      return false;
     },
+    isAbyssAt(x, z) { return !this.isOnLand(x, z); },
     abyssRespawn: { x: 0, y: 0.05, z: 276.2, yaw: Math.PI },
     isSafeZone(x, z) { return isSafe(x, z); },
     isRoofedAt, isSheltered(x, z) { return isRoofedAt(x, z); },
@@ -1232,6 +1568,7 @@ export async function buildAct1World(renderer, scene, opts = {}) {
     lampRefPos: lampDefs.slice(0, 8).map(d => [d.x, d.y, d.z]), lampDefs, triCount: 0, FOG_COLOR,
     menuPose: { pos: [-72, 21, 56], look: [0, 5, 320] },
     get gates() { return gates; }, openGate, lockGate, isGateOpen, selectBranch,
+    seaUniforms, seaMesh: sea, seaStyle: 'gerstner686', seaGeoInfo: { NX: SEA_NX, NZ: SEA_NZ, vertices: (SEA_NX + 1) * (SEA_NZ + 1), triangles: SEA_NX * SEA_NZ * 2, waveCount: 6, foam: true, shoreBand: true },
     get branchChoice() { return meta.branchChoice; },
     getNearbyStation(x, z) {
       let best = null, bd = 1e9;
@@ -1283,8 +1620,12 @@ export async function buildAct1World(renderer, scene, opts = {}) {
       for (const id in gates) { const g = gates[id]; if (g.openT !== g.targetOpen) { const dir = Math.sign(g.targetOpen - g.openT); g.openT = Math.min(1, Math.max(0, g.openT + dir * Math.min(Math.abs(g.targetOpen - g.openT), dt * 3.0))); applyGateVisual(g); } }
       // 宝箱开盖
       if (chestRefs.lidPivot && chestState.opened && chestRefs.openT < 1) { chestRefs.openT = Math.min(1, chestRefs.openT + dt * 2.6); const e = 1 - Math.pow(1 - chestRefs.openT, 3); chestRefs.lidPivot.rotation.x = -1.12 * e; if (chestRefs.innerGlow) chestRefs.innerGlow.visible = chestRefs.openT > 0.03; }
-      // BUILD 68.5：海面解析双层波纹（纯 uniform 时间驱动，无贴图采样）
-      if (M.sea && M.sea.userData && M.sea.userData.seaUniforms) { const su = M.sea.userData.seaUniforms; su.uTime.value = clock || 0; su.uCam.value.set(px, 1.65, pz); }
+      // BUILD 68.6：真 Gerstner 顶点波浪海面（时间/相机/动态雾密度同步；浓雾异常词条会直接改 scene.fog.density）
+      if (M.sea && M.sea.userData && M.sea.userData.seaUniforms) {
+        const su = M.sea.userData.seaUniforms;
+        su.uTime.value = clock || 0; su.uCam.value.set(px, 1.65, pz);
+        if (scene.fog) { su.uFogDensity.value = scene.fog.density; if (scene.fog.color && su.uFogColor) su.uFogColor.value.copy(scene.fog.color); }
+      }
       // 港务办公区顶灯管轻微闪烁（共享材质，一次赋值零额外开销）
       if (M.officeTube) { const ft = (clock || 0); M.officeTube.emissiveIntensity = 1.22 + 0.28 * Math.sin(ft * 7.3) * Math.sin(ft * 1.9 + 0.7) + (Math.sin(ft * 23.0) > 0.94 ? -0.5 : 0); }
       // 灯塔细光带缓慢扫射 + 灯芯呼吸
@@ -1306,9 +1647,10 @@ export async function buildAct1World(renderer, scene, opts = {}) {
         seed: meta.seed, modules: layout.moduleIds, routeLength: layout.routeLength, branchChoice: meta.branchChoice, branchLengths: meta.branchLengths,
         roofedBoxes: roofedBoxes.map(r => r.id), groundLayers: meta.groundLayers,
         chest: { x: meta.chest.x, z: meta.chest.z, opened: chestState.opened },
-        pier: meta.pier, lighthouse: meta.lighthouse, abyss: { edgeX: RIGHT_CLIFF.edgeX, respawn: meta.abyssRespawn, platform: RIGHT_CLIFF.platform }, rain: this._rainDebug,
+        pier: meta.pier, lighthouse: meta.lighthouse, abyss: { edgeX: RIGHT_CLIFF.edgeX, respawn: meta.abyssRespawn, platform: RIGHT_CLIFF.platform, globalLandMask: true, landCheckSample: { leftSea: this.isAbyssAt(-40, 370), rightSea: this.isAbyssAt(20, 370), pierCornerSea: this.isAbyssAt(47, 539), pierDiscLand: !this.isAbyssAt(0, 536), quayLand: !this.isAbyssAt(-8, 370) } }, rain: this._rainDebug,
+        sea: { style: 'gerstner686', shader: M.sea ? M.sea.name : null, mesh: sea.name, waveCount: 6, waves: [ { L: 38, A: 0.38, dir: [0.86, 0.51] }, { L: 24, A: 0.28, dir: [-0.58, 0.81] }, { L: 15.5, A: 0.20, dir: [0.62, -0.78] }, { L: 9.5, A: 0.14, dir: [-0.93, 0.36] }, { L: 5.8, A: 0.09, dir: [0.24, 0.97] }, { L: 3.6, A: 0.055, dir: [0.96, -0.28] } ], ampSum: 1.145, foam: true, shoreBand: true, shoreCoastlines: 10, vertexWaves: true, seaY: SEA_Y, geometry: { NX: SEA_NX, NZ: SEA_NZ, vertices: (SEA_NX + 1) * (SEA_NZ + 1), triangles: SEA_NX * SEA_NZ * 2, nonUniformGrid: true, nearSpacing: opts.isMobile ? '~2.5-4.5m' : '~1.5-2.8m', farStride: true }, uniformDriven: ['uTime', 'uCam', 'uFogDensity'], fogDensityNow: +seaUniforms.uFogDensity.value.toFixed(6) },
         corridor1: meta.corridor1, corridor: meta.corridor, corridor2: meta.corridor2, corridorTemplate: meta.corridorTemplate,
-        lighting: { toneMappingExposure: +renderer.toneMappingExposure.toFixed(2), hemi: +hemi.intensity.toFixed(2), hemiSky: '#' + hemi.color.getHexString(), hemiGround: '#' + hemi.groundColor.getHexString(), ambient: +ambient.intensity.toFixed(2), ambientColor: '#' + ambient.color.getHexString(), sun: sun.intensity, fill: fill.intensity, rim: rim.intensity, environmentIntensity: +(scene.environmentIntensity || 0).toFixed(2), pointLightCount: lightPool.length, materialEnvMul: 1.35, contactEnv: M.contact.envMapIntensity, puddleEnv: M.puddle.envMapIntensity, puddleLegacy679: !!(M.puddle && M.puddle.name === 'act1:puddle'), seaSmooth685: !!(M.sea && M.sea.name === 'act1:sea_smooth685'), seaShaderType: M.sea ? M.sea.type : null, seaUsesTexture: !!(M.sea && M.sea.map), seaLayers: 2 },
+        lighting: { toneMappingExposure: +renderer.toneMappingExposure.toFixed(2), hemi: +hemi.intensity.toFixed(2), hemiSky: '#' + hemi.color.getHexString(), hemiGround: '#' + hemi.groundColor.getHexString(), ambient: +ambient.intensity.toFixed(2), ambientColor: '#' + ambient.color.getHexString(), sun: sun.intensity, fill: fill.intensity, rim: rim.intensity, environmentIntensity: +(scene.environmentIntensity || 0).toFixed(2), pointLightCount: lightPool.length, materialEnvMul: 1.35, contactEnv: M.contact.envMapIntensity, puddleEnv: M.puddle.envMapIntensity, puddleLegacy679: !!(M.puddle && M.puddle.name === 'act1:puddle'), seaSmooth685: false, seaGerstner686: !!(M.sea && M.sea.name === 'act1:sea_gerstner686'), seaShaderType: M.sea ? M.sea.type : null, seaUsesTexture: !!(M.sea && M.sea.map), seaLayers: 6, seaWaveCount: 6, seaFoam: !!(M.sea && M.sea.userData && M.sea.userData.seaFoam), seaShoreBand: !!(M.sea && M.sea.userData && M.sea.userData.seaShoreBand), seaVertexWaves: true, seaCollisionGlobal: true, seaGeo: { NX: SEA_NX, NZ: SEA_NZ, vertices: (SEA_NX + 1) * (SEA_NZ + 1), triangles: SEA_NX * SEA_NZ * 2 } },
         spawnAuditAll: { allZonesInside: encounters.every(e => e.spawnAudit.allZonesInside), allFixedInside: encounters.every(e => e.spawnAudit.allFixedInside), violations: encounters.filter(e => !e.spawnAudit.allZonesInside || !e.spawnAudit.allFixedInside).map(e => ({ id: e.id, zone: e.spawnAudit.zoneViolations, fixed: e.spawnAudit.fixedViolations })) },
         stations: stations.map(s => ({ id: s.id, corridorId: s.corridorId, type: s.type, x: s.x, z: s.z, used: s.used })),
         stationCount: stations.length, lampDefCount: lampDefs.length, lightPoolCount: lightPool.length,

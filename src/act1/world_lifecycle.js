@@ -116,6 +116,19 @@ export class WorldLifecycle {
     const { id, world, added } = this.active;
     let ownCount = 0;
     if (world && typeof world.dispose === 'function') { try { world.dispose(); ownCount++; } catch (e) { /* keep dispose chain */ } }
+    // BUILD 68.2：彻底清空旧世界碰撞/地图/刷怪数组与闸门引用，防止切回旧港（?mode=legacy）后残留空气墙
+    if (world) {
+      for (const k of ['colliders', 'fineColliders', 'mapRects', 'spawnPoints', 'roofedBoxes', 'lampDefs']) {
+        try { if (Array.isArray(world[k])) world[k].length = 0; } catch (e) { }
+      }
+      maybe: {
+        try {
+          const gs = world.gates;
+          if (gs && typeof gs === 'object') for (const gk of Object.keys(gs)) { try { delete gs[gk]; } catch (e) { } }
+        } catch (e) { }
+      }
+      try { if (world.meta && Array.isArray(world.meta.stations)) world.meta.stations.length = 0; } catch (e) { }
+    }
     // 把旧世界在场景中新增的节点全部摘除（先登记再释放）
     const resources = this.registry.slice();
     const seen = new Set();

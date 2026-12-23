@@ -8,8 +8,8 @@
 // ============================================================
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { buildFPGloves, buildFPSleeve, collapseOriginalHands, stripOriginalForearms, decorateFPArms } from './fp_hands.js?v=68.1';
-import { sampleReloadClip } from './reload_clips.js?v=68.1';
+import { buildFPGloves, buildFPSleeve, collapseOriginalHands, stripOriginalForearms, decorateFPArms } from './fp_hands.js?v=68.2';
+import { sampleReloadClip } from './reload_clips.js?v=68.2';
 
 const V3 = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -486,8 +486,8 @@ export class PlayerModel {
     const gl = new GLTFLoader();
     // 1) 写实步兵模型（保留作为第三人称/影子身体）+ BUILD 59 专用第一人称手臂 fp_arms.glb
     const [gltf, armsGltf] = await Promise.all([
-      gl.loadAsync('./assets/models/weapons/soldier.glb'),
-      gl.loadAsync('./assets/models/weapons/fp_arms.glb').catch(err => { console.warn('fp_arms load fail', err); return null; }),
+      gl.loadAsync('./assets/models/weapons/soldier.glb?v=68.2'),
+      gl.loadAsync('./assets/models/weapons/fp_arms.glb?v=68.2').catch(err => { console.warn('fp_arms load fail', err); return null; }),
     ]);
     if (armsGltf && armsGltf.scene) {
       decorateFPArms(armsGltf.scene);

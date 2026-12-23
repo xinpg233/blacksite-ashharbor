@@ -1,5 +1,5 @@
-// BUILD 68.2 · 第一幕主链布局与路线测量（纯数据模块，可在 Node 中独立测试）
-import { createMapRng } from './rng.js?v=68.2';
+// BUILD 68.3 · 第一幕主链布局与路线测量（纯数据模块，可在 Node 中独立测试）
+import { createMapRng } from './rng.js?v=68.3';
 
 export const ACT1_MODULE_IDS = ['A', 'B', 'C', 'D'];
 export const ACT1_MODULES = {
@@ -101,7 +101,7 @@ export function createLayout(seedInput = '682026') {
     { id: 'pier', kind: 'pier', name: '北部外闸门码头', x0: -48, x1: 48, startZ: 452, endZ: 540, depth: 88 },
   ];
   const layout = {
-    version: 'BUILD68.2-B-C', seed, seedHash: rng.hash, moduleIds: picked,
+    version: 'BUILD68.3-B-C', seed, seedHash: rng.hash, moduleIds: picked,
     segments, spawn: { ...ACT1_DIMS.spawn },
     route: { left: null, right: null, waypoints: { left: [], right: [] } },
     targetRange: ACT1_DIMS.routeRange.slice(),

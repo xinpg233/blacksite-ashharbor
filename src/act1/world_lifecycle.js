@@ -116,7 +116,7 @@ export class WorldLifecycle {
     const { id, world, added } = this.active;
     let ownCount = 0;
     if (world && typeof world.dispose === 'function') { try { world.dispose(); ownCount++; } catch (e) { /* keep dispose chain */ } }
-    // BUILD 68.2：彻底清空旧世界碰撞/地图/刷怪数组与闸门引用，防止切回旧港（?mode=legacy）后残留空气墙
+    // BUILD 68.3：彻底清空旧世界碰撞/地图/刷怪数组与闸门引用，防止切回旧港（?mode=legacy）后残留空气墙
     if (world) {
       for (const k of ['colliders', 'fineColliders', 'mapRects', 'spawnPoints', 'roofedBoxes', 'lampDefs']) {
         try { if (Array.isArray(world[k])) world[k].length = 0; } catch (e) { }

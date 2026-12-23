@@ -17,10 +17,10 @@ import { PlayerModel } from 'app/player';
 import { EnemySystem, ENEMY_TYPES, raycastWorld, raycastWorldHit, raySphere, colliderOverlapCircle } from 'app/enemies';
 import { GameAudio } from 'app/audio';
 import { ACTIONS, TOUCH_ACT, TOUCH_HUD, DEFAULT_SETTINGS, DEFAULT_KEYS, ADS_WEAPONS, loadSettings, saveSettings, keyLabel, keyShort, bindAction, actionHasCode, adsModeFor, defaultTouchBtns, exportSettingsCode, exportSettingsJson, importSettingsText, getSettingsLoadInfo } from 'app/settings';
-import { WorldLifecycle } from './act1/world_lifecycle.js?v=68.2';
-import { buildAct1World } from './act1/act1_world.js?v=68.2';
-import { applyEmberSeed } from './act1/ember_seed.js?v=68.2';
-import { pointInRect } from './act1/map_gen.js?v=68.2';
+import { WorldLifecycle } from './act1/world_lifecycle.js?v=68.3';
+import { buildAct1World } from './act1/act1_world.js?v=68.3';
+import { applyEmberSeed } from './act1/ember_seed.js?v=68.3';
+import { pointInRect } from './act1/map_gen.js?v=68.3';
 
 const $ = (id) => document.getElementById(id);
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -102,7 +102,7 @@ const canvas = $('game');
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance', alpha: false, stencil: false });
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 1.06;
+renderer.toneMappingExposure = 1.24; // BUILD 68.3：全局提亮（不增光源 / 不改点光源池数量）
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.autoClear = false;
@@ -120,7 +120,7 @@ const worldLifecycle = new WorldLifecycle(scene, renderer);
 const INITIAL_WORLD_MODE = params.get('mode') === 'legacy' ? 'legacy' : 'act1';
 let worldMode = INITIAL_WORLD_MODE;
 let act1Runtime = null;
-// BUILD 68.2 · 局内肉鸽词条池（8–10 种可叠加；仅本局有效，重开清空，不触碰 BUILD 67.9 存档）
+// BUILD 68.3 · 局内肉鸽词条池（8–10 种可叠加；仅本局有效，重开清空，不触碰 BUILD 67.9 存档）
 const ROGUE_POOL = [
   { id: 'splash', n: '爆裂弹', ic: '✹', max: 3, d: '子弹命中产生 2.6m 小范围溅射（35% 伤害/层）' },
   { id: 'chain', n: '连锁电弧', ic: 'ϟ', max: 3, d: '命中时电弧跳跃至附近 2 名敌人（45% 伤害/层）' },
@@ -1961,7 +1961,7 @@ function fireWeaponShot(def) {
   const dir0 = _shDir0.copy(aimPoint).sub(origin);
   if (dir0.lengthSq() < 0.05) dir0.copy(camDir); else dir0.normalize();
   const right = camRight, up = camUp;
-  const shotCols = getShotCols(world); // BUILD 68.2：按世界对象 + 碰撞长度失效重建，彻底消除切回 ?mode=legacy 的残留空气墙
+  const shotCols = getShotCols(world); // BUILD 68.3：按世界对象 + 碰撞长度失效重建，彻底消除切回 ?mode=legacy 的残留空气墙
   const hits = _shHits; hits.clear(); let hitWallAny = false;
   const range = 160;
   const shotgun = st.pellets > 1;
@@ -1992,7 +1992,7 @@ function fireWeaponShot(def) {
       const prev = hits.get(eh.enemy) || { dmg: 0, head: false, crit: false };
       prev.dmg += dmg; prev.head = prev.head || isHead; prev.crit = prev.crit || isCrit;
       hits.set(eh.enemy, prev);
-      // BUILD 68.2 肉鸽词条：穿甲弹芯（单发子弹穿透额外敌人，65% 伤害/层）
+      // BUILD 68.3 肉鸽词条：穿甲弹芯（单发子弹穿透额外敌人，65% 伤害/层）
       if (!shotgun && _roguePierce > 0) {
         const seenP = new Set([eh.enemy]); let curT = eh.t;
         for (let pk = 0; pk < _roguePierce; pk++) {
@@ -2033,7 +2033,7 @@ function fireWeaponShot(def) {
     if (!killed) spawnDmgText(e.x, e.root.position.y + (e.spec.flying ? 0.4 : e.spec.height * 0.78), e.z, Math.round(h.dmg), h.head ? 'head' : (h.crit ? 'crit' : ''));
     if (killed) { killedAny = true; if (h.head) headAny = true; }
   }
-  // BUILD 68.2 肉鸽词条：爆裂弹（小范围溅射） / 连锁电弧（附近敌人跳跃）
+  // BUILD 68.3 肉鸽词条：爆裂弹（小范围溅射） / 连锁电弧（附近敌人跳跃）
   if (world && world.mode === 'act1' && (_rogueSplash > 0 || _rogueChain > 0) && _primaryHits.length) {
     for (const { e: srcE, dmg: baseDmg } of _primaryHits) {
       if (_rogueSplash > 0) {
@@ -2065,7 +2065,7 @@ function fireWeaponShot(def) {
       }
     }
   }
-  // BUILD 68.2 肉鸽词条：爆头回匣（爆头击杀回弹匣 2 发/层）
+  // BUILD 68.3 肉鸽词条：爆头回匣（爆头击杀回弹匣 2 发/层）
   if (headAny && killedAny && _rogueHeadAmmo > 0 && a) {
     const cap = magCap(id), before = a.mag;
     a.mag = Math.min(cap, a.mag + 2 * _rogueHeadAmmo); gainedHeadAmmo = a.mag - before;
@@ -2416,7 +2416,7 @@ function updateDrones(dt) {
     d.h = 4.05 + Math.sin(t * 0.31 + d.seed * 1.7) * 0.42 + Math.sin(t * 0.83 + d.seed * 0.4) * 0.12;
     const ang = (player.yaw || 0) + d.angTarget;
     let tx = player.x - Math.sin(ang) * d.r, tz = player.z - Math.cos(ang) * d.r, ty = player.y + d.h;
-    // BUILD 68.2 P0：战术无人机防穿墙/穿顶棚 —— 从玩家胸口锚点向理想位置做碰撞射线，命中则沿法线方向回拉到墙前 0.55m
+    // BUILD 68.3 P0：战术无人机防穿墙/穿顶棚 —— 从玩家胸口锚点向理想位置做碰撞射线，命中则沿法线方向回拉到墙前 0.55m
     const ax = player.x, ay = player.y + 1.55, az = player.z;
     let droneClamped = false, droneHit = 0, droneAnchor = null;
     try {
@@ -2974,7 +2974,7 @@ function killEntity(e, isHead = false, opts = {}) {
   audio.killConfirm(tier, !!isHead, waveLast);
   addXP((spec.xp || 0) + Math.floor(Math.max(0, combat.wave - 1) * 1.5));
   if (combat.perks.lifesteal > 0) heal(3 * combat.perks.lifesteal, false);
-  // BUILD 68.2 肉鸽词条：余烬汲取（击杀回血，静默生效）
+  // BUILD 68.3 肉鸽词条：余烬汲取（击杀回血，静默生效）
   if (world && world.mode === 'act1') { const _kh = rogueCount('kill_heal'); if (_kh > 0) heal(3 * _kh, true); }
 }
 let dmgDirT = 0, dmgDirAngle = 0;
@@ -3040,7 +3040,7 @@ function updateHUD(dt) {
   const boss = (world && world.mode === 'act1') ? null : enemies.getBoss();
   if (hudCache.bossOn !== !!boss) { hudCache.bossOn = !!boss; $('bossBar').classList.toggle('on', !!boss); }
   if (boss) { const p = clamp(boss.hp / boss.maxHp, 0, 1) * 100; if (hudCache.bossHp !== p) { hudCache.bossHp = p; $('bossFill').style.width = p + '%'; } setText('bossName', boss.spec.cn + ' · 重装单位'); }
-  // BUILD 68.2：第一幕独立顶部 Boss/精英血条（精英守门员 / 断闸骑将·维格纳 [占位]）
+  // BUILD 68.3：第一幕独立顶部 Boss/精英血条（精英守门员 / 断闸骑将·维格纳 [占位]）
   if (world && world.mode === 'act1') {
     let ab = null;
     for (const e of enemies.enemies) { if (!e.alive || !e.spec || !e.spec.boss || !e.act1EncounterId) continue; if (!ab || e.type === 'vigna') ab = e; }
@@ -3865,7 +3865,7 @@ window.addEventListener('keydown', (e) => {
   else if (e.code === 'KeyT' && !e.repeat && gameState === 'playing') { if (triggerAct1Interact()) { e.preventDefault(); return; } }
   else if (gameState === 'levelup') { if (e.code === 'Digit1') chooseCard(0); else if (e.code === 'Digit2') chooseCard(1); else if (e.code === 'Digit3') chooseCard(2); }
 });
-// BUILD 68.2：第一幕整备面板 / 触控交互按钮绑定
+// BUILD 68.3：第一幕整备面板 / 触控交互按钮绑定
 {
   const _a1close = $('act1ModalClose');
   if (_a1close) _a1close.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); closeAct1Modal(true); });
@@ -4046,7 +4046,7 @@ function resetRun() {
   player.crouch = 0; player.maxHp = isAct1 ? 100 : 100 + 20 * (saved.perks.maxHp || 0); player.hp = player.maxHp; player.dashT = 0; player.invuln = 0; player.bobPhase = 0; player.speedNow = 0; player.stepAcc = 0; player.landDip = 0;
   combat.clock = 0;
   if (isAct1) {
-    // BUILD 68.2：Act1 开局仅 1 把基础主武器 MP-9 + 副武器 K-50（无限备弹），其余武器靠局内解锁
+    // BUILD 68.3：Act1 开局仅 1 把基础主武器 MP-9 + 副武器 K-50（无限备弹），其余武器靠局内解锁
     combat.weaponId = 'mp9';
     combat.owned = { k50: true, mp9: true, m890: false, vx47: false, ax338: false, aa12: false };
     combat.levels = { k50: 1, mp9: 1, m890: 1, vx47: 1, ax338: 1, aa12: 1 };
@@ -4227,17 +4227,19 @@ function makeAct1Runtime(w) {
     mode: 'act1', world: w, seed: w.seed, layout: w.layout, meta: w.meta,
     encounterActivations: [], waveActivations: [], clearLedger: [], resupplyLogs: [], embers: [], chestLog: null, tempBuff: null,
     finished: false, finishedAt: null, spawnCursor: 0,
-    // BUILD 68.2 局内肉鸽 / 双走廊整备站
+    // BUILD 68.3 局内肉鸽 / 双走廊整备站
     rogueStacks: {}, rogueDraftHistory: [], modal: null, pendingRogue: 0,
     benchMods: { k50: { dmg: 0, rof: 0, reload: 0, mag: 0 }, mp9: { dmg: 0, rof: 0, reload: 0, mag: 0 }, m890: { dmg: 0, rof: 0, reload: 0, mag: 0 }, vx47: { dmg: 0, rof: 0, reload: 0, mag: 0 }, ax338: { dmg: 0, rof: 0, reload: 0, mag: 0 }, aa12: { dmg: 0, rof: 0, reload: 0, mag: 0 } },
     benchLog: [], stationLog: [], unlockLog: [], terminalsUsed: {}, stationCooldown: 0, reloadRushUntil: -1,
     sniperAmmoLog: null, pointLog: [],
+    // BUILD 68.3：遭遇区越界保险（每秒检查存活敌人；越界拉回最近合法可走点）
+    guardChecks: 0, outOfBoundsPulls: 0, outOfBoundsLog: [], lastGuard: null, oobGuardT: 0, spawnRelocations: 0,
     resetState() { try { w.resetState(); } catch (e) { } },
   };
   return rt;
 }
 function act1ClearedCount(meta) {
-  // BUILD 68.2：7 个必经节点：检查站、模块1、模块2、TIDE·03、所选分支、精英守门员、Boss 维格纳；未选分支不计入
+  // BUILD 68.3：7 个必经节点：检查站、模块1、模块2、TIDE·03、所选分支、精英守门员、Boss 维格纳；未选分支不计入
   let n = 0;
   for (const id of ['enc_checkpoint', 'enc_mod1', 'enc_mod2', 'enc_tide03', 'enc_gatekeeper', 'enc_boss']) if (meta.clearedEncounters[id]) n++;
   if (meta.branchChoice && meta.clearedEncounters['enc_branch_' + meta.branchChoice]) n++;
@@ -4245,7 +4247,7 @@ function act1ClearedCount(meta) {
 }
 
 // ============================================================
-//  BUILD 68.2 · 局内肉鸽三选一 / 双走廊 4 大整备站 / 交互 UI
+//  BUILD 68.3 · 局内肉鸽三选一 / 双走廊 4 大整备站 / 交互 UI
 // ============================================================
 function _rogueSourceLabel(src) {
   if (!src) return '';
@@ -4264,7 +4266,7 @@ function _setAct1Modal(kind, title, sub, html, closable) {
   const box = $('act1Modal'), body = $('act1ModalBody'), tt = $('act1ModalTitle'), ss = $('act1ModalSub'), kk = $('act1ModalKicker'), cl = $('act1ModalClose');
   if (!box || !body) return false;
   if (act1Runtime) act1Runtime.modal = Object.assign(act1Runtime.modal || {}, { kind, closable: !!closable });
-  if (kk) kk.textContent = kind === 'rogue' ? 'BUILD 68.2 // ROGUE PERK' : 'BUILD 68.2 // FIELD STATION';
+  if (kk) kk.textContent = kind === 'rogue' ? 'BUILD 68.3 // ROGUE PERK' : 'BUILD 68.3 // FIELD STATION';
   if (tt) tt.textContent = title || '';
   if (ss) ss.textContent = sub || '';
   body.innerHTML = html || '';
@@ -4565,6 +4567,15 @@ function updateAct1(dt) {
         if (!p) p = pts[(rt.spawnCursor++ * 3 + i * 2 + idx * 5) % Math.max(1, pts.length)] || { x: (enc.trigger.x0 + enc.trigger.x1) / 2, z: enc.trigger.z1 + 5 };
         sx = p.x; sz = p.z;
       }
+      // BUILD 68.3：刷怪落点必须落在 encounter.walkableBounds 合法范围；固定出生点越界/压墙时拉回最近合法可走点
+      if (world.isEncounterPointLegal && !world.isEncounterPointLegal(enc, sx, sz, 0.25)) {
+        const legal = world.nearestEncounterLegalPoint(enc, sx, sz);
+        if (legal) {
+          rt.spawnRelocations = (rt.spawnRelocations || 0) + 1;
+          rt.guardLog = rt.guardLog || []; rt.guardLog.push({ phase: 'spawn', encounterId: enc.id, type: entry.type, from: [+sx.toFixed(2), +sz.toFixed(2)], to: [legal.x, legal.z] });
+          sx = legal.x; sz = legal.z;
+        }
+      }
       const e = enemies.spawn(entry.type, sx, sz, 1);
       e.act1EncounterId = enc.id; e.act1Wave = idx;
       enc.enemyList.push(e); enc.waveList.push(e);
@@ -4605,13 +4616,43 @@ function updateAct1(dt) {
       if (meta.chest.opened) finishClear(enc);
     }
   }
-  // 4) BUILD 68.2：双防雨走廊不再自动回血/补弹；改为 4 大整备站交互（补给/军械柜/改装台/词条终端）
+  // 3.5) BUILD 68.3：运行时越界保险 —— 每秒检查存活敌人是否越出当前遭遇区合法范围，越界立即拉回最近合法可走点
+  rt.oobGuardT = (rt.oobGuardT == null ? 0 : rt.oobGuardT) - dt;
+  if (rt.oobGuardT <= 0) {
+    rt.oobGuardT = 1.0;
+    rt.guardChecks = (rt.guardChecks || 0) + 1;
+    let checkedAlive = 0, pulledNow = 0;
+    for (const enc of meta.encounters) {
+      if (enc.state !== 'active' && enc.state !== 'gap') continue;
+      const list = enc.waveList || [];
+      for (const e of list) {
+        if (!e || !e.alive || !Array.isArray(enemies.enemies) || enemies.enemies.indexOf(e) < 0) continue;
+        checkedAlive++;
+        if (!world.isEncounterPointLegal || world.isEncounterPointLegal(enc, e.x, e.z, 0.3)) continue;
+        const legal = world.nearestEncounterLegalPoint(enc, e.x, e.z);
+        if (!legal) continue;
+        const fromX = e.x, fromZ = e.z;
+        e.x = legal.x; e.z = legal.z;
+        if (e.root) { e.root.position.x = legal.x; e.root.position.z = legal.z; }
+        if (e.ao) e.ao.position.set(legal.x, 0.079, legal.z);
+        if (e.state === 'charge' || e.state === 'charge_windup') { e.state = 'advance'; e.stateT = 0; }
+        if (typeof e.chargeCd === 'number') e.chargeCd = Math.max(e.chargeCd, 0.6);
+        pulledNow++;
+        const rec = { t: +combat.clock.toFixed(2), encounterId: enc.id, wave: enc.waveIndex + 1, serial: e.serial || 0, type: e.type, from: [+fromX.toFixed(2), +fromZ.toFixed(2)], to: [legal.x, legal.z], dist: +Math.hypot(legal.x - fromX, legal.z - fromZ).toFixed(2) };
+        rt.outOfBoundsLog.push(rec); if (rt.outOfBoundsLog.length > 40) rt.outOfBoundsLog.shift();
+      }
+    }
+    if (pulledNow) rt.outOfBoundsPulls = (rt.outOfBoundsPulls || 0) + pulledNow;
+    rt.lastGuard = { t: +combat.clock.toFixed(2), checkedAlive, pulled: pulledNow, checks: rt.guardChecks };
+    window.__act1OutOfBoundsGuard = { intervalSec: 1.0, checks: rt.guardChecks, pulls: rt.outOfBoundsPulls || 0, last: rt.lastGuard, log: rt.outOfBoundsLog.slice(-8) };
+  }
+  // 4) BUILD 68.3：双防雨走廊不再自动回血/补弹；改为 4 大整备站交互（补给/军械柜/改装台/词条终端）
   const inCorridor = world.isSafeZone(player.x, player.z);
   // 5) 码头终点：Boss 维格纳清场 + 北部外闸门开启后进入终点环
   if (meta.clearedEncounters['enc_boss'] && world.isGateOpen('gate_north')) {
     if (pointInRect(player.x, player.z, meta.finish, 0) && !rt.finished) {
       rt.finished = true; rt.finishedAt = +combat.clock.toFixed(2); window.__act1Finished = true;
-      showBanner('第一幕主链完成 · <em>遗忘之港</em>', '北部外闸门码头 · BUILD 68.2', 3.4);
+      showBanner('第一幕主链完成 · <em>遗忘之港</em>', '北部外闸门码头 · BUILD 68.3', 3.4);
       audio.mech('level'); addKillFeed('第一幕主链已打通 · <b>北部外闸门码头</b>', '');
     }
   }
@@ -4627,6 +4668,7 @@ function updateAct1(dt) {
     weaponId: combat.weaponId, ownedWeapons: WEAPON_ORDER.filter(k => combat.owned[k]),
     benchMods: JSON.parse(JSON.stringify(rt.benchMods)), rogueOpen: !!(rt.modal && rt.modal.type === 'rogue'),
     chestLoot: rt.chestLog, sniperAmmo: rt.sniperAmmoLog,
+    outOfBoundsPulls: rt.outOfBoundsPulls || 0, guardChecks: rt.guardChecks || 0, lastGuard: rt.lastGuard || null, spawnRelocations: rt.spawnRelocations || 0,
   };
 }
 
@@ -4699,14 +4741,14 @@ function updatePlaying(dt) {
     if (extra.length) got = got.concat(extra);
   }
   for (const d of got) {
-    if (d.kind === 'health') { /* BUILD 68.2：回血豆已删除，不再处理 */ }
+    if (d.kind === 'health') { /* BUILD 68.3：回血豆已删除，不再处理 */ }
     else if (d.kind === 'ember') {
       // BUILD 68 余烬火种：consumed 防重；仅补 reserve；手持 +ceil(30%)，其余有限枪 +ceil(12%)，跳过 K-50
       if (d.consumed) continue;
       d.consumed = true;
       const heldId = combat.weaponId;
       const res = applyEmberSeed({ heldId, owned: combat.owned, ammo: combat.ammo, order: WEAPON_ORDER, capFn: reserveCap });
-      // BUILD 68.2 余烬火种改版：顺带 +8 HP（上限 100）；不弹伤害文字、不弹 Toast；只保留清脆拾取音 + HUD 数字跳动
+      // BUILD 68.3 余烬火种改版：顺带 +8 HP（上限 100）；不弹伤害文字、不弹 Toast；只保留清脆拾取音 + HUD 数字跳动
       const hpBefore = player.hp; player.hp = Math.min(100, player.maxHp, player.hp + 8); const hpGain = +(player.hp - hpBefore).toFixed(1);
       const entry = { serial: d.serial || 0, consumed: true, heldId, changes: res.changes, hpBefore: +hpBefore.toFixed(1), hpAfter: +player.hp.toFixed(1), hpGain, textPopup: false, toast: false, hudPulse: true, t: +combat.clock.toFixed(2) };
       if (act1Runtime) act1Runtime.embers.push(entry);
@@ -4938,7 +4980,7 @@ function updateMenu(dt) {
 // ============================================================
 let lastT = performance.now();
 const FREEZE = params.get('freeze') === '1';
-// BUILD 68.2：设置页「显示 FPS」开关 —— 屏幕右上角极简半透明小字号实时帧率
+// BUILD 68.3：设置页「显示 FPS」开关 —— 屏幕右上角极简半透明小字号实时帧率
 let fpsFrames = 0, fpsAccum = 0, fpsValue = 0;
 function updateFpsVisibility() {
   const el = $('fpsHud'); if (!el) return;
@@ -5481,7 +5523,7 @@ async function boot() {
     if (params.get('autostart') === '1') { try { audio.unlock(); } catch (e) { } startGame(); }
     else if (params.get('skipintro') !== '1') { startOpening(); }
     if (FREEZE) { try { stepGame(0.016, performance.now()); } catch (e) { console.error(e); } }
-    window.__build = 'BUILD 68.2'; window.__renderDebug = { ...(window.__renderDebug || {}), viewmodelLayer: 2, worldLayer: 0, depthClearBetween: true, viewmodelPostProcessed: false, viewmodelPostProcessedNote: 'viewmodel overlay after DoF/SSAO/SSR/grade (always sharp, never clips on walls)', build67: true, build675: true, build6775: true, build678: true, build679: true, build68: true, build681: true, build68Stage: 'B+C hotfix+upgrade', gunAudioVer: 68, gyroInvertY: true, settingsSidebar: true, reloadScale: 1.15, reloadSnappier: true, gunClarity: 'presence-air-snap-v1' };
+    window.__build = 'BUILD 68.3'; window.__renderDebug = { ...(window.__renderDebug || {}), viewmodelLayer: 2, worldLayer: 0, depthClearBetween: true, viewmodelPostProcessed: false, viewmodelPostProcessedNote: 'viewmodel overlay after DoF/SSAO/SSR/grade (always sharp, never clips on walls)', build67: true, build675: true, build6775: true, build678: true, build679: true, build68: true, build681: true, build682: true, build683: true, build68Stage: '8.3 brightness+spawnGuard+openShelter', gunAudioVer: 68, gyroInvertY: true, settingsSidebar: true, reloadScale: 1.15, reloadSnappier: true, gunClarity: 'presence-air-snap-v1' };
     window.__audioProbe = () => audio.getProbeLevel();
     window.__ready = true;
     // 调试 / 自动化接口

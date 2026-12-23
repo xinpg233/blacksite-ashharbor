@@ -1,5 +1,5 @@
-// BUILD 68.4 · 第一幕主链布局与路线测量（纯数据模块，可在 Node 中独立测试）
-import { createMapRng } from './rng.js?v=68.4';
+// BUILD 68.5 · 第一幕主链布局与路线测量（纯数据模块，可在 Node 中独立测试）
+import { createMapRng } from './rng.js?v=68.5';
 
 export const ACT1_MODULE_IDS = ['A', 'B', 'C', 'D'];
 export const ACT1_MODULES = {
@@ -96,12 +96,12 @@ export function createLayout(seedInput = '682026') {
     { id: 'tide03', kind: 'tide03', name: 'TIDE·03 号仓', x0: -22, x1: 22, startZ: 224, endZ: 274, depth: 50 },
     { id: 'corridor2', kind: 'corridor', name: '2号防雨补给走廊', x0: -5, x1: 5, startZ: 274, endZ: 320, depth: 46 },
     { id: 'branch_left', kind: 'branch', side: 'left', name: '暗潮岩道', x0: -34, x1: -0.8, startZ: 320, endZ: 420, depth: 100 },
-    { id: 'branch_right', kind: 'branch', side: 'right', name: '裂渊栈道', x0: 0.8, x1: 61.5, startZ: 320, endZ: 420, depth: 100 },
+    { id: 'branch_right', kind: 'branch', side: 'right', name: '废弃港务办公区', x0: 0.8, x1: 61.5, startZ: 320, endZ: 420, depth: 100 },
     { id: 'merge', kind: 'merge', name: '汇合口 · 精英守门员', x0: -32, x1: 32, startZ: 420, endZ: 452, depth: 32 },
     { id: 'pier', kind: 'pier', name: '北部外闸门码头', x0: -48, x1: 48, startZ: 452, endZ: 540, depth: 88 },
   ];
   const layout = {
-    version: 'BUILD68.4', seed, seedHash: rng.hash, moduleIds: picked,
+    version: 'BUILD68.5', seed, seedHash: rng.hash, moduleIds: picked,
     segments, spawn: { ...ACT1_DIMS.spawn },
     route: { left: null, right: null, waypoints: { left: [], right: [] } },
     targetRange: ACT1_DIMS.routeRange.slice(),

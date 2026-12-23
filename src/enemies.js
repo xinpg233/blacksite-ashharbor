@@ -56,7 +56,7 @@ export const ENEMY_TYPES = {
     xp: 90, floatY: 0, boss: true, shield: 0.35, tracerColor: 0xff7a2a, faceFix: false,
     variant: { eye: 0xffb030, halo: 0xff6a20, haloY: 1.7, haloSize: 1.6, haloOp: 0.26 },
   },
-  // BUILD 68.4 占位精英/Boss（复用现有 brunte 机械体做体型/颜色/血量梯度；BUILD 69 才做正式模型）
+  // BUILD 68.5 占位精英/Boss（复用现有 brunte 机械体做体型/颜色/血量梯度；BUILD 69 才做正式模型）
   elite_gatekeeper: {
     file: 'enemy_brute.glb', cn: '精英守门员 [占位]', hp: 1180, speed: 1.62, radius: 0.72, height: 3.05, headY: 2.72, headR: 0.44,
     melee: true, attack: 'slash', range: 2.95, cd: 1.45, dmg: 22, windup: 0.46, lunge: 0.95, xp: 160, floatY: 0,
@@ -501,7 +501,7 @@ export class EnemySystem {
     const files = [...new Set(types.map(t => ENEMY_TYPES[t].file))];
     let done = 0; const raw = {}, clips = {};
     await Promise.all(files.map(async f => {
-      const g = await gl.loadAsync('./assets/models/enemies/' + f + '?v=68.4');
+      const g = await gl.loadAsync('./assets/models/enemies/' + f + '?v=68.5');
       raw[f] = g.scene; clips[f] = g.animations || [];
       done++; onProgress && onProgress(done / files.length);
     }));
@@ -647,7 +647,7 @@ export class EnemySystem {
   cloneModel(type) { const m = cloneSkeleton(this.protos[type]); m.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; o.frustumCulled = false; } }); return m; }
 
   reset() {
-    // BUILD 68.4：重置只回收隐藏对象池，不销毁共享几何体/材质，下一次 spawn 直接复用
+    // BUILD 68.5：重置只回收隐藏对象池，不销毁共享几何体/材质，下一次 spawn 直接复用
     if (this._poolAll) for (const e of this._poolAll) this._recycleUnit(e);
     for (const e of this.enemies) this._releaseLaser(e);
     for (const e of this.dying) this._releaseLaser(e);
@@ -1162,7 +1162,7 @@ export class EnemySystem {
     return { model, parts };
   }
 
-  // BUILD 68.4：开局加载预创建敌人对象池（每类共享 proto 的几何体/材质，clone 出独立骨骼节点），战斗中零 new 网格/材质
+  // BUILD 68.5：开局加载预创建敌人对象池（每类共享 proto 的几何体/材质，clone 出独立骨骼节点），战斗中零 new 网格/材质
   preload(scene) {
     const POOL_COUNTS = { walker: 12, runner: 10, hazmat: 5, spitter: 4, panzer: 4, sentinel: 5, brute: 2, elite_gatekeeper: 1, vigna: 1, wraith: 2 };
     this._warm = []; this._pool = {}; this._poolAll = []; this._poolCounts = {}; this._poolSpawns = 0; this._poolExhausted = 0; this._haloMats = {};
@@ -1403,10 +1403,10 @@ export class EnemySystem {
       this.dying.push(e);
       this._setOutline(e, false);
       if (e.bar) e.bar.visible = false;
-      if (e.ao) e.ao.visible = false; // BUILD 68.4：对象池保留 AO 网格，隐藏而非销毁
+      if (e.ao) e.ao.visible = false; // BUILD 68.5：对象池保留 AO 网格，隐藏而非销毁
       this._releaseLaser(e);
       // 掉落
-      // BUILD 68.4：彻底移除旧版回血豆掉落；续航统一交给 Act1「余烬火种」与防雨走廊补给站
+      // BUILD 68.5：彻底移除旧版回血豆掉落；续航统一交给 Act1「余烬火种」与防雨走廊补给站
       const roll = Math.random();
       if (e.spec.boss) this.spawnDrop('ammo', e.x - 1, e.z);
       else if (roll < 0.24) this.spawnDrop('ammo', e.x, e.z);
@@ -1420,7 +1420,7 @@ export class EnemySystem {
   // （原先可无限累积：多个回血球堆在一起 + 湿地面 SSR 反射，看起来像“四个反射体”，还持续吃绘制/反射/泛光开销）
   _removeDrop(i) { const d = this.drops[i]; if (d) { this.scene.remove(d.mesh); if (d.kind === 'ember') this.emberPool.push(d.mesh); } this.drops.splice(i, 1); }
   spawnDrop(kind, x, z) {
-    if (kind === 'health') return null; // BUILD 68.4：旧版回血豆已删除（不再生成、不再拾取）
+    if (kind === 'health') return null; // BUILD 68.5：旧版回血豆已删除（不再生成、不再拾取）
     if (this.useEmberDrops && kind === 'ammo') kind = 'ember';
     const lives = this.dropLives || { health: 24, ammo: 28, ember: 30 }, dedupR = this.dropDedupR ?? 1.8;
     // 同类型 1.8m 内已有掉落：刷新存在时间，不新建（消除堆叠/重影）
@@ -1698,7 +1698,7 @@ export class EnemySystem {
         const dr = s.detectRange || (s.ranged ? 30 : 20);
         if ((dist < dr && hasLOS && heightOK) || (dist < dr * 0.55 && heightOK)) { e.awake = true; e.cd = Math.max(e.cd, 0.25); }
       }
-      // BUILD 68.4 Boss 占位：断闸骑将·维格纳 中距冲锋（蓄力→直线突进→接触伤害，撞墙/时长结束收招）
+      // BUILD 68.5 Boss 占位：断闸骑将·维格纳 中距冲锋（蓄力→直线突进→接触伤害，撞墙/时长结束收招）
       if (s.charge && e.awake && e.chargeCd <= 0 && heightOK && hasLOS && dist > 6.0 && dist < (s.chargeRange || 23)) {
         e.state = 'charge_windup'; e.stateT = s.chargeWindup || 0.62; e.cd = (s.cd || 1.2) + 0.75; e.chargeCd = s.chargeCooldown || 6.2;
         e.chargeDirX = mvx; e.chargeDirZ = mvz; e.hasHit = false; this._setAttackAnim(e, true);

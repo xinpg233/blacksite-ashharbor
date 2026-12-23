@@ -2,7 +2,7 @@
 // - 节点：checkpoint 之后左右双门 → 左入 mod1（普通），右入 mod2（浓雾，跳过空置的 mod1 节点）
 // - 词条：dense_fog 完整实现 apply(ctx) / tick(ctx, dt) / dispose(ctx)，并同步 scene.fog 与海面 uFogDensity
 // - 不影响 ?mode=legacy：该运行时只在 Act1 的 act1Runtime 内创建，切回旧港时由 main.js 主动 dispose。
-export const RUN_GRAPH_VERSION = '68.6';
+export const RUN_GRAPH_VERSION = '68.7';
 
 export const RUN_MODIFIER_DEFS = {
   dense_fog: {

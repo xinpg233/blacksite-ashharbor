@@ -12,16 +12,16 @@ import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { buildWorld, WORLD, DISTRICTS } from 'app/world';
-import { WeaponView, WEAPONS, WEAPON_ORDER, weaponStats, weaponLevelDesc } from 'app/weapons';
+import { WeaponView, WEAPONS, WEAPON_ORDER, weaponStats, weaponLevelDesc, LOADOUT_WEIGHT_LIMIT, FIXED_SIDEARM_ID, weaponWeight, loadoutWeight } from 'app/weapons';
 import { PlayerModel } from 'app/player';
 import { EnemySystem, ENEMY_TYPES, raycastWorld, raycastWorldHit, raySphere, colliderOverlapCircle } from 'app/enemies';
 import { GameAudio } from 'app/audio';
 import { ACTIONS, TOUCH_ACT, TOUCH_HUD, DEFAULT_SETTINGS, DEFAULT_KEYS, ADS_WEAPONS, loadSettings, saveSettings, keyLabel, keyShort, bindAction, actionHasCode, adsModeFor, defaultTouchBtns, exportSettingsCode, exportSettingsJson, importSettingsText, getSettingsLoadInfo } from 'app/settings';
-import { WorldLifecycle } from './act1/world_lifecycle.js?v=68.6';
-import { buildAct1World } from './act1/act1_world.js?v=68.6';
-import { applyEmberSeed } from './act1/ember_seed.js?v=68.6';
-import { pointInRect } from './act1/map_gen.js?v=68.6';
-import { createRunGraphRuntime, RUN_GRAPH_VERSION, RUN_MODIFIER_DEFS } from './act1/run_graph.js?v=68.6';
+import { WorldLifecycle } from './act1/world_lifecycle.js?v=68.7';
+import { buildAct1World } from './act1/act1_world.js?v=68.7';
+import { applyEmberSeed } from './act1/ember_seed.js?v=68.7';
+import { pointInRect } from './act1/map_gen.js?v=68.7';
+import { createRunGraphRuntime, RUN_GRAPH_VERSION, RUN_MODIFIER_DEFS } from './act1/run_graph.js?v=68.7';
 
 const $ = (id) => document.getElementById(id);
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -1067,6 +1067,7 @@ const player = {
 };
 const combat = {
   clock: 0, weaponId: 'k50', owned: { k50: true, mp9: false, m890: false, vx47: false, ax338: false, aa12: false },
+  loadout: ['k50'],
   levels: { k50: 1, mp9: 1, m890: 1, vx47: 1, ax338: 1, aa12: 1 },
   ammo: {}, ammoByWeaponId: {}, nextShotAt: 0, lastShotAt: -10, reload: null, equipLock: 0, semiLatch: false, bloom: 0,
   recoilDebt: 0, reloadSfx: 0, recSpring: { y: 0, yv: 0, x: 0, xv: 0 },
@@ -1076,7 +1077,7 @@ const combat = {
   focusT: 0, overT: 0,
   perks: { dmg: 0, crit: 0, maxHp: 0, armor: 0, speed: 0, reload: 0, cd: 0, mag: 0, drone: 0, skillDmg: 0, lifesteal: 0 },
   level: 1, xp: 0, xpNeed: 40, upgradePoints: 0, kills: 0,
-  wave: 0, waveState: 'idle', waveTimer: 0, waveClearCue: 0, pendingLevelUps: [], roundKills: 0,
+  wave: 0, waveState: 'idle', waveTimer: 0, waveClearCue: 0, act1WaveClearCue: 0, pendingLevelUps: [], roundKills: 0,
   adsHeld: false, sprinting: false, scopeShown: false,
   boltAction: null,
 };
@@ -1706,8 +1707,119 @@ function currentDef() { return WEAPONS[combat.weaponId]; }
 function currentStats() { return moddedStats(combat.weaponId); }
 function currentAmmo() { return combat.ammo[combat.weaponId]; }
 
+// ============================================================
+//  BUILD 68.7 · 枪械负重与配装底座
+//  · K-50：固定随身手枪，0 负重 / Act1 无限备弹 / 不可卸下（loadout 始终包含 k50）
+//  · 其余武器共用 15 点负重上限；整备/军械柜显示 X / 15，超重拦截并提示
+//  · 仅在 Act1 启用配装背包；?mode=legacy 维持旧逻辑（owned 全可用）
+// ============================================================
+const loadoutState = { blocks: 0, lastBlock: null, adds: 0, removes: 0, lastAdd: null, lastRemove: null };
+function loadoutEnabled() { return !!(world && world.mode === 'act1'); }
+function ensureLoadout() {
+  if (!Array.isArray(combat.loadout)) combat.loadout = [FIXED_SIDEARM_ID];
+  if (!combat.loadout.includes(FIXED_SIDEARM_ID)) combat.loadout.unshift(FIXED_SIDEARM_ID);
+  return combat.loadout;
+}
+function currentLoadoutWeight() { return loadoutWeight(ensureLoadout()); }
+function isWeaponCarried(id) { return loadoutEnabled() ? ensureLoadout().includes(id) : !!combat.owned[id]; }
+function loadoutAddCheck(id) {
+  const ids = ensureLoadout();
+  const now = currentLoadoutWeight(), add = weaponWeight(id);
+  if (ids.includes(id)) return { ok: true, already: true, weight: now, add: 0, after: now, limit: LOADOUT_WEIGHT_LIMIT, id };
+  return { ok: now + add <= LOADOUT_WEIGHT_LIMIT, already: false, weight: now, add, after: now + add, limit: LOADOUT_WEIGHT_LIMIT, id };
+}
+function recordLoadoutBlock(id, source, check, extra = {}) {
+  loadoutState.blocks++;
+  loadoutState.lastBlock = { id, name: WEAPONS[id] ? WEAPONS[id].short : id, weight: check.add, current: check.weight, after: check.after, limit: LOADOUT_WEIGHT_LIMIT, source, reason: extra.reason || 'overweight', at: +(combat.clock || 0).toFixed(2), ...extra };
+  publishLoadoutDebug();
+  return loadoutState.lastBlock;
+}
+function blockLoadoutOverweight(id, source, check) {
+  recordLoadoutBlock(id, source, check, { reason: 'overweight' });
+  showToast(`配装超重：当前 ${check.weight} / ${LOADOUT_WEIGHT_LIMIT}，携带 ${WEAPONS[id].short}（${check.add}）将达 ${check.after} / ${LOADOUT_WEIGHT_LIMIT}`, 2200);
+  try { audio.mech('deny'); } catch (e) { }
+  return { ...check, ok: false, blocked: true, reason: 'overweight' };
+}
+function addToLoadout(id, opts = {}) {
+  if (!loadoutEnabled()) return { ok: false, reason: 'legacy' };
+  const chk = loadoutAddCheck(id);
+  if (!chk.ok) {
+    if (opts.soft) { recordLoadoutBlock(id, opts.source || 'auto', chk, { reason: 'overweight_soft' }); return { ...chk, ok: false, blocked: true, reason: 'overweight' }; }
+    return blockLoadoutOverweight(id, opts.source || 'loadout', chk);
+  }
+  if (chk.already) return { ...chk, ok: true };
+  ensureLoadout().push(id);
+  loadoutState.adds++; loadoutState.lastAdd = { id, name: WEAPONS[id].short, weight: chk.add, total: chk.after, limit: LOADOUT_WEIGHT_LIMIT, source: opts.source || 'loadout', at: +(combat.clock || 0).toFixed(2) };
+  publishLoadoutDebug();
+  return { ...chk, ok: true };
+}
+function removeFromLoadout(id, opts = {}) {
+  if (!loadoutEnabled()) return { ok: false, reason: 'legacy' };
+  if (id === FIXED_SIDEARM_ID) {
+    recordLoadoutBlock(id, opts.source || 'loadout', { add: 0, weight: currentLoadoutWeight(), after: currentLoadoutWeight() }, { reason: 'fixed_sidearm_removal' });
+    showToast('K-50 为固定随身手枪，不可卸下（0 负重 · 无限备弹）', 1900);
+    try { audio.mech('deny'); } catch (e) { }
+    return { ok: false, reason: 'fixed_sidearm', protected: true };
+  }
+  const ids = ensureLoadout(); const idx = ids.indexOf(id);
+  if (idx < 0) return { ok: false, reason: 'not_carried' };
+  ids.splice(idx, 1);
+  const wasCurrent = combat.weaponId === id;
+  const after = currentLoadoutWeight();
+  loadoutState.removes++; loadoutState.lastRemove = { id, name: WEAPONS[id].short, weight: weaponWeight(id), total: after, limit: LOADOUT_WEIGHT_LIMIT, source: opts.source || 'loadout', at: +(combat.clock || 0).toFixed(2) };
+  if (wasCurrent) {
+    const next = ids.find(k => k !== id && combat.owned[k] && isWeaponCarried(k)) || FIXED_SIDEARM_ID;
+    try { switchWeapon(next); } catch (e) { combat.weaponId = next; }
+  }
+  publishLoadoutDebug(); refreshWeaponBar(); updateWeaponHUD(true);
+  return { ok: true, id, total: after, limit: LOADOUT_WEIGHT_LIMIT, switchedTo: wasCurrent ? combat.weaponId : null };
+}
+function tryCarryWeapon(id, opts = {}) {
+  if (!WEAPONS[id]) return { ok: false, reason: 'unknown_weapon' };
+  if (!loadoutEnabled()) return { ok: false, reason: 'legacy' };
+  if (!combat.owned[id]) return { ok: false, reason: 'not_owned' };
+  const r = addToLoadout(id, { source: opts.source || 'api' });
+  if (r.ok) { const ids = ensureLoadout(); const cur = combat.weaponId; try { switchWeapon(id); } catch (e) { } publishLoadoutDebug(); }
+  return r;
+}
+function autoCarryOwnedUpToLimit() {
+  if (!loadoutEnabled()) return currentLoadoutWeight();
+  for (const id of WEAPON_ORDER) {
+    if (id === FIXED_SIDEARM_ID || !combat.owned[id] || isWeaponCarried(id)) continue;
+    const chk = loadoutAddCheck(id);
+    if (chk.ok) { ensureLoadout().push(id); loadoutState.adds++; loadoutState.lastAdd = { id, name: WEAPONS[id].short, weight: chk.add, total: chk.after, limit: LOADOUT_WEIGHT_LIMIT, source: 'auto_fill', at: +(combat.clock || 0).toFixed(2) }; }
+  }
+  publishLoadoutDebug();
+  return currentLoadoutWeight();
+}
+function publishLoadoutDebug() {
+  const enabled = loadoutEnabled();
+  const ids = enabled ? [...ensureLoadout()] : WEAPON_ORDER.filter(id => combat.owned[id]);
+  const weight = loadoutWeight(ids), kAmmo = combat.ammo ? combat.ammo[FIXED_SIDEARM_ID] : null;
+  const kInf = !!(kAmmo && kAmmo.reserve === Infinity);
+  const entries = WEAPON_ORDER.map(id => ({
+    id, short: WEAPONS[id].short, cn: WEAPONS[id].cn, weight: weaponWeight(id), owned: !!combat.owned[id], carried: ids.includes(id),
+    current: combat.weaponId === id, fixedSidearm: id === FIXED_SIDEARM_ID, removable: id !== FIXED_SIDEARM_ID,
+  }));
+  window.__loadoutDebug = {
+    version: '68.7', rule: 'K-50 fixed sidearm: 0 weight / Act1 infinite reserve / cannot unequip; others share 15 cap',
+    active: enabled, limit: LOADOUT_WEIGHT_LIMIT, weight, display: `${weight} / ${LOADOUT_WEIGHT_LIMIT}`, overweight: weight > LOADOUT_WEIGHT_LIMIT,
+    carried: ids, entries,
+    k50: { weight: 0, fixed: true, removable: false, alwaysCarried: ids.includes(FIXED_SIDEARM_ID), infiniteReserve: enabled ? kInf : false, reserve: kAmmo ? (kAmmo.reserve === Infinity ? 'inf' : kAmmo.reserve) : null, mag: kAmmo ? kAmmo.mag : null, inLoadout: ids.includes(FIXED_SIDEARM_ID) },
+    blocks: loadoutState.blocks, lastBlock: loadoutState.lastBlock, adds: loadoutState.adds, removes: loadoutState.removes, lastAdd: loadoutState.lastAdd, lastRemove: loadoutState.lastRemove,
+    legacyUnchanged: !enabled,
+  };
+  return window.__loadoutDebug;
+}
+
 function switchWeapon(id) {
   if (!combat.owned[id]) { showToast(world && world.mode === 'act1' ? `${WEAPONS[id].short} 尚未解锁（防雨走廊军械柜 / 宝箱 / 精英·Boss / 狙击补给点获取）` : `${WEAPONS[id].short} 尚未解锁（Lv.${WEAPONS[id].unlockLv} 解锁）`); audio.mech('deny'); return; }
+  if (loadoutEnabled() && !isWeaponCarried(id)) {
+    const chk = loadoutAddCheck(id);
+    recordLoadoutBlock(id, 'switch', chk, { reason: 'not_in_loadout' });
+    showToast(`${WEAPONS[id].short} 已解锁但未在当前配装中（${currentLoadoutWeight()} / ${LOADOUT_WEIGHT_LIMIT}）· 请到军械柜调整携带武器`, 2000);
+    audio.mech('deny'); return;
+  }
   if (id === combat.weaponId) return;
   const prevId = combat.weaponId;
   // 切枪只取消切离武器正在进行的换弹状态；绝不修改新旧武器的 mag / reserve
@@ -1725,8 +1837,8 @@ function switchWeapon(id) {
   saveProgress();
 }
 function cycleWeapon(dir) {
-  const owned = WEAPON_ORDER.filter(k => combat.owned[k]);
-  if (owned.length < 2) { if (owned.length === 1) showToast(world && world.mode === 'act1' ? '暂无其他武器 · 前往防雨走廊军械柜/宝箱解锁' : '暂无其他武器 · 升级解锁新武器'); return; }
+  const owned = WEAPON_ORDER.filter(k => combat.owned[k] && isWeaponCarried(k));
+  if (owned.length < 2) { if (owned.length === 1) showToast(world && world.mode === 'act1' ? '当前配装仅 1 件武器 · 前往防雨走廊军械柜调整配装' : '暂无其他武器 · 升级解锁新武器'); return; }
   const idx = owned.indexOf(combat.weaponId);
   switchWeapon(owned[(idx + dir + owned.length) % owned.length]);
 }
@@ -2623,8 +2735,9 @@ function levelUp() {
 function unlockItem(u) {
   if (u.type === 'weapon') {
     const d = WEAPONS[u.key]; combat.owned[u.key] = true; combat.levels[u.key] = Math.max(1, combat.levels[u.key]); giveAmmoFull(u.key);
+    if (loadoutEnabled() && !isWeaponCarried(u.key)) addToLoadout(u.key, { soft: true, source: 'milestone' });
     addKillFeed(`解锁武器 <b>${d.short}</b>`, '', true);
-    showBanner(`解锁武器 · <em>${d.cn}</em>`, `${d.cls} · 已加入武器栏（数字键 ${WEAPON_ORDER.indexOf(u.key) + 1} 切换）`, 3.2);
+    showBanner(`解锁武器 · <em>${d.cn}</em>`, `${d.cls} · ${loadoutEnabled() ? (isWeaponCarried(u.key) ? `已加入配装（${currentLoadoutWeight()} / ${LOADOUT_WEIGHT_LIMIT}）` : `配装已满，已存入军械柜（${currentLoadoutWeight()} / ${LOADOUT_WEIGHT_LIMIT}）`) : '已加入武器栏'}（数字键 ${WEAPON_ORDER.indexOf(u.key) + 1} 切换）`, 3.2);
     refreshWeaponBar();
   } else if (u.type === 'skill') {
     const d = SKILL_DEFS[u.key]; combat.skills[u.key].unlocked = true; combat.skills[u.key].lvl = 1;
@@ -2762,6 +2875,9 @@ function upgradeItem(type, key) {
 }
 function renderArmory() {
   $('armPts').textContent = combat.upgradePoints;
+  const _lh = $('armLoadoutHint');
+  if (_lh) _lh.textContent = loadoutEnabled() ? `当前配装负重：${currentLoadoutWeight()} / ${LOADOUT_WEIGHT_LIMIT} · K-50 固定随身（0 负重 · 无限备弹 · 不可卸下）` : `旧港模式 · 当前武器：${WEAPONS[combat.weaponId].short}（不启用配装负重上限）`;
+  publishLoadoutDebug();
   const list = $('armList'); if (!list) return;
   list.innerHTML = '';
   for (const it of itemListForArmory()) {
@@ -2816,12 +2932,13 @@ function refreshWeaponBar() {
   const bar = $('wBar'); if (!bar) return; bar.innerHTML = '';
   WEAPON_ORDER.forEach((id, i) => {
     const d = WEAPONS[id]; const chip = document.createElement('div');
-    const owned = combat.owned[id], now = combat.weaponId === id;
-    chip.className = 'wchip' + (now ? ' now' : '') + (owned ? '' : ' lock');
+    const ownedAll = combat.owned[id], carried = ownedAll && isWeaponCarried(id), now = combat.weaponId === id;
+    const stowed = loadoutEnabled() && ownedAll && !carried;
+    chip.className = 'wchip' + (now ? ' now' : '') + (carried ? '' : ' lock') + (stowed ? ' stowed' : '');
     const keyTxt = keyShortDual('weapon' + (i + 1));
     const _act1Lock = world && world.mode === 'act1';
-    chip.innerHTML = `<i>${keyTxt}</i>${owned ? d.short : (_act1Lock ? '🔒' : '🔒' + d.unlockLv)}`;
-    chip.title = owned ? d.cn : (_act1Lock ? `${d.cn} · 未解锁（军械柜 / 宝箱 / 精英·Boss / 狙击补给点）` : `${d.cn} · Lv.${d.unlockLv} 解锁`);
+    chip.innerHTML = `<i>${keyTxt}</i>${carried ? d.short : (stowed ? '暂存' : (_act1Lock ? '🔒' : '🔒' + d.unlockLv))}`;
+    chip.title = carried ? d.cn : (stowed ? `${d.cn} · 已解锁但未携带（${currentLoadoutWeight()} / ${LOADOUT_WEIGHT_LIMIT}）· 请到军械柜调整配装` : (_act1Lock ? `${d.cn} · 未解锁（军械柜 / 宝箱 / 精英·Boss / 狙击补给点）` : `${d.cn} · Lv.${d.unlockLv} 解锁`));
     if (IS_TOUCH) chip.addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); switchWeapon(id); });
     bar.appendChild(chip);
   });
@@ -3062,9 +3179,24 @@ function killEntity(e, isHead = false, opts = {}) {
   if (gameState === 'playing') showKillEmblem(streak, !!isHead);
   // v46：每波最后一个敌人被击倒 → 官方 5th/6th 五杀确认音（降半八度，kill_5，与连杀数无关）；
   // 非清波的 1~4 杀 → 原版 1~4 杀确认音（降半八度）；非清波的 5 连杀及以后 → kill_5_hi（与 4 杀同配器，整体高一个半音）。
-  const waveLast = gameState === 'playing' && combat.waveState === 'active' && enemies.getAlive() === 0 && combat.waveClearCue !== combat.wave;
-  if (waveLast) combat.waveClearCue = combat.wave;
+  // BUILD 68.7：Act1 每波/遭遇区最后一个敌人也触发清场五杀音（此前只判断 legacy waveState==='active'，导致 Act1 清场无声）
+  let waveLast = false, act1ClearKey = null;
+  if (gameState === 'playing') {
+    if (combat.waveState === 'active') {
+      waveLast = enemies.getAlive() === 0 && combat.waveClearCue !== combat.wave;
+    } else if (world && world.mode === 'act1' && e && e.act1EncounterId && world.meta && Array.isArray(world.meta.encounters)) {
+      const enc = world.meta.encounters.find(x => x && x.id === e.act1EncounterId);
+      const key = enc ? ('enc:' + enc.id + ':' + enc.waveIndex) : null;
+      if (enc && key && Array.isArray(enc.waveList) && enc.waveList.length > 0 && enc.waveList.every(x => x && !x.alive) && enemies.getAlive() === 0 && combat.act1WaveClearCue !== key) {
+        waveLast = true; act1ClearKey = key;
+      }
+    }
+  }
+  if (waveLast) { if (act1ClearKey) combat.act1WaveClearCue = act1ClearKey; else combat.waveClearCue = combat.wave; }
   audio.killConfirm(tier, !!isHead, waveLast);
+  if (waveLast && audio.__sampleStats) {
+    audio.__sampleStats.lastClearCue = { key: act1ClearKey || ('legacy_wave:' + combat.wave), name: audio.__sampleStats.lastKillName, tier: audio.__sampleStats.lastKill, at: +combat.clock.toFixed(2) };
+  }
   addXP((spec.xp || 0) + Math.floor(Math.max(0, combat.wave - 1) * 1.5));
   if (combat.perks.lifesteal > 0) heal(3 * combat.perks.lifesteal, false);
   // BUILD 68.5 肉鸽词条：余烬汲取（击杀回血，静默生效）
@@ -4153,13 +4285,15 @@ function buildDevUI() {
     for (const id of WEAPON_ORDER) if (!combat.owned[id]) { combat.owned[id] = true; combat.levels[id] = combat.levels[id] || 1; giveAmmoFull(id); }
     for (const k of SKILL_KEYS) { combat.skills[k].unlocked = true; combat.skills[k].lvl = combat.skills[k].lvl || 1; combat.cds[k] = 0; }
     combat.drone.unlocked = true; combat.drone.lvl = combat.drone.lvl || 1; combat.drone.deployed = true;
-    devAfterChange('已解锁全部武器/技能/无人机');
+    autoCarryOwnedUpToLimit();
+    devAfterChange('已解锁全部武器/技能/无人机（配装已按 15 点上限自动填充）');
   });
   $('devMaxAll').addEventListener('click', () => {
     for (const id of WEAPON_ORDER) { combat.owned[id] = true; combat.levels[id] = 5; giveAmmoFull(id); }
     for (const k of SKILL_KEYS) { combat.skills[k].unlocked = true; combat.skills[k].lvl = 5; combat.cds[k] = 0; }
     combat.drone.unlocked = true; combat.drone.lvl = 5; combat.drone.deployed = true;
-    devAfterChange('全武器/技能/无人机已满级');
+    autoCarryOwnedUpToLimit();
+    devAfterChange('全武器/技能/无人机已满级（配装按 15 点上限自动填充）');
   });
   // 升级进度
   $('devLvMinus').addEventListener('click', () => { combat.level = Math.max(1, combat.level - 1); combat.xpNeed = 40 + (combat.level - 1) * 30; devAfterChange('等级 Lv.' + combat.level); });
@@ -4231,13 +4365,19 @@ function resetRun() {
     combat.weaponId = 'mp9';
     combat.owned = { k50: true, mp9: true, m890: false, vx47: false, ax338: false, aa12: false };
     combat.levels = { k50: 1, mp9: 1, m890: 1, vx47: 1, ax338: 1, aa12: 1 };
+    // BUILD 68.7：K-50 固定随身（0 负重）+ MP-9 初始主武器（3 / 15）；其余武器靠局内解锁并受 15 点负重上限约束
+    combat.loadout = [FIXED_SIDEARM_ID, 'mp9'];
   } else {
     combat.weaponId = saved.weaponId || 'k50';
     combat.owned = { ...saved.owned }; combat.levels = { ...saved.levels };
+    combat.loadout = null; // legacy 模式维持旧逻辑，不启用配装负重
     if (!combat.owned[combat.weaponId]) combat.weaponId = 'k50';
   }
+  loadoutState.blocks = 0; loadoutState.lastBlock = null; loadoutState.adds = 0; loadoutState.removes = 0; loadoutState.lastAdd = null; loadoutState.lastRemove = null;
+  combat.act1WaveClearCue = 0;
   combat.ammo = {}; combat.ammoByWeaponId = combat.ammo;
   for (const id of WEAPON_ORDER) if (combat.owned[id]) giveAmmoFull(id);
+  publishLoadoutDebug();
   if (!combat.ammo[combat.weaponId]) giveAmmoFull(combat.weaponId);
   combat.nextShotAt = 0; combat.lastShotAt = -10; combat.reload = null; combat.equipLock = 0.3; combat.semiLatch = false; combat.bloom = 0; combat.recoilDebt = 0; combat.reloadSfx = 0; combat.recSpring = { y: 0, yv: 0, x: 0, xv: 0 }; window.__recoilDebug = { pitchOffset: 0, yawOffset: 0, yv: 0, xv: 0, shots: 0 };
   for (const k of SKILL_KEYS) { const sk = saved.skills[k] || {}; combat.skills[k] = { unlocked: !!sk.unlocked, lvl: Math.max(1, Math.min(5, sk.lvl || 1)) }; combat.cds[k] = 0; }
@@ -4464,7 +4604,7 @@ function _setAct1Modal(kind, title, sub, html, closable) {
   const box = $('act1Modal'), body = $('act1ModalBody'), tt = $('act1ModalTitle'), ss = $('act1ModalSub'), kk = $('act1ModalKicker'), cl = $('act1ModalClose');
   if (!box || !body) return false;
   if (act1Runtime) act1Runtime.modal = Object.assign(act1Runtime.modal || {}, { kind, closable: !!closable });
-  if (kk) kk.textContent = 'BUILD 68.6 // ' + (kind === 'rogue' ? 'ROGUE PERK' : 'FIELD STATION');
+  if (kk) kk.textContent = 'BUILD 68.7 // ' + (kind === 'rogue' ? 'ROGUE PERK' : 'FIELD STATION');
   if (tt) tt.textContent = title || '';
   if (ss) ss.textContent = sub || '';
   body.innerHTML = html || '';
@@ -4519,39 +4659,81 @@ function closeAct1Modal(fromGesture = false) {
 function renderArmoryModal(st) {
   if (!act1Runtime) return;
   const pts = combat.upgradePoints;
-  let html = `<div class="a1m-note">强化点：<b>${pts}</b> · 点击已解锁武器即可更换携带；锁定武器消耗 <b>1 强化点</b> 解锁并装备。<br><span class="a1m-muted">配装预留：总负重 15 / 三栏配装入口（BUILD 70 实装，本版暂不启用）</span></div><div class="a1m-grid">`;
+  const wNow = currentLoadoutWeight();
+  let html = `<div class="a1m-note">强化点：<b>${pts}</b> · <b>配装负重：<span id="armoryLoadoutWeight">${wNow} / ${LOADOUT_WEIGHT_LIMIT}</span></b> · K-50 固定随身（0 负重 · 无限备弹 · 不可卸下）<br><span class="a1m-muted">点击已携带武器切换；点击「卸下」移出配装；库存武器点击加入配装；锁定武器消耗 <b>1 强化点</b> 解锁并加入配装。超过 ${LOADOUT_WEIGHT_LIMIT} 点会被拦截。</span></div><div class="a1m-grid">`;
   for (const id of WEAPON_ORDER) {
-    const d = WEAPONS[id], owned = !!combat.owned[id], cur = combat.weaponId === id;
+    const d = WEAPONS[id], owned = !!combat.owned[id], cur = combat.weaponId === id, fixed = id === FIXED_SIDEARM_ID, carried = owned && isWeaponCarried(id), w = weaponWeight(id);
     const am = combat.ammo[id];
-    html += `<button class="a1m-item${cur ? ' cur' : ''}${owned ? '' : ' locked'}" data-armory-weapon="${id}"><div class="a1m-item-h"><b>${d.short}</b><span>${cur ? '当前装备' : (owned ? '已解锁' : '🔒 未解锁')}</span></div><div class="a1m-item-s">${d.cn} · ${d.cls}</div><div class="a1m-item-s">${owned ? `备弹 ${am && am.reserve === Infinity ? '∞' : (am ? am.reserve : '-')}` : '消耗 1 强化点解锁并装备'}</div></button>`;
+    const addChk = loadoutAddCheck(id);
+    const status = fixed ? '固定随身' + (cur ? ' · 当前装备' : '') : (cur ? '当前装备' : (carried ? '已携带' : (owned ? '库存 · 未携带' : '🔒 未解锁')));
+    let sub = '';
+    if (fixed) sub = `0 负重 · 无限备弹 ∞ · 不可卸下（固定随身手枪）`;
+    else if (owned && carried) sub = `${w} 负重 · 备弹 ${am && am.reserve === Infinity ? '∞' : (am ? am.reserve : '-')} · 点击切换 / 点右侧「卸下」移出配装`;
+    else if (owned) sub = `${w} 负重 · 已存入军械柜 · 点击加入配装（${wNow} + ${w} = ${wNow + w} / ${LOADOUT_WEIGHT_LIMIT}）`;
+    else if (!addChk.ok) sub = `${w} 负重 · 解锁并携带将超重（${addChk.after} / ${LOADOUT_WEIGHT_LIMIT}）· 需先卸下其他武器`;
+    else sub = `${w} 负重 · 消耗 1 强化点解锁并加入配装（${addChk.after} / ${LOADOUT_WEIGHT_LIMIT}）`;
+    const removeTag = (!fixed && owned && carried) ? `<i class="a1m-mini" data-armory-remove="${id}">卸下</i>` : '';
+    html += `<button class="a1m-item${cur ? ' cur' : ''}${owned ? '' : ' locked'}${owned && !carried ? ' stowed' : ''}" data-armory-weapon="${id}"><div class="a1m-item-h"><b>${d.short}</b><span>${status} · ${w} 负重${removeTag}</span></div><div class="a1m-item-s">${d.cn} · ${d.cls}</div><div class="a1m-item-s">${sub}</div></button>`;
   }
   html += '</div>';
   const prevModal = act1Runtime.modal;
-  _setAct1Modal('armory', `军械柜 · ${st.corridorId === 'corridor1' ? '1号防雨检查走廊' : '2号防雨补给走廊'}`, 'ARMORY // 更换武器 / 解锁', html, true);
+  _setAct1Modal('armory', `军械柜 · ${st.corridorId === 'corridor1' ? '1号防雨检查走廊' : '2号防雨补给走廊'}`, `ARMORY // 配装负重 ${wNow} / ${LOADOUT_WEIGHT_LIMIT}`, html, true);
   act1Runtime.modal = Object.assign({}, prevModal || {}, { type: 'armory', stationId: st.id, closable: true });
   const body = $('act1ModalBody');
-  body.querySelectorAll('[data-armory-weapon]').forEach(btn => { btn.onclick = () => armoryWeaponClick(btn.dataset.armoryWeapon, st); });
+  body.querySelectorAll('[data-armory-weapon]').forEach(btn => {
+    btn.onclick = (ev) => {
+      const rm = ev && ev.target && ev.target.closest ? ev.target.closest('[data-armory-remove]') : null;
+      if (rm) { ev.preventDefault(); ev.stopPropagation(); armoryRemoveWeapon(rm.dataset.armoryRemove, st); return; }
+      armoryWeaponClick(btn.dataset.armoryWeapon, st);
+    };
+  });
+}
+function armoryRemoveWeapon(id, st) {
+  if (!act1Runtime || !WEAPONS[id]) return;
+  const r = removeFromLoadout(id, { source: 'armory' });
+  if (r.ok) {
+    showToast(`已卸下 ${WEAPONS[id].short} · 当前配装 ${r.total} / ${LOADOUT_WEIGHT_LIMIT}`, 1600);
+    audio.mech('ui');
+    refreshWeaponBar(); updateWeaponHUD(true); renderArmoryModal(st);
+  } else if (r.reason === 'fixed_sidearm') {
+    renderArmoryModal(st);
+  }
 }
 function armoryWeaponClick(id, st) {
   if (!act1Runtime || !WEAPONS[id]) return;
-  if (combat.owned[id]) {
-    switchWeapon(id);
-    showToast(`已更换携带：${WEAPONS[id].short}`);
-    audio.mech('ui');
-    renderArmoryModal(st);
+  if (id === FIXED_SIDEARM_ID) {
+    if (combat.weaponId !== id) switchWeapon(id);
+    showToast('K-50 为固定随身手枪 · 不可卸下（0 负重 · 无限备弹）', 1600);
+    audio.mech('ui'); publishLoadoutDebug(); refreshWeaponBar(); updateWeaponHUD(true); renderArmoryModal(st);
     return;
   }
+  if (combat.owned[id]) {
+    if (!isWeaponCarried(id)) {
+      const r = tryCarryWeapon(id, { source: 'armory' });
+      if (!r.ok) { renderArmoryModal(st); return; }
+      showToast(`已加入配装并装备：${WEAPONS[id].short} · ${currentLoadoutWeight()} / ${LOADOUT_WEIGHT_LIMIT}`, 1800);
+    } else {
+      switchWeapon(id);
+      showToast(`已切换携带：${WEAPONS[id].short} · 配装 ${currentLoadoutWeight()} / ${LOADOUT_WEIGHT_LIMIT}`, 1500);
+    }
+    audio.mech('ui'); publishLoadoutDebug(); refreshWeaponBar(); updateWeaponHUD(true); renderArmoryModal(st);
+    return;
+  }
+  // 锁定武器：先检查负重，超重直接拦截且不扣强化点
+  const chk = loadoutAddCheck(id);
+  if (!chk.ok) { blockLoadoutOverweight(id, 'armory_unlock', chk); publishLoadoutDebug(); renderArmoryModal(st); return; }
   if (combat.upgradePoints < 1) { showToast('强化点不足（锁定武器解锁需 1 强化点）'); audio.mech('deny'); return; }
   combat.upgradePoints--;
   combat.owned[id] = true; combat.levels[id] = Math.max(1, combat.levels[id] || 1);
   giveAmmoFull(id);
+  const addRes = addToLoadout(id, { source: 'armory_unlock' });
   act1Runtime.unlockLog.push({ id, source: 'armory:' + st.id, alreadyUnlocked: false, cost: 1, t: +combat.clock.toFixed(2) });
   act1Runtime.pointLog.push({ delta: -1, reason: 'unlock:' + id, t: +combat.clock.toFixed(2) });
   window.__act1Unlocks = act1Runtime.unlockLog.slice(-12);
   switchWeapon(id);
-  showToast(`军械柜解锁：${WEAPONS[id].cn} · 已装备`, 1800);
+  showToast(`军械柜解锁：${WEAPONS[id].cn} · 已装备（配装 ${currentLoadoutWeight()} / ${LOADOUT_WEIGHT_LIMIT}）`, 1800);
   audio.mech('unlock');
-  refreshWeaponBar(); updateWeaponHUD(true); updateSkillHUD();
+  publishLoadoutDebug(); refreshWeaponBar(); updateWeaponHUD(true); updateSkillHUD();
   renderArmoryModal(st);
 }
 function renderBenchModal(st) {
@@ -4599,7 +4781,9 @@ function useSupplyStation(st) {
   if (st.corridorId === 'corridor2') world.meta.corridorResupplied = true;
   if (act1Runtime) act1Runtime.resupplyLogs.push({ stationId: st.id, corridorId: st.corridorId, t: +combat.clock.toFixed(2), hpBefore: +beforeHp.toFixed(1), hpAfter: +player.hp.toFixed(1), ...resupply });
   window.__act1SupplyLog = (window.__act1SupplyLog || []).slice(-9); window.__act1SupplyLog.push({ stationId: st.id, hpBefore: +beforeHp.toFixed(1), hpAfter: +player.hp.toFixed(1), t: +combat.clock.toFixed(2), ...resupply });
-  showBanner(`整备完成 · ${st.label}`, `${st.corridorId === 'corridor1' ? '1号防雨检查走廊' : '2号防雨补给走廊'} · 生命已回满 · 有限武器备弹已补满`, 2.4);
+  if (st.corridorId === 'corridor1') showBanner(`整备完成 · ${st.label}`, `${st.corridorId === 'corridor1' ? '1号防雨检查走廊' : '2号防雨补给走廊'} · 生命已回满 · 有限武器备弹已补满 · 配装 ${currentLoadoutWeight()} / ${LOADOUT_WEIGHT_LIMIT}`, 2.4);
+  else showBanner(`整备完成 · ${st.label}`, `${st.corridorId === 'corridor1' ? '1号防雨检查走廊' : '2号防雨补给走廊'} · 生命已回满 · 有限武器备弹已补满 · 配装 ${currentLoadoutWeight()} / ${LOADOUT_WEIGHT_LIMIT}`, 2.4);
+  publishLoadoutDebug();
   audio.mech('pickup'); updateWeaponHUD(true);
 }
 function handleStationInteract(st) {
@@ -4621,10 +4805,22 @@ function grantWeaponUnlock(id, source) {
   const d = WEAPONS[id]; if (!d) return { id, already: true, ok: false };
   const already = !!combat.owned[id];
   if (!already) { combat.owned[id] = true; combat.levels[id] = Math.max(1, combat.levels[id] || 1); giveAmmoFull(id); }
-  if (act1Runtime) act1Runtime.unlockLog.push({ id, source, alreadyUnlocked: already, cost: 0, t: +combat.clock.toFixed(2) });
+  let carried = true, overweight = false;
+  if (loadoutEnabled() && id !== FIXED_SIDEARM_ID) {
+    if (!isWeaponCarried(id)) {
+      const lr = addToLoadout(id, { soft: true, source });
+      carried = !!lr.ok; overweight = !lr.ok;
+      if (overweight) {
+        loadoutState.lastUnlock = { id, name: d.short, at: +combat.clock.toFixed(2), stored: true, weight: currentLoadoutWeight(), limit: LOADOUT_WEIGHT_LIMIT };
+        showToast(`配装超重：${d.short} 已解锁并存入军械柜（当前配装 ${currentLoadoutWeight()} / ${LOADOUT_WEIGHT_LIMIT}）· 请到军械柜卸下其他武器后再携带`, 2400);
+      }
+    }
+  }
+  const lw = loadoutEnabled() ? { weight: currentLoadoutWeight(), limit: LOADOUT_WEIGHT_LIMIT } : null;
+  if (act1Runtime) act1Runtime.unlockLog.push({ id, source, alreadyUnlocked: already, cost: 0, t: +combat.clock.toFixed(2), autoCarried: carried, overweight, loadoutWeight: lw ? lw.weight : null });
   window.__act1Unlocks = act1Runtime ? act1Runtime.unlockLog.slice(-12) : [];
-  refreshWeaponBar(); updateWeaponHUD(true);
-  return { id, already, ok: true };
+  publishLoadoutDebug(); refreshWeaponBar(); updateWeaponHUD(true);
+  return { id, already, ok: true, carried, overweight, loadout: lw, weight: lw ? lw.weight : null, limit: LOADOUT_WEIGHT_LIMIT };
 }
 function grantTideChestRewards() {
   if (!world || world.mode !== 'act1' || !act1Runtime) return null;
@@ -4639,10 +4835,10 @@ function grantTideChestRewards() {
   const drops = [[9.25, 261.6], [10.6, 260.25], [9.0, 259.05], [7.0, 259.85]];
   const spawned = [];
   for (const [dx, dz] of drops) { const d = enemies.spawnDrop ? enemies.spawnDrop('ember', dx, dz) : null; if (d) spawned.push(d.serial || 0); }
-  rt.chestLog = { openedAt: +combat.clock.toFixed(2), x: meta.chest.x, z: meta.chest.z, weaponGranted: unlock.id, weaponAlreadyOwned: unlock.already, rogueChoice: true, emberDrops: 4, emberSerials: spawned };
+  rt.chestLog = { openedAt: +combat.clock.toFixed(2), x: meta.chest.x, z: meta.chest.z, weaponGranted: unlock.id, weaponAlreadyOwned: unlock.already, autoCarried: unlock.carried !== false, overweight: !!unlock.overweight, loadoutWeight: currentLoadoutWeight(), loadoutLimit: LOADOUT_WEIGHT_LIMIT, rogueChoice: true, emberDrops: 4, emberSerials: spawned };
   rt.tempBuff = null;
-  window.__act1Chest = { opened: true, openedAt: rt.chestLog.openedAt, chestX: meta.chest.x, chestZ: meta.chest.z, weaponGranted: unlock.id, weaponName: WEAPONS[unlock.id].cn, weaponNew: !unlock.already, rogueChoice: true, emberDrops: 4, emberSerials: spawned, tempBuff: null };
-  showBanner('潮汐宝藏箱已开启', `获得 ${WEAPONS[unlock.id].cn}${unlock.already ? '（已拥有 → 强化点 +1）' : '（已解锁）'} · 4 枚余烬火种 · 肉鸽词条三选一`, 3.0);
+  window.__act1Chest = { opened: true, openedAt: rt.chestLog.openedAt, chestX: meta.chest.x, chestZ: meta.chest.z, weaponGranted: unlock.id, weaponName: WEAPONS[unlock.id].cn, weaponNew: !unlock.already, autoCarried: unlock.carried !== false, overweight: !!unlock.overweight, loadoutWeight: currentLoadoutWeight(), loadoutLimit: LOADOUT_WEIGHT_LIMIT, rogueChoice: true, emberDrops: 4, emberSerials: spawned, tempBuff: null };
+  showBanner('潮汐宝藏箱已开启', `获得 ${WEAPONS[unlock.id].cn}${unlock.already ? '（已拥有 → 强化点 +1）' : (unlock.carried === false ? '（配装超重，已存入军械柜）' : '（已解锁并加入配装）')} · 4 枚余烬火种 · 肉鸽词条三选一`, 3.0);
   audio.mech('unlock');
   openRogueChoice('tide_chest');
   return rt.chestLog;
@@ -4653,9 +4849,9 @@ function claimSniperAmmo(source) {
   sa.claimed = true;
   const u = grantWeaponUnlock('ax338', 'sniper_ammo_point');
   giveAmmoFull('ax338');
-  act1Runtime.sniperAmmoLog = { claimedAt: +combat.clock.toFixed(2), x: sa.x, z: sa.z, weapon: 'ax338', alreadyOwned: u.already, source: source || 'proximity', ammoFull: true };
+  act1Runtime.sniperAmmoLog = { claimedAt: +combat.clock.toFixed(2), x: sa.x, z: sa.z, weapon: 'ax338', alreadyOwned: u.already, source: source || 'proximity', ammoFull: true, autoCarried: u.carried !== false, overweight: !!u.overweight, loadoutWeight: currentLoadoutWeight(), loadoutLimit: LOADOUT_WEIGHT_LIMIT };
   window.__act1SniperAmmo = { claimed: true, ...act1Runtime.sniperAmmoLog };
-  showBanner('狙击弹药补给点', `AX-338 栓动狙击枪${u.already ? '备弹已补满' : '已解锁 · 备弹补满'} · 废弃港务办公区对岸对狙`, 2.5);
+  showBanner('狙击弹药补给点', `AX-338 栓动狙击枪${u.already ? '备弹已补满' : (u.carried === false ? '已解锁并存入军械柜（配装已满，请到军械柜调整）' : '已解锁并加入配装 · 备弹补满')} · 废弃港务办公区对岸对狙`, 2.8);
   audio.mech('pickup'); refreshWeaponBar(); updateWeaponHUD(true);
   return true;
 }
@@ -4773,6 +4969,18 @@ function updateAct1(dt) {
     // BUILD 68.5：清完大遭遇，重置连杀音效计数/音高与连杀徽章
     combat.roundKills = 0; hideKillEmblem();
     if (enc.state === 'cleared') return;
+    // BUILD 68.7：清场/五杀音补回兜底 —— 若最后一杀未经 killEntity 置位（或异常中断），清场时补播一次；已播过则不重复
+    {
+      const finalKey = 'enc:' + enc.id + ':' + enc.waveIndex;
+      if (enc.waveIndex === enc.waveCount - 1 && combat.act1WaveClearCue !== finalKey) {
+        combat.act1WaveClearCue = finalKey;
+        try { audio.killConfirm(5, false, true); } catch (e) { }
+        if (audio.__sampleStats) {
+          audio.__sampleStats.clearCueFallback = (audio.__sampleStats.clearCueFallback || 0) + 1;
+          audio.__sampleStats.lastClearCue = { key: finalKey + ':fallback', name: audio.__sampleStats.lastKillName, tier: audio.__sampleStats.lastKill, at: +combat.clock.toFixed(2) };
+        }
+      }
+    }
     enc.state = 'cleared'; enc.cleared = true; enc.clearedAt = +combat.clock.toFixed(2);
     if (meta.clearedEncounters[enc.id]) return;
     meta.clearedEncounters[enc.id] = true;
@@ -4791,10 +4999,10 @@ function updateAct1(dt) {
     // 精英 / Boss 武器掉落解锁
     const extras = [];
     if (enc.id === 'enc_gatekeeper') {
-      const u = grantWeaponUnlock('aa12', 'elite_gatekeeper'); extras.push(u.already ? 'AA-12 已拥有 → 强化点 +1' : '解锁 AA-12 全自动霰弹枪');
+      const u = grantWeaponUnlock('aa12', 'elite_gatekeeper'); extras.push(u.already ? 'AA-12 已拥有 → 强化点 +1' : (u.carried === false ? '解锁 AA-12 并存入军械柜（配装超重）' : '解锁 AA-12 全自动霰弹枪并加入配装'));
       if (u.already) { combat.upgradePoints += 1; rt.pointLog.push({ delta: 1, reason: 'dup:aa12', t: +combat.clock.toFixed(2) }); }
     } else if (enc.id === 'enc_boss') {
-      const u = grantWeaponUnlock('m890', 'boss_vigna'); extras.push(u.already ? 'M890 已拥有 → 强化点 +1' : '解锁 M890 泵动霰弹枪');
+      const u = grantWeaponUnlock('m890', 'boss_vigna'); extras.push(u.already ? 'M890 已拥有 → 强化点 +1' : (u.carried === false ? '解锁 M890 并存入军械柜（配装超重）' : '解锁 M890 泵动霰弹枪并加入配装'));
       if (u.already) { combat.upgradePoints += 1; rt.pointLog.push({ delta: 1, reason: 'dup:m890', t: +combat.clock.toFixed(2) }); }
     }
     const draw = _willDraw(enc.id);
@@ -4808,22 +5016,43 @@ function updateAct1(dt) {
     const wave = enc.waves[idx]; if (!wave) return;
     enc.waveIndex = idx; enc.waveList = [];
     const entries = wave.entries || []; const pts = enc.spawnPoints && enc.spawnPoints.length ? enc.spawnPoints : [];
+    const chosen = [];
     for (let i = 0; i < entries.length; i++) {
       const rawEntry = entries[i]; const entry = typeof rawEntry === 'string' ? { type: rawEntry } : rawEntry;
       let sx, sz;
       if (entry.at && Number.isFinite(entry.at.x) && Number.isFinite(entry.at.z)) { sx = entry.at.x; sz = entry.at.z; }
       else {
+        // BUILD 68.7：刷怪分散选择 —— 确定性采样一批候选，优先远离玩家且与同波已选点位拉开间距（不扎堆门口/同一侧）
         let p = null;
-        for (let tryN = 0; tryN < Math.max(4, pts.length); tryN++) {
-          const cand = pts[(rt.spawnCursor * 3 + i * 2 + idx * 5 + tryN * 7) % Math.max(1, pts.length)]; rt.spawnCursor++;
-          if (!cand) continue;
-          if (world.isSafeZone(cand.x, cand.z)) continue;
-          if (Math.hypot(cand.x - player.x, cand.z - player.z) < 3.2) continue;
-          p = cand; break;
+        const nPts = pts.length;
+        if (nPts > 0) {
+          const stride = (nPts % 23 === 0) ? 29 : 23;
+          const start = ((rt.spawnCursor * 7 + i * 11 + idx * 13) % nPts + nPts) % nPts;
+          const seenIdx = new Set();
+          let best = null, bestScore = -Infinity;
+          const sampleCount = Math.min(nPts, 56);
+          for (let t = 0; t < sampleCount; t++) {
+            const ci = (start + t * stride) % nPts;
+            if (seenIdx.has(ci)) continue; seenIdx.add(ci);
+            const cand = pts[ci]; if (!cand) continue;
+            if (world.isSafeZone(cand.x, cand.z)) continue;
+            const dp = Math.hypot(cand.x - player.x, cand.z - player.z);
+            if (dp < 3.2) continue;
+            let minPair = Infinity;
+            for (const ch of chosen) { const dd = Math.hypot(cand.x - ch.x, cand.z - ch.z); if (dd < minPair) minPair = dd; }
+            if (!Number.isFinite(minPair)) minPair = 12;
+            // 主权重：同波间距（最多 9m 饱和）× 3 + 玩家距离（最多 22m 饱和）× 0.45 + 轻微确定性扰动
+            const jitter = ((ci * 37 + i * 13 + idx * 5) % 11) * 0.035;
+            const score = Math.min(minPair, 9) * 3.0 + Math.min(dp, 22) * 0.45 + jitter + (minPair >= 3.6 ? 2.0 : (minPair < 2.4 ? -3.0 : 0));
+            if (score > bestScore) { bestScore = score; best = cand; }
+          }
+          if (best) p = best;
+          rt.spawnCursor += 3 + (i % 3);
         }
-        if (!p) p = pts[(rt.spawnCursor++ * 3 + i * 2 + idx * 5) % Math.max(1, pts.length)] || { x: (enc.trigger.x0 + enc.trigger.x1) / 2, z: enc.trigger.z1 + 5 };
+        if (!p) p = pts[(rt.spawnCursor++ * 3 + i * 2 + idx * 5) % Math.max(1, nPts)] || { x: (enc.trigger.x0 + enc.trigger.x1) / 2, z: enc.trigger.z1 + 5 };
         sx = p.x; sz = p.z;
       }
+      chosen.push({ x: sx, z: sz });
       // BUILD 68.5：刷怪落点必须落在 encounter.walkableBounds 合法范围；固定出生点越界/压墙时拉回最近合法可走点
       if (world.isEncounterPointLegal && !world.isEncounterPointLegal(enc, sx, sz, 0.25)) {
         const legal = world.nearestEncounterLegalPoint(enc, sx, sz);
@@ -4845,6 +5074,16 @@ function updateAct1(dt) {
       enc.enemyList.push(e); enc.waveList.push(e);
     }
     enc.spawned += entries.length; enc.remainingToSpawn = 0; enc.state = 'active';
+    // BUILD 68.7：记录本波实际落点分布 / 对象池饱和跳过数，供精简自检
+    {
+      const posList = enc.waveList.map(e => ({ x: +e.x.toFixed(2), z: +e.z.toFixed(2), type: e.type }));
+      let minPair = Infinity;
+      for (let a = 0; a < posList.length; a++) for (let b = a + 1; b < posList.length; b++) { const d = Math.hypot(posList[a].x - posList[b].x, posList[a].z - posList[b].z); if (d < minPair) minPair = d; }
+      const skipped = Math.max(0, entries.length - enc.waveList.length);
+      if (skipped) rt.poolSkips = (rt.poolSkips || 0) + skipped;
+      rt.lastWaveSpawns = { encounterId: enc.id, wave: idx + 1, requested: entries.length, spawned: enc.waveList.length, skipped, positions: posList, minPairDist: Number.isFinite(minPair) ? +minPair.toFixed(2) : null, at: +combat.clock.toFixed(2) };
+      enc.lastWaveSpawns = rt.lastWaveSpawns; window.__act1LastWaveSpawns = rt.lastWaveSpawns;
+    }
     rt.waveActivations.push({ encounterId: enc.id, wave: idx + 1, totalWaves: enc.waveCount, count: entries.length, types: entries.map(en => (typeof en === 'string' ? en : en.type)), t: +combat.clock.toFixed(2) });
     showToast(`遭遇 · ${enc.title} · 第 ${idx + 1}/${enc.waveCount} 波（${entries.length} 只）`);
     audio.mech('wave');
@@ -4859,7 +5098,7 @@ function updateAct1(dt) {
       // BUILD 68.6：进入 mod1 / mod2 节点时激活 runGraph 节点（mod2 注入浓雾异常 apply；清场 finishClear -> completeNode dispose）
       if (rg) { if (enc.id === 'enc_mod1') rg.enterNode('mod1', { via: 'encounter_trigger' }); else if (enc.id === 'enc_mod2') rg.enterNode('mod2', { via: 'encounter_trigger' }); }
       // BUILD 68.5：进入新关卡/大遭遇立即重置连杀音效计数与音高
-      combat.roundKills = 0; hideKillEmblem();
+      combat.roundKills = 0; combat.act1WaveClearCue = 0; hideKillEmblem();
       enc.state = 'spawning'; enc.enemyList = []; enc.waveList = []; enc.waveIndex = -1; enc.spawned = 0; enc.remainingToSpawn = 0; enc.cleared = false;
       enc.activatedAt = +combat.clock.toFixed(2);
       rt.encounterActivations.push({ id: enc.id, t: +combat.clock.toFixed(2), count: enc.enemyTotal, waves: enc.waveCount, perWave: enc.waves.map(w => w.entries.length), style: enc.style || '', enemyIds: [] });
@@ -4924,7 +5163,7 @@ function updateAct1(dt) {
   if (meta.clearedEncounters['enc_boss'] && world.isGateOpen('gate_north')) {
     if (pointInRect(player.x, player.z, meta.finish, 0) && !rt.finished) {
       rt.finished = true; rt.finishedAt = +combat.clock.toFixed(2); window.__act1Finished = true;
-      showBanner('第一幕主链完成 · <em>遗忘之港</em>', '北部外闸门码头 · BUILD 68.6', 3.4);
+      showBanner('第一幕主链完成 · <em>遗忘之港</em>', '北部外闸门码头 · BUILD 68.7', 3.4);
       audio.mech('level'); addKillFeed('第一幕主链已打通 · <b>北部外闸门码头</b>', '');
     }
   }
@@ -4944,6 +5183,8 @@ function updateAct1(dt) {
     tempBuff: null,
     rogueStacks: { ...rt.rogueStacks }, roguePicks: rt.rogueDraftHistory.length, upgradePoints: combat.upgradePoints,
     weaponId: combat.weaponId, ownedWeapons: WEAPON_ORDER.filter(k => combat.owned[k]),
+    loadoutWeight: currentLoadoutWeight(), loadoutLimit: LOADOUT_WEIGHT_LIMIT, carriedWeapons: [...ensureLoadout()],
+    lastWaveSpawns: rt.lastWaveSpawns || null, poolSkips: rt.poolSkips || 0, lastClearCue: audio.__sampleStats ? (audio.__sampleStats.lastClearCue || null) : null,
     benchMods: JSON.parse(JSON.stringify(rt.benchMods)), rogueOpen: !!(rt.modal && rt.modal.type === 'rogue'),
     chestLoot: rt.chestLog, sniperAmmo: rt.sniperAmmoLog,
     outOfBoundsPulls: rt.outOfBoundsPulls || 0, guardChecks: rt.guardChecks || 0, lastGuard: rt.lastGuard || null, spawnRelocations: rt.spawnRelocations || 0,
@@ -5803,7 +6044,7 @@ async function boot() {
     if (params.get('autostart') === '1') { try { audio.unlock(); } catch (e) { } startGame(); }
     else if (params.get('skipintro') !== '1') { startOpening(); }
     if (FREEZE) { try { stepGame(0.016, performance.now()); } catch (e) { console.error(e); } }
-    window.__build = 'BUILD 68.6'; window.__renderDebug = { ...(window.__renderDebug || {}), viewmodelLayer: 2, worldLayer: 0, depthClearBetween: true, viewmodelPostProcessed: false, viewmodelPostProcessedNote: 'viewmodel overlay after DoF/SSAO/SSR/grade (always sharp, never clips on walls)', build67: true, build675: true, build6775: true, build678: true, build679: true, build68: true, build681: true, build682: true, build683: true, build684: true, build685: true, build686: true, build68Stage: '8.6 gerstner-sea-liner-nodegraph-armory-window', gunAudioVer: 68, gyroInvertY: true, settingsSidebar: true, reloadScale: 1.15, reloadSnappier: true, gunClarity: 'presence-air-snap-v1' };
+    window.__build = 'BUILD 68.7'; window.__renderDebug = { ...(window.__renderDebug || {}), viewmodelLayer: 2, worldLayer: 0, depthClearBetween: true, viewmodelPostProcessed: false, viewmodelPostProcessedNote: 'viewmodel overlay after DoF/SSAO/SSR/grade (always sharp, never clips on walls)', build67: true, build675: true, build6775: true, build678: true, build679: true, build68: true, build681: true, build682: true, build683: true, build684: true, build685: true, build686: true, build687: true, build68Stage: '8.7 final-68-killchoke-spawnspread-seaamp-loadout-poolguard', gunAudioVer: 68, gyroInvertY: true, settingsSidebar: true, reloadScale: 1.15, reloadSnappier: true, gunClarity: 'presence-air-snap-v1' };
     window.__audioProbe = () => audio.getProbeLevel();
     window.__ready = true;
     // 调试 / 自动化接口
@@ -5812,6 +6053,9 @@ async function boot() {
       triggerAct1Interact, chooseRogueOption, closeAct1Modal, openRogueChoice, grantWeaponUnlock, handleStationInteract, getNearbyStation: () => world && world.getNearbyStation ? world.getNearbyStation(player.x, player.z) : null,
       get runGraph() { return act1Runtime && act1Runtime.runGraph ? act1Runtime.runGraph : null; }, getRunGraphDebug: () => window.__runGraphDebug, chooseRunGraphDoor,
       tryOpenArmory, armoryGateInfo, getArmoryAccessDebug: () => publishArmoryAccessDebug(),
+      getLoadoutDebug: () => publishLoadoutDebug(), tryCarryWeapon, removeCarriedWeapon: (id) => removeFromLoadout(id, { source: 'api' }),
+      getKillAudioDebug: () => audio.getKillAudioDebug ? audio.getKillAudioDebug() : (audio.__sampleStats || null),
+      getPoolDebug: () => enemies.getPoolDebug ? enemies.getPoolDebug() : null,
       switchWorld, disposeWorld, mountWorldMode, getWorldStats: () => worldLifecycle.getStats(), worldLifecycle, probeAudio: () => audio.getProbeLevel(), handleWorldModeBtn: () => { const b = $('btnWorldMode'); if (b) b.click(); },
       get weaponDefs() { return WEAPONS; }, get weaponOrder() { return WEAPON_ORDER; }, tryShoot, finishReload, reserveCap,
       startGame, openPause, closePause, chooseCard, addXP, switchWeapon, useSkill, upgradeItem, startReload, openLevelUp,
@@ -5819,7 +6063,9 @@ async function boot() {
       unlockAll() {
         for (const id of WEAPON_ORDER) if (!combat.owned[id]) { combat.owned[id] = true; combat.levels[id] = combat.levels[id] || 1; giveAmmoFull(id); }
         for (const k of SKILL_KEYS) { combat.skills[k].unlocked = true; combat.skills[k].lvl = combat.skills[k].lvl || 1; }
-        combat.drone.unlocked = true; combat.drone.lvl = combat.drone.lvl || 1; combat.drone.deployed = true; ensureDrones(); refreshWeaponBar(); refreshSkillBar(true); refreshAuxBar();
+        combat.drone.unlocked = true; combat.drone.lvl = combat.drone.lvl || 1; combat.drone.deployed = true; ensureDrones();
+        autoCarryOwnedUpToLimit();
+        refreshWeaponBar(); refreshSkillBar(true); refreshAuxBar();
       },
       giveLevels(n) { for (let i = 0; i < n; i++) { combat.xp += combat.xpNeed; addXP(0); } },
       chooseFirst() { chooseCard(0); },

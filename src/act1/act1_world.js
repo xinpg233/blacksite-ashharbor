@@ -1,10 +1,10 @@
 // BUILD 68.6 · 第一幕（Act1）场景：67.9 地面水坑保留 + 真 Gerstner 顶点波浪暗海 · 单侧实墙防雨走廊港口摆件 · 左「蚀锈号 · 搁浅游轮」/ 右「废弃港务办公区」· runGraph 双门节点 · 远海白垩长明塔全程可见
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { createLayout, ACT1_DIMS, MODULE_ROSTER, pointInRect } from './map_gen.js?v=68.6';
-import { createMapRng } from './rng.js?v=68.6';
+import { createLayout, ACT1_DIMS, MODULE_ROSTER, pointInRect } from './map_gen.js?v=68.7';
+import { createMapRng } from './rng.js?v=68.7';
 
-const V = '68.6';
+const V = '68.7';
 const FOG_COLOR = 0x748893;
 
 export async function buildAct1World(renderer, scene, opts = {}) {
@@ -85,12 +85,16 @@ export async function buildAct1World(renderer, scene, opts = {}) {
   M.safety = reg('material', 'act1:mat:safety', new THREE.MeshStandardMaterial({ name: 'act1:safety', color: 0x96752f, roughness: 0.84, metalness: 0.08, envMapIntensity: 0.5 }));
   M.officeTube = reg('material', 'act1:mat:officeTube', new THREE.MeshStandardMaterial({ name: 'act1:officeTube', color: 0xb6cbd0, emissive: 0x79aebb, emissiveIntensity: 1.45, roughness: 0.44, metalness: 0.08 }));
   M.porthole = reg('material', 'act1:mat:porthole', new THREE.MeshStandardMaterial({ name: 'act1:porthole', color: 0xffcf8a, emissive: 0xff9a3e, emissiveIntensity: 1.55, roughness: 0.36, metalness: 0.04 }));
-  // BUILD 68.6：电影感真波浪暗海 —— 6 组错向 Gerstner 顶点波浪 + 波谷深暗/浪峰白沫 + 码头/礁石拍岸浪带
+  // BUILD 68.7：电影感真波浪暗海 —— 6 组错向 Gerstner 顶点波浪 + 更大涌浪起伏 / 更深波谷对比 / 克制浪峰白沫 + 码头/礁石拍岸浪带
   // 地面水坑继续使用旧版 M.puddle + 几何涟漪池，二者互不混用
+  // 浪高：基础振幅和 1.145 × 1.60 = 1.832m；海面 y=-4.2 → 最高浪尖 -2.368m，始终低于码头/走廊/室内地面（y=0）2.37m，不会淹陆
+  const SEA_WAVE_AMP_SCALE = 1.6;
+  const SEA_WAVE_BASE_AMP_SUM = 1.145;
+  const SEA_EFFECTIVE_AMP_SUM = +(SEA_WAVE_BASE_AMP_SUM * SEA_WAVE_AMP_SCALE).toFixed(3);
   const seaUniforms = {
     uTime: { value: 0 },
     uCam: { value: new THREE.Vector3(0, 1.65, 0) },
-    uWaveAmp: { value: 1.0 },
+    uWaveAmp: { value: SEA_WAVE_AMP_SCALE },
     uDeep: { value: new THREE.Color(0x07171e) },
     uMid: { value: new THREE.Color(0x1d3742) },
     uSky: { value: new THREE.Color(0x8199a5) },
@@ -101,7 +105,7 @@ export async function buildAct1World(renderer, scene, opts = {}) {
     uFogDensity: { value: 0.00235 },
   };
   M.sea = reg('material', 'act1:mat:sea', new THREE.ShaderMaterial({
-    name: 'act1:sea_gerstner686',
+    name: 'act1:sea_gerstner687',
     uniforms: seaUniforms,
     vertexShader: `
       uniform float uTime;
@@ -191,10 +195,10 @@ export async function buildAct1World(renderer, scene, opts = {}) {
         vec3 V = normalize(uCam - vW);
         float crest = clamp(vCrest, 0.0, 1.0);
         float trough = smoothstep(0.08, 0.78, crest);
-        // 波谷压暗（深墨青），浪峰带回一点冷灰蓝；避免整片发白磨砂玻璃
-        vec3 deepC = uDeep * (0.42 + 0.34 * trough);
-        vec3 midC = mix(uMid * 0.50, uMid, 0.25 + 0.55 * trough);
-        vec3 col = mix(deepC, midC, 0.24 + 0.34 * trough);
+        // 波谷压暗（深墨青），浪峰带回一点冷灰蓝；避免整片发白磨砂玻璃（BUILD 68.7：加大涌浪后进一步拉深层级对比）
+        vec3 deepC = uDeep * (0.32 + 0.36 * trough);
+        vec3 midC = mix(uMid * 0.42, uMid, 0.20 + 0.62 * trough);
+        vec3 col = mix(deepC, midC, 0.20 + 0.38 * trough);
         float ndv = clamp(dot(N, V), 0.0, 1.0);
         float fres = pow(1.0 - ndv, 3.8);
         vec3 skyRef = mix(uMid * 0.62, uSky, clamp(0.18 + 0.52 * max(N.y, 0.0) + 0.16 * N.x, 0.0, 1.0));
@@ -209,7 +213,7 @@ export async function buildAct1World(renderer, scene, opts = {}) {
         // 浪峰白沫：只在真正高起的浪尖/陡坡出现，碎而克制
         float peel = 0.5 + 0.5 * sin(vW.x * 1.15 + vW.z * 0.82 + uTime * 2.1 + vHeight * 5.6);
         float peel2 = 0.5 + 0.5 * sin(vW.x * 2.35 - vW.z * 1.62 - uTime * 1.4);
-        float crestFoam = smoothstep(0.64, 0.96, crest) * smoothstep(0.16, 0.86, vFoam) * smoothstep(0.22, 0.84, peel * 0.62 + peel2 * 0.38 + 0.18);
+        float crestFoam = smoothstep(0.68, 0.97, crest) * smoothstep(0.16, 0.86, vFoam) * smoothstep(0.22, 0.84, peel * 0.62 + peel2 * 0.38 + 0.18);
         // 码头/礁石边拍岸浪带：按离岸距离 + 两道错向冲洗波
         float shoreBand = (1.0 - smoothstep(0.15, 4.2, sd)) * smoothstep(-0.10, 0.35, sd);
         float lap1 = 0.5 + 0.5 * sin(sd * 2.35 + uTime * 1.75 + p.x * 0.15 + p.y * 0.12);
@@ -229,7 +233,7 @@ export async function buildAct1World(renderer, scene, opts = {}) {
     fog: false,
   }));
   M.sea.userData.seaUniforms = seaUniforms;
-  M.sea.userData.seaStyle = 'gerstner686';
+  M.sea.userData.seaStyle = 'gerstner687';
   M.sea.userData.seaWaves = 6;
   M.sea.userData.seaFoam = true;
   M.sea.userData.seaShoreBand = true;
@@ -384,7 +388,7 @@ export async function buildAct1World(renderer, scene, opts = {}) {
   const lightPool = [];
   for (let i = 0; i < LIGHT_POOL_N; i++) { const pl = new THREE.PointLight(0xffc27a, 0, 16, 2); pl.name = `act1_pool_light_${i}`; pl.castShadow = false; root.add(pl); lightPool.push(pl); }
 
-  // 海面：BUILD 68.6 真 Gerstner 顶点波浪（y=-4.2 形成海崖落差）
+  // 海面：BUILD 68.7 真 Gerstner 顶点波浪（y=-4.2 形成海崖落差；涌浪振幅 ×1.6）
   // 非均匀网格：近海（海湾/码头/两侧分支）约 1.5–3m 细分做真实 3D 翻涌，远海平滑降细分
   const SEA_Y = -4.2;
   const SEA_NX = opts.isMobile ? 88 : 148;
@@ -416,10 +420,10 @@ export async function buildAct1World(renderer, scene, opts = {}) {
     g.setAttribute('position', new THREE.BufferAttribute(verts, 3));
     g.setIndex(new THREE.BufferAttribute(idx, 1));
     g.computeBoundingBox(); g.computeBoundingSphere();
-    g.name = 'act1:geo:sea_gerstner686';
-    return regGeo('sea_gerstner686', g);
+    g.name = 'act1:geo:sea_gerstner687';
+    return regGeo('sea_gerstner687', g);
   })();
-  const sea = new THREE.Mesh(seaGeo, M.sea); sea.name = 'act1_gerstner_sea_686'; sea.position.set(0, SEA_Y, 0); sea.receiveShadow = false; sea.frustumCulled = false; root.add(sea);
+  const sea = new THREE.Mesh(seaGeo, M.sea); sea.name = 'act1_gerstner_sea_687'; sea.position.set(0, SEA_Y, 0); sea.receiveShadow = false; sea.frustumCulled = false; root.add(sea);
   mapRects.push({ kind: 'water', x0: -60, x1: 60, z0: -10, z1: 600 });
 
   // ---------- 4. 远海白垩长明塔：距终点 390m 海平线孤礁，全程远海可见（塔身/信标关闭雾遮蔽），纤细渐收白垩尖塔剪影 ----------
@@ -1320,23 +1324,26 @@ export async function buildAct1World(renderer, scene, opts = {}) {
   const encounters = [
     { id: 'enc_checkpoint', title: '南部检查站', trigger: { x0: -12.5, x1: 12.5, z0: 26.0, z1: 29.2 },
       walkableBounds: { x0: -25.5, x1: 25.5, z0: 24.6, z1: 63.4 },
-      spawnZones: [{ x0: -20, x1: 20, z0: 32, z1: 60 }],
+      // BUILD 68.7：刷怪点分散 —— 避开门口/触发线，左右侧翼 + 中后段三组区域拉开
+      spawnZones: [{ x0: -21, x1: -7, z0: 37, z1: 59 }, { x0: 7, x1: 21, z0: 37, z1: 59 }, { x0: -11, x1: 11, z0: 50, z1: 61 }],
       waves: [W(['walker', 'walker', 'runner', 'walker', 'runner']), W(['walker', 'runner', 'hazmat', 'walker', 'spitter', 'runner'])], gateId: 'gate_rg_node_L', gateIds: ['gate_rg_node_L', 'gate_rg_node_R'], style: 'checkpoint-2w' },
     { id: 'enc_mod1', title: `${seg1.moduleId} · ${seg1.name}`, trigger: { x0: -26, x1: 26, z0: seg1.startZ + 2.0, z1: seg1.startZ + 4.2 },
       walkableBounds: { x0: -28.5, x1: 28.5, z0: seg1.startZ + 0.6, z1: seg1.endZ - 0.6 },
-      spawnZones: [{ x0: -26, x1: 26, z0: seg1.startZ + 5, z1: seg1.endZ - 4 }],
+      // BUILD 68.7：左右侧翼 + 后场，入口内侧 14m 内不生成
+      spawnZones: [{ x0: -25, x1: -6, z0: seg1.startZ + 14, z1: seg1.endZ - 5 }, { x0: 6, x1: 25, z0: seg1.startZ + 14, z1: seg1.endZ - 5 }, { x0: -14, x1: 14, z0: seg1.startZ + 43, z1: seg1.endZ - 4 }],
       waves: modWaveDefs[seg1.moduleId], gateId: 'gate_mod1', gateIds: ['gate_mod1'], style: `module-${seg1.moduleId}-2w` },
     { id: 'enc_mod2', title: `${seg2.moduleId} · ${seg2.name}`, trigger: { x0: -26, x1: 26, z0: seg2.startZ + 2.0, z1: seg2.startZ + 4.2 },
       walkableBounds: { x0: -28.5, x1: 28.5, z0: seg2.startZ + 0.6, z1: seg2.endZ - 0.6 },
-      spawnZones: [{ x0: -26, x1: 26, z0: seg2.startZ + 5, z1: seg2.endZ - 4 }],
+      spawnZones: [{ x0: -25, x1: -6, z0: seg2.startZ + 14, z1: seg2.endZ - 5 }, { x0: 6, x1: 25, z0: seg2.startZ + 14, z1: seg2.endZ - 5 }, { x0: -14, x1: 14, z0: seg2.startZ + 43, z1: seg2.endZ - 4 }],
       waves: modWaveDefs[seg2.moduleId], gateId: 'gate_mod2', gateIds: ['gate_mod2', 'gate_tide_entry_L', 'gate_tide_entry_R'], style: `module-${seg2.moduleId}-2w` },
     { id: 'enc_tide03', title: 'TIDE·03 号仓', trigger: { x0: -7.5, x1: 7.5, z0: 240.2, z1: 243.4 },
       walkableBounds: { x0: -11.4, x1: 11.4, z0: 238.8, z1: 263.2 },
-      spawnZones: [{ x0: -9.0, x1: 9.0, z0: 243.0, z1: 260.8 }],
+      spawnZones: [{ x0: -9.0, x1: -3.2, z0: 248.5, z1: 260.8 }, { x0: 3.2, x1: 9.0, z0: 248.5, z1: 260.8 }, { x0: -3.2, x1: 3.2, z0: 254.5, z1: 261.2 }],
       waves: [W(['hazmat', 'runner', 'spitter', 'sentinel', 'walker', 'hazmat']), W(['panzer', 'sentinel', 'hazmat', 'runner', 'spitter', 'hazmat'])], gateId: 'gate_tide', gateIds: ['gate_tide_exit', 'gate_tide'], style: 'warehouse-2w-inside', requiresChest: true },
     { id: 'enc_branch_left', branchSide: 'left', title: '蚀锈号 · 搁浅游轮', trigger: { x0: -32, x1: -1.4, z0: 322.0, z1: 325.4 },
       walkableBounds: { x0: -33.3, x1: -1.2, z0: 320.7, z1: 419.4 },
-      spawnZones: [{ x0: -10.4, x1: -3.1, z0: 331, z1: 415 }],
+      // BUILD 68.7：码头步道分靠船侧/靠陆侧两条纵深走廊，入口后 15m 内不生成
+      spawnZones: [{ x0: -10.4, x1: -7.0, z0: 341, z1: 414 }, { x0: -6.4, x1: -2.9, z0: 350, z1: 414 }],
       waves: [
         W([
           { type: 'sentinel', at: { x: -13.10, z: 348.9, y: 0.78 }, porthole: true, holdX: 0.65, holdZ: 1.3 },
@@ -1368,15 +1375,16 @@ export async function buildAct1World(renderer, scene, opts = {}) {
         { x0: 2.85, x1: 10.42, z0: 337.9, z1: 419.7 },  // 废弃港务办公区（单侧悬崖）
         { x0: 52.6, x1: 61.4, z0: 328.6, z1: 411.4 },   // 对岸狙击高台（y=3.2）
       ],
-      spawnZones: [{ x0: 3.4, x1: 9.5, z0: 343, z1: 415 }],
+      // BUILD 68.7：办公长廊中后段（入口后 28m 起），避免堵在门厅对撞
+      spawnZones: [{ x0: 3.4, x1: 9.5, z0: 354, z1: 414 }],
       waves: rightSnipers.map(w => W(w)), gateId: 'gate_branch_exit_right', gateIds: ['gate_branch_exit_right'], style: 'rift-cliff-sniper-3w-18' },
     { id: 'enc_gatekeeper', title: '汇合口 · 精英守门员 [占位]', trigger: { x0: -7.5, x1: 7.5, z0: 424.0, z1: 427.6 },
       walkableBounds: { x0: -31.4, x1: 31.4, z0: 420.6, z1: 451.4 },
-      spawnZones: [{ x0: -25, x1: 25, z0: 430, z1: 448 }],
+      spawnZones: [{ x0: -26, x1: -8, z0: 437, z1: 448 }, { x0: 8, x1: 26, z0: 437, z1: 448 }, { x0: -9, x1: 9, z0: 441, z1: 449 }],
       waves: [W([{ type: 'elite_gatekeeper', at: { x: 0, z: 436.0 } }, 'walker', 'runner', 'hazmat', 'sentinel'])], gateId: 'gate_pier', gateIds: ['gate_pier'], style: 'gatekeeper-elite-1w' },
     { id: 'enc_boss', title: '码头中央 · 断闸骑将 · 维格纳 [占位]', trigger: { x0: -14, x1: 14, z0: 480.0, z1: 483.4 },
       walkableBounds: { x0: -47.2, x1: 47.2, z0: 452.8, z1: 539.0 },
-      spawnZones: [{ x0: -28, x1: 28, z0: 488, z1: 508 }],
+      spawnZones: [{ x0: -32, x1: -12, z0: 494, z1: 514 }, { x0: 12, x1: 32, z0: 494, z1: 514 }, { x0: -14, x1: 14, z0: 508, z1: 528 }],
       waves: [W([{ type: 'vigna', at: { x: 0, z: 500.0 } }, 'walker', 'runner', 'sentinel', 'hazmat', 'spitter'])], gateId: 'gate_north', gateIds: ['gate_north'], style: 'boss-vigna-1w' },
   ];
   for (const enc of encounters) {
@@ -1387,11 +1395,11 @@ export async function buildAct1World(renderer, scene, opts = {}) {
   const corridor1Meta = { x0: -4.65, x1: 4.65, z0: 0.3, z1: 23.7, length: 24, template: 'single-wall-seaside-shelter-v2', solidSide: 'W', openSeaSide: 'E' };
   const corridor2Meta = { x0: -4.65, x1: 4.65, z0: 274.3, z1: 319.7, length: 46, template: 'single-wall-seaside-shelter-v2', solidSide: 'W', openSeaSide: 'E' };
   const meta = {
-    mode: 'act1', title: 'BUILD 68.6 · 第一幕 潮蚀防线', seed: layout.seed, layout,
+    mode: 'act1', title: 'BUILD 68.7 · 第一幕 潮蚀防线', seed: layout.seed, layout,
     corridorTemplate: 'single-wall-seaside-shelter-v2',
     abyssRespawn: { x: 0, y: 0.05, z: 276.2, yaw: Math.PI },
     branchChoice: null, branchChosenAt: null, branchLengths: { left: 100, right: 100 },
-    runGraph: { prototype: 'run_graph_v1', version: '68.6', graphId: 'act1_nodegraph_v1_686', selectedDoor: null, selectedNode: null, currentNode: null, visitedNodes: [], skippedNodes: [], activeModifiers: [], fogActive: false, fogApplyCount: 0, fogTickCalls: 0, fogDisposeCount: 0, nodeTitles: { mod1: `${seg1.moduleId} · ${seg1.name}`, mod2: `${seg2.moduleId} · ${seg2.name}` }, edgeLabels: { left: 'mod1', right: 'mod2' } },
+    runGraph: { prototype: 'run_graph_v1', version: '68.7', graphId: 'act1_nodegraph_v1_687', selectedDoor: null, selectedNode: null, currentNode: null, visitedNodes: [], skippedNodes: [], activeModifiers: [], fogActive: false, fogApplyCount: 0, fogTickCalls: 0, fogDisposeCount: 0, nodeTitles: { mod1: `${seg1.moduleId} · ${seg1.name}`, mod2: `${seg2.moduleId} · ${seg2.name}` }, edgeLabels: { left: 'mod1', right: 'mod2' } },
     encounters, corridorResupplied: false, visitedVisits: {}, clearedEncounters: {},
     chest: { x: chestState.x, z: chestState.z, r: 1.9, opened: false, emberDrops: 4, grantedWeapon: 'vx47', rogueChoice: true,
       tempBuff: { id: 'tide_overcharge', name: '潮汐过载 [原型]', dmgMul: 1.18, duration: 45, label: '临时强化原型' } },
@@ -1482,8 +1490,21 @@ export async function buildAct1World(renderer, scene, opts = {}) {
     for (const w of enc.waves) for (const en of w.entries) if (en.at && Number.isFinite(en.at.x) && Number.isFinite(en.at.z)) addLP(en.at.x, en.at.z, en.at.y || 0);
     if (!lp.length) { const c = { x: +((enc.walkableBounds.x0 + enc.walkableBounds.x1) / 2).toFixed(2), z: +((enc.walkableBounds.z0 + enc.walkableBounds.z1) / 2).toFixed(2) }; lp.push(c); }
     enc.legalPoints = lp;
-    enc.spawnAudit.spawnPointCount = enc.spawnPoints.length;
-    enc.spawnAudit.legalPointCount = enc.legalPoints.length;
+    // BUILD 68.7：刷怪分散审计 —— 最近点离触发线门口的距离、X/Z 跨度、左右/中央分布
+    {
+      const cx = (enc.trigger.x0 + enc.trigger.x1) / 2, ez = enc.trigger.z1;
+      let minD = Infinity, minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity, left = 0, right = 0, center = 0;
+      for (const p of enc.spawnPoints) {
+        const d = Math.hypot(p.x - cx, p.z - ez); if (d < minD) minD = d;
+        if (p.x < minX) minX = p.x; if (p.x > maxX) maxX = p.x; if (p.z < minZ) minZ = p.z; if (p.z > maxZ) maxZ = p.z;
+        if (p.x < cx - 1.5) left++; else if (p.x > cx + 1.5) right++; else center++;
+      }
+      enc.spawnAudit.minTriggerDist = Number.isFinite(minD) ? +minD.toFixed(2) : null;
+      enc.spawnAudit.spawnSpan = Number.isFinite(minX) ? { minX: +minX.toFixed(2), maxX: +maxX.toFixed(2), minZ: +minZ.toFixed(2), maxZ: +maxZ.toFixed(2), spanX: +(maxX - minX).toFixed(2), spanZ: +(maxZ - minZ).toFixed(2) } : null;
+      enc.spawnAudit.distribution = { left, center, right };
+      enc.spawnAudit.spawnPointCount = enc.spawnPoints.length;
+      enc.spawnAudit.legalPointCount = enc.legalPoints.length;
+    }
   }
   for (const enc of encounters) for (const p of enc.spawnPoints) spawnPoints.push(p);
 
@@ -1568,7 +1589,7 @@ export async function buildAct1World(renderer, scene, opts = {}) {
     lampRefPos: lampDefs.slice(0, 8).map(d => [d.x, d.y, d.z]), lampDefs, triCount: 0, FOG_COLOR,
     menuPose: { pos: [-72, 21, 56], look: [0, 5, 320] },
     get gates() { return gates; }, openGate, lockGate, isGateOpen, selectBranch,
-    seaUniforms, seaMesh: sea, seaStyle: 'gerstner686', seaGeoInfo: { NX: SEA_NX, NZ: SEA_NZ, vertices: (SEA_NX + 1) * (SEA_NZ + 1), triangles: SEA_NX * SEA_NZ * 2, waveCount: 6, foam: true, shoreBand: true },
+    seaUniforms, seaMesh: sea, seaStyle: 'gerstner687', seaGeoInfo: { NX: SEA_NX, NZ: SEA_NZ, vertices: (SEA_NX + 1) * (SEA_NZ + 1), triangles: SEA_NX * SEA_NZ * 2, waveCount: 6, foam: true, shoreBand: true, ampScale: SEA_WAVE_AMP_SCALE, effectiveAmpSum: SEA_EFFECTIVE_AMP_SUM, seaY: SEA_Y, maxCrestY: +(SEA_Y + SEA_EFFECTIVE_AMP_SUM).toFixed(3) },
     get branchChoice() { return meta.branchChoice; },
     getNearbyStation(x, z) {
       let best = null, bd = 1e9;
@@ -1648,9 +1669,9 @@ export async function buildAct1World(renderer, scene, opts = {}) {
         roofedBoxes: roofedBoxes.map(r => r.id), groundLayers: meta.groundLayers,
         chest: { x: meta.chest.x, z: meta.chest.z, opened: chestState.opened },
         pier: meta.pier, lighthouse: meta.lighthouse, abyss: { edgeX: RIGHT_CLIFF.edgeX, respawn: meta.abyssRespawn, platform: RIGHT_CLIFF.platform, globalLandMask: true, landCheckSample: { leftSea: this.isAbyssAt(-40, 370), rightSea: this.isAbyssAt(20, 370), pierCornerSea: this.isAbyssAt(47, 539), pierDiscLand: !this.isAbyssAt(0, 536), quayLand: !this.isAbyssAt(-8, 370) } }, rain: this._rainDebug,
-        sea: { style: 'gerstner686', shader: M.sea ? M.sea.name : null, mesh: sea.name, waveCount: 6, waves: [ { L: 38, A: 0.38, dir: [0.86, 0.51] }, { L: 24, A: 0.28, dir: [-0.58, 0.81] }, { L: 15.5, A: 0.20, dir: [0.62, -0.78] }, { L: 9.5, A: 0.14, dir: [-0.93, 0.36] }, { L: 5.8, A: 0.09, dir: [0.24, 0.97] }, { L: 3.6, A: 0.055, dir: [0.96, -0.28] } ], ampSum: 1.145, foam: true, shoreBand: true, shoreCoastlines: 10, vertexWaves: true, seaY: SEA_Y, geometry: { NX: SEA_NX, NZ: SEA_NZ, vertices: (SEA_NX + 1) * (SEA_NZ + 1), triangles: SEA_NX * SEA_NZ * 2, nonUniformGrid: true, nearSpacing: opts.isMobile ? '~2.5-4.5m' : '~1.5-2.8m', farStride: true }, uniformDriven: ['uTime', 'uCam', 'uFogDensity'], fogDensityNow: +seaUniforms.uFogDensity.value.toFixed(6) },
+        sea: { style: 'gerstner687', shader: M.sea ? M.sea.name : null, mesh: sea.name, waveCount: 6, waves: [ { L: 38, A: 0.38, dir: [0.86, 0.51] }, { L: 24, A: 0.28, dir: [-0.58, 0.81] }, { L: 15.5, A: 0.20, dir: [0.62, -0.78] }, { L: 9.5, A: 0.14, dir: [-0.93, 0.36] }, { L: 5.8, A: 0.09, dir: [0.24, 0.97] }, { L: 3.6, A: 0.055, dir: [0.96, -0.28] } ], ampSum: SEA_WAVE_BASE_AMP_SUM, baseAmpSum: SEA_WAVE_BASE_AMP_SUM, waveAmpScale: SEA_WAVE_AMP_SCALE, ampScale686: 1.0, ampGainVs686: SEA_WAVE_AMP_SCALE, effectiveAmpSum: SEA_EFFECTIVE_AMP_SUM, seaY: SEA_Y, maxCrestY: +(SEA_Y + SEA_EFFECTIVE_AMP_SUM).toFixed(3), landClearance: +(-(SEA_Y + SEA_EFFECTIVE_AMP_SUM)).toFixed(3), landSafe: (SEA_Y + SEA_EFFECTIVE_AMP_SUM) < 0, foam: true, shoreBand: true, shoreCoastlines: 10, crestFoamThreshold: 0.68, vertexWaves: true, geometry: { NX: SEA_NX, NZ: SEA_NZ, vertices: (SEA_NX + 1) * (SEA_NZ + 1), triangles: SEA_NX * SEA_NZ * 2, nonUniformGrid: true, nearSpacing: opts.isMobile ? '~2.5-4.5m' : '~1.5-2.8m', farStride: true }, uniformDriven: ['uTime', 'uCam', 'uWaveAmp', 'uFogDensity'], fogDensityNow: +seaUniforms.uFogDensity.value.toFixed(6) },
         corridor1: meta.corridor1, corridor: meta.corridor, corridor2: meta.corridor2, corridorTemplate: meta.corridorTemplate,
-        lighting: { toneMappingExposure: +renderer.toneMappingExposure.toFixed(2), hemi: +hemi.intensity.toFixed(2), hemiSky: '#' + hemi.color.getHexString(), hemiGround: '#' + hemi.groundColor.getHexString(), ambient: +ambient.intensity.toFixed(2), ambientColor: '#' + ambient.color.getHexString(), sun: sun.intensity, fill: fill.intensity, rim: rim.intensity, environmentIntensity: +(scene.environmentIntensity || 0).toFixed(2), pointLightCount: lightPool.length, materialEnvMul: 1.35, contactEnv: M.contact.envMapIntensity, puddleEnv: M.puddle.envMapIntensity, puddleLegacy679: !!(M.puddle && M.puddle.name === 'act1:puddle'), seaSmooth685: false, seaGerstner686: !!(M.sea && M.sea.name === 'act1:sea_gerstner686'), seaShaderType: M.sea ? M.sea.type : null, seaUsesTexture: !!(M.sea && M.sea.map), seaLayers: 6, seaWaveCount: 6, seaFoam: !!(M.sea && M.sea.userData && M.sea.userData.seaFoam), seaShoreBand: !!(M.sea && M.sea.userData && M.sea.userData.seaShoreBand), seaVertexWaves: true, seaCollisionGlobal: true, seaGeo: { NX: SEA_NX, NZ: SEA_NZ, vertices: (SEA_NX + 1) * (SEA_NZ + 1), triangles: SEA_NX * SEA_NZ * 2 } },
+        lighting: { toneMappingExposure: +renderer.toneMappingExposure.toFixed(2), hemi: +hemi.intensity.toFixed(2), hemiSky: '#' + hemi.color.getHexString(), hemiGround: '#' + hemi.groundColor.getHexString(), ambient: +ambient.intensity.toFixed(2), ambientColor: '#' + ambient.color.getHexString(), sun: sun.intensity, fill: fill.intensity, rim: rim.intensity, environmentIntensity: +(scene.environmentIntensity || 0).toFixed(2), pointLightCount: lightPool.length, materialEnvMul: 1.35, contactEnv: M.contact.envMapIntensity, puddleEnv: M.puddle.envMapIntensity, puddleLegacy679: !!(M.puddle && M.puddle.name === 'act1:puddle'), seaSmooth685: false, seaGerstner687: !!(M.sea && M.sea.name === 'act1:sea_gerstner687'), seaGerstner686: false, seaWaveAmpScale: SEA_WAVE_AMP_SCALE, seaMaxCrestY: +(SEA_Y + SEA_EFFECTIVE_AMP_SUM).toFixed(3), seaLandSafe: (SEA_Y + SEA_EFFECTIVE_AMP_SUM) < 0, seaShaderType: M.sea ? M.sea.type : null, seaUsesTexture: !!(M.sea && M.sea.map), seaLayers: 6, seaWaveCount: 6, seaFoam: !!(M.sea && M.sea.userData && M.sea.userData.seaFoam), seaShoreBand: !!(M.sea && M.sea.userData && M.sea.userData.seaShoreBand), seaVertexWaves: true, seaCollisionGlobal: true, seaGeo: { NX: SEA_NX, NZ: SEA_NZ, vertices: (SEA_NX + 1) * (SEA_NZ + 1), triangles: SEA_NX * SEA_NZ * 2 } },
         spawnAuditAll: { allZonesInside: encounters.every(e => e.spawnAudit.allZonesInside), allFixedInside: encounters.every(e => e.spawnAudit.allFixedInside), violations: encounters.filter(e => !e.spawnAudit.allZonesInside || !e.spawnAudit.allFixedInside).map(e => ({ id: e.id, zone: e.spawnAudit.zoneViolations, fixed: e.spawnAudit.fixedViolations })) },
         stations: stations.map(s => ({ id: s.id, corridorId: s.corridorId, type: s.type, x: s.x, z: s.z, used: s.used })),
         stationCount: stations.length, lampDefCount: lampDefs.length, lightPoolCount: lightPool.length,

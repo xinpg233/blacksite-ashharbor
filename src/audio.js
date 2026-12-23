@@ -14,7 +14,9 @@ export class GameAudio {
     this.verbIn = null; this.verbInRoom = null; this.verbConv = null; this.verbConvRoom = null; this.verbOut = null; this.verbOutRoom = null; this.gunComp = null; this._noiseBuf = null; this._lastVerbMode = 'open';
     this.volume = 0.8; this.killVol = 1.0; this.gunVol = 1.0; this.enemyVol = 1.0; this.sfxVol = 1.0; this.stepVol = 1.0; this.ambVol = 1.0; this.uiVol = 1.0; this.lastStep = 0; this.enemyShotTick = 0;
     this.droneNodes = null; this.audioOff = {};
-    this.__sampleStats = { played: 0, fallback: 0, pending: 0, mechPlayed: 0, mechFallback: 0, axCrackPlayed: 0, lastMech: '', lastMechSample: '', lastGun: '', lastGunSample: '', killed: 0, killFallback: 0, lastKill: 0, lastKillName: '', fallbackByKind: {} };
+    this.__sampleStats = { played: 0, fallback: 0, pending: 0, mechPlayed: 0, mechFallback: 0, axCrackPlayed: 0, lastMech: '', lastMechSample: '', lastGun: '', lastGunSample: '', killed: 0, killFallback: 0, lastKill: 0, lastKillName: '', fallbackByKind: {}, killChoked: 0, chokeEvents: 0, lastKillChoke: null, lastKillAtMs: 0, lastKillGapMs: null, lastKillEvents: [] };
+    // BUILD 68.7：同一时间只保留最新一条击杀确认音（新音触发前 choke 掉上一条未播完的语音）
+    this._killVoices = []; this._killFallbackVoices = [];
     this.deaf = false;
     // BUILD 63：雨声遮挡低通 + 材质脚步 + Hitmarker 分层提示
     this.rainHP = null; this.rainLP = null; this.rainGain = null; this.rainBaseGain = 0.145; this.rainShelter = 0; this.rainCorridor = false; this.rainLog = { shelter: 0, cut: 6500, mode: 'open', corridor: false, gain: 0.145 };
@@ -33,7 +35,7 @@ export class GameAudio {
     this.gunKind = { k50: 'pistol', mp9: 'smg', m890: 'shotgun', vx47: 'rifle', ax338: 'sniper', aa12: 'shotgun', enemy: 'rifle' };
     this.killTiers = ['kill_1', 'kill_2', 'kill_3', 'kill_4', 'kill_5'];
     this.killTierHi = 'kill_5_hi';
-    this.audioVer = '68.6';
+    this.audioVer = '68.7';
     this.samples = [
       'pistol_1', 'pistol_2', 'smg_1', 'smg_2', 'rifle_1', 'rifle_2', 'shotgun_1', 'shotgun_2', 'sniper_1', 'sniper_2', 'enemy_1', 'enemy_2',
       'step_1', 'step_2', 'step_3', 'step_4', 'step_5', 'step_6',
@@ -315,6 +317,58 @@ export class GameAudio {
     const off = Math.max(0, offset || 0);
     if (off > 0 && off < s.buffer.duration - 0.02) s.start(t, off); else s.start(t);
     return true;
+  }
+  // BUILD 68.7：击杀确认专用语音（可被下一次击杀 choke 截停）
+  _playKillBuffer(name, gain = 0.8, rate = 1, pan = 0, delay = 0, offset = 0) {
+    if (!this.ready || !this.buffers[name]) return false;
+    this._kickResume();
+    const c = this.ctx, s = c.createBufferSource(); s.buffer = this.buffers[name];
+    s.playbackRate.value = rate;
+    const g = c.createGain(); g.gain.value = gain;
+    s.connect(g); g.connect(this._busOut(this.killBus, pan));
+    const rec = { src: s, gain: g, name, done: false, startedAt: performance.now() };
+    this._killVoices.push(rec);
+    s.onended = () => { rec.done = true; const i = this._killVoices.indexOf(rec); if (i >= 0) this._killVoices.splice(i, 1); };
+    const t = c.currentTime + Math.max(0, delay);
+    const off = Math.max(0, offset || 0);
+    try { if (off > 0 && off < s.buffer.duration - 0.02) s.start(t, off); else s.start(t); }
+    catch (e) { rec.done = true; const i = this._killVoices.indexOf(rec); if (i >= 0) this._killVoices.splice(i, 1); return false; }
+    return true;
+  }
+  _stopKillVoices() {
+    let stopped = 0; const c = this.ctx;
+    if (c) {
+      const t = c.currentTime;
+      for (const rec of this._killVoices) {
+        if (!rec || rec.done) continue;
+        rec.done = true; stopped++;
+        try { if (rec.gain && rec.gain.gain) { rec.gain.gain.cancelScheduledValues(t); rec.gain.gain.setValueAtTime(Math.max(0.0001, rec.gain.gain.value), t); rec.gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.018); } } catch (e) { }
+        try { rec.src.stop(t + 0.022); } catch (e) { }
+      }
+      for (const rec of this._killFallbackVoices) {
+        if (!rec || rec.done) continue;
+        rec.done = true; stopped++;
+        try { if (rec.out && rec.out.gain) { rec.out.gain.cancelScheduledValues(t); rec.out.gain.setValueAtTime(Math.max(0.0001, rec.out.gain.value), t); rec.out.gain.exponentialRampToValueAtTime(0.0001, t + 0.018); } } catch (e) { }
+        try { for (const s of rec.sources || []) s.stop(t + 0.022); } catch (e) { }
+      }
+    }
+    this._killVoices.length = 0; this._killFallbackVoices.length = 0;
+    if (stopped > 0) {
+      this.__sampleStats.killChoked += stopped;
+      this.__sampleStats.chokeEvents = (this.__sampleStats.chokeEvents || 0) + 1;
+      this.__sampleStats.lastKillChoke = { stopped, atMs: +performance.now().toFixed(1) };
+    }
+    return stopped;
+  }
+  getKillAudioDebug() {
+    const S = this.__sampleStats;
+    return {
+      version: '68.7', rule: 'single kill voice: choke previous before playing next',
+      killed: S.killed, killFallback: S.killFallback, killChoked: S.killChoked, chokeEvents: S.chokeEvents || 0,
+      lastKillChoke: S.lastKillChoke, activeKillVoices: this._killVoices.length + this._killFallbackVoices.length,
+      lastKill: S.lastKill, lastKillName: S.lastKillName, lastKillHi: !!S.lastKillHi, lastKillWave: !!S.lastKillWave,
+      lastKillGapMs: S.lastKillGapMs, events: (S.lastKillEvents || []).slice(-16),
+    };
   }
   // ---- 枪声合成基准层（按枪型；用于采样回退 + 狙击/霰弹低频补偿 + 其余枪 sub 层）----
   _shotRecipe(kind) {
@@ -632,13 +686,18 @@ export class GameAudio {
     const nStreak = Math.max(1, Math.round(+streak) || 1);
     if (this.killVol <= 0.005) return;
     if (!this.ready) return;
+    // BUILD 68.7：先截停上一条未播完的击杀确认音，再播最新一条（连杀不再叠成一团）
+    const choked = this._stopKillVoices();
     let tier, name, hi = false;
     if (waveClear) { tier = 5; name = this.killTiers[4]; }
     else if (nStreak >= 5) { tier = 5; name = this.killTierHi; hi = true; }
     else { tier = nStreak; name = this.killTiers[tier - 1]; }
     const boost = 1.02 + (tier - 1) * 0.03;
     const gain = boost * this.killVol;
-    const ok = this._playBuffer(name, gain, 1.0, 0, 0, 0, this.killBus);
+    const ok = this._playKillBuffer(name, gain, 1.0, 0, 0, 0);
+    const nowMs = performance.now();
+    const prevMs = this.__sampleStats.lastKillAtMs || 0;
+    const gapMs = prevMs ? +(nowMs - prevMs).toFixed(1) : null;
     if (ok) {
       this.__sampleStats.killed++;
       this.__sampleStats.lastKill = tier;
@@ -646,11 +705,14 @@ export class GameAudio {
       this.__sampleStats.lastKillHi = hi;
       this.__sampleStats.lastKillWave = !!waveClear;
       // 爆头额外叠一点上方泛音层，让金色爆头击杀更亮但不抢主体、不刺耳
-      if (head) this._playBuffer(name, gain * 0.11, 1.36, 0.10, 0.04, 0, this.killBus);
+      if (head) this._playKillBuffer(name, gain * 0.11, 1.36, 0.10, 0.04, 0);
     } else {
       this.__sampleStats.killFallback++;
       this._killFallback(tier, head, gain, hi);
     }
+    this.__sampleStats.lastKillAtMs = nowMs; this.__sampleStats.lastKillGapMs = gapMs;
+    const ev = { n: this.__sampleStats.killed + this.__sampleStats.killFallback, tier, name, head: !!head, waveClear: !!waveClear, choked, gapMs, atMs: +nowMs.toFixed(1) };
+    this.__sampleStats.lastKillEvents.push(ev); if (this.__sampleStats.lastKillEvents.length > 24) this.__sampleStats.lastKillEvents.shift();
   }
   // 兼容旧调用入口
   kill(head = false, streak = 1) { this.killConfirm(streak, head); }
@@ -658,15 +720,18 @@ export class GameAudio {
     if (!this.ctx) return; const c = this.ctx, t0 = c.currentTime;
     const freqs = [49, 55, 61.7, 65.4, 73.4], f = freqs[tier - 1] * (head ? 1.05 : 1) * (hi ? 1.059463 : 1), dur = 0.55 + tier * 0.12;
     const out = c.createGain(); out.gain.value = gain * 0.55; out.connect(this.killBus || this.master);
+    const srcs = [];
     [1, 2, 3].forEach((h, i) => {
       const o = c.createOscillator(), g = c.createGain(); o.type = i === 0 ? 'triangle' : 'sawtooth'; o.frequency.value = f * h;
       g.gain.setValueAtTime(0.0001, t0); g.gain.exponentialRampToValueAtTime(0.5 / (i + 1), t0 + 0.012); g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur / (1 + i * 0.4));
       const lp = c.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 900 + tier * 260;
-      o.connect(lp); lp.connect(g); g.connect(out); o.start(t0); o.stop(t0 + dur);
+      o.connect(lp); lp.connect(g); g.connect(out); o.start(t0); o.stop(t0 + dur); srcs.push(o);
     });
     const nLen = (c.sampleRate * 0.06) | 0, b = c.createBuffer(1, nLen, c.sampleRate), d = b.getChannelData(0);
     for (let i = 0; i < nLen; i++) d[i] = (Math.random() * 2 - 1) * Math.exp(-i / nLen * 9);
-    const s = c.createBufferSource(); s.buffer = b; const g = c.createGain(); g.gain.value = 0.18; s.connect(g); g.connect(out); s.start(t0);
+    const s = c.createBufferSource(); s.buffer = b; const g = c.createGain(); g.gain.value = 0.18; s.connect(g); g.connect(out); s.start(t0); srcs.push(s);
+    const rec = { out, sources: srcs, done: false }; this._killFallbackVoices.push(rec);
+    setTimeout(() => { rec.done = true; const i = this._killFallbackVoices.indexOf(rec); if (i >= 0) this._killFallbackVoices.splice(i, 1); }, (dur + 0.1) * 1000);
   }
   enemyAttack(e) {
     if (!this.ready) return; const atk = e && e.spec && e.spec.attack; const now = performance.now();

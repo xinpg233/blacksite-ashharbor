@@ -9,7 +9,7 @@
 <meta name="theme-color" content="#0c0d0c">
 <title>锈潮 RUSTTIDE · 封锁区 双重灾变</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%230c0d0c'/%3E%3Cpath d='M16 4l10 6v12l-10 6-10-6V10z' fill='none' stroke='%23ffb347' stroke-width='2.5'/%3E%3Ccircle cx='16' cy='16' r='3' fill='%23ffb347'/%3E%3C/svg%3E">
-<link rel="preload" as="image" href="./assets/ui/opening_scroll.webp?v=68.6">
+<link rel="preload" as="image" href="./assets/ui/opening_scroll.webp?v=68.7">
 <style>
 :root{
   --amber:#ffb347; --amber2:#ff8a2a; --cyan:#6fe3ff; --red:#ff4a36; --green:#69e08a;
@@ -212,6 +212,7 @@ canvas{display:block}
 .wchip{position:relative;min-width:46px;height:28px;padding:0 7px;background:rgba(8,10,12,.62);border:1px solid var(--line);font-size:11px;letter-spacing:.5px;display:flex;align-items:center;justify-content:center;gap:4px;color:#ddd5c5}
 .wchip.now{border-color:var(--amber);color:var(--amber);background:rgba(60,38,10,.72)}
 .wchip.lock{color:#777;border-style:dashed}
+.wchip.stowed{color:#8fb3c4;border-style:dotted;border-color:rgba(143,179,196,.45)}
 .wchip i{font-style:normal;font-size:9px;opacity:.75}
 #hudBC{position:absolute;left:50%;bottom:calc(18px + var(--safe-b));transform:translateX(-50%);display:flex;align-items:flex-end;gap:10px}
 #skillBar{display:flex;gap:8px}
@@ -229,7 +230,7 @@ canvas{display:block}
 #armoryBtn{pointer-events:auto;height:38px;padding:0 12px;background:rgba(12,14,16,.72);border:1px solid var(--line);font-size:12px;letter-spacing:1px;color:#e8e0d0;display:flex;align-items:center;gap:6px;align-self:flex-end}
 #armoryBtn b{color:var(--amber)}
 #armoryBtn:hover{border-color:var(--amber)}
-/* BUILD 68.6：强化面板开启时机定规 —— 战斗中锁定态 + 轻量抖动反馈 */
+/* BUILD 68.7：强化面板开启时机定规 —— 战斗中锁定态 + 轻量抖动反馈 */
 #armoryBtn.armory-locked,#upBadge.armory-locked{opacity:.52;filter:saturate(.55)}
 #armoryBtn.armory-locked:hover{border-color:var(--line);color:inherit}
 #armoryBtn.armory-ready{border-color:rgba(255,173,77,.48);box-shadow:0 0 10px rgba(255,154,54,.12)}
@@ -552,7 +553,7 @@ body.touch .wchip{font-size:9px}
 
 /* ---- 加载界面 ---- */
 #loading{position:absolute;inset:0;z-index:60;background:#081018;display:block;overflow:hidden}
-.load-art{position:absolute;inset:0;background:url(./assets/ui/load_bg.jpg?v=68.6) center center/cover no-repeat;filter:saturate(.94) contrast(1.03)}
+.load-art{position:absolute;inset:0;background:url(./assets/ui/load_bg.jpg?v=68.7) center center/cover no-repeat;filter:saturate(.94) contrast(1.03)}
 #loading:after{content:"";position:absolute;inset:0;pointer-events:none;background:linear-gradient(180deg,rgba(4,10,16,.34) 0%,rgba(4,10,16,0) 20%,rgba(4,10,16,.08) 58%,rgba(4,8,12,.94) 100%)}
 .load-top{position:absolute;left:clamp(22px,3vw,48px);top:clamp(18px,2.5vw,38px);z-index:2;display:flex;align-items:center;gap:10px}
 .ash-code{font-family:"Bahnschrift SemiCondensed","Arial Narrow",sans-serif;font-weight:800;font-size:clamp(28px,3vw,40px);letter-spacing:1px;color:#f1f5f5;text-shadow:0 2px 9px rgba(0,0,0,.55)}
@@ -576,7 +577,7 @@ body.touch .wchip{font-size:9px}
 /* ---- 主菜单 ---- */
 #menu{display:flex;align-items:stretch;justify-content:flex-start;padding:0;background:#060b10;z-index:30;overflow:hidden}
 #menu.hidden{display:none!important}
-.menu-art{position:absolute;inset:0;background:url(./assets/ui/menu_bg.jpg?v=68.6) center center/cover no-repeat;transform:scale(1.02);animation:menuSlowZoom 22s ease-out both}
+.menu-art{position:absolute;inset:0;background:url(./assets/ui/menu_bg.jpg?v=68.7) center center/cover no-repeat;transform:scale(1.02);animation:menuSlowZoom 22s ease-out both}
 @keyframes menuSlowZoom{from{transform:scale(1.07)}to{transform:scale(1.0)}}
 .menu-vignette{position:absolute;inset:0;background:linear-gradient(90deg,rgba(4,9,14,.80) 0%,rgba(4,9,14,.42) 28%,rgba(4,9,14,.02) 52%,rgba(4,9,14,.10) 100%),linear-gradient(0deg,rgba(4,8,12,.95) 0%,rgba(4,8,12,.55) 16%,rgba(4,8,12,0) 40%),linear-gradient(180deg,rgba(3,7,11,.55) 0%,rgba(3,7,11,0) 22%)}
 .menu-side{pointer-events:none}
@@ -992,6 +993,10 @@ body.touch #act1BossName{font-size:11px;letter-spacing:1.2px} body.touch #act1Bo
 .a1m-item:active{transform:translateY(1px)}
 .a1m-item.cur{border-color:rgba(110,222,150,.62);background:rgba(20,42,33,.72)}
 .a1m-item.locked{background:rgba(26,26,29,.8)}
+.a1m-item.stowed{background:rgba(17,24,30,.86);border-style:dashed}
+.a1m-item.stowed .a1m-item-h span{color:#9fc4d8}
+.a1m-mini{display:inline-block;margin-left:6px;padding:1px 6px;border:1px solid rgba(255,150,120,.62);color:#ffb6a0;font:700 10px/1.5 Consolas,monospace;font-style:normal;letter-spacing:.5px;cursor:pointer;background:rgba(52,18,14,.55)}
+.a1m-mini:hover{border-color:#ffccbe;color:#ffe3db;background:rgba(96,32,22,.75)}
 .a1m-item-h{display:flex;justify-content:space-between;align-items:baseline;gap:10px;margin-bottom:5px}
 .a1m-item-h b{font-size:15px;letter-spacing:.04em;color:#f7efe0}
 .a1m-item.cur .a1m-item-h b{color:#8ff0b7}
@@ -1020,7 +1025,7 @@ body.touch #act1BossName{font-size:11px;letter-spacing:1.2px} body.touch #act1Bo
   setTimeout(function(){ try{ var t=document.getElementById('loadText'); if(t && !window.__ready && t.textContent.indexOf('出错')<0){ t.textContent='加载较慢，请检查网络（点此刷新重试）'; t.style.cursor='pointer'; t.onclick=function(){ location.reload(); }; } }catch(e){} }, 20000);
 })();
 </script>
-<script type="importmap">{"imports":{"three":"./vendor/three.module.js?v=68.6","three/addons/":"./vendor/jsm/","three/addons/loaders/GLTFLoader.js":"./vendor/jsm/loaders/GLTFLoader.js?v=68.6","three/addons/loaders/RGBELoader.js":"./vendor/jsm/loaders/RGBELoader.js?v=68.6","three/addons/postprocessing/EffectComposer.js":"./vendor/jsm/postprocessing/EffectComposer.js?v=68.6","three/addons/postprocessing/RenderPass.js":"./vendor/jsm/postprocessing/RenderPass.js?v=68.6","three/addons/postprocessing/UnrealBloomPass.js":"./vendor/jsm/postprocessing/UnrealBloomPass.js?v=68.6","three/addons/postprocessing/OutputPass.js":"./vendor/jsm/postprocessing/OutputPass.js?v=68.6","app/world":"./src/world.js?v=68.6","app/weapons":"./src/weapons.js?v=68.6","app/player":"./src/player.js?v=68.6","app/enemies":"./src/enemies.js?v=68.6","app/audio":"./src/audio.js?v=68.6","app/settings":"./src/settings.js?v=68.6","addons/postprocessing/MaskPass.js":"./vendor/jsm/postprocessing/MaskPass.js?v=68.6","addons/postprocessing/Pass.js":"./vendor/jsm/postprocessing/Pass.js?v=68.6","addons/postprocessing/ShaderPass.js":"./vendor/jsm/postprocessing/ShaderPass.js?v=68.6","addons/shaders/CopyShader.js":"./vendor/jsm/shaders/CopyShader.js?v=68.6","addons/shaders/LuminosityHighPassShader.js":"./vendor/jsm/shaders/LuminosityHighPassShader.js?v=68.6","addons/shaders/OutputShader.js":"./vendor/jsm/shaders/OutputShader.js?v=68.6","addons/utils/BufferGeometryUtils.js":"./vendor/jsm/utils/BufferGeometryUtils.js?v=68.6","addons/utils/SkeletonUtils.js":"./vendor/jsm/utils/SkeletonUtils.js?v=68.6","three/addons/postprocessing/ShaderPass.js":"./vendor/jsm/postprocessing/ShaderPass.js?v=68.6","three/addons/postprocessing/MaskPass.js":"./vendor/jsm/postprocessing/MaskPass.js?v=68.6","three/addons/postprocessing/Pass.js":"./vendor/jsm/postprocessing/Pass.js?v=68.6","three/addons/shaders/CopyShader.js":"./vendor/jsm/shaders/CopyShader.js?v=68.6","three/addons/shaders/LuminosityHighPassShader.js":"./vendor/jsm/shaders/LuminosityHighPassShader.js?v=68.6","three/addons/shaders/OutputShader.js":"./vendor/jsm/shaders/OutputShader.js?v=68.6","three/addons/utils/BufferGeometryUtils.js":"./vendor/jsm/utils/BufferGeometryUtils.js?v=68.6","three/addons/utils/SkeletonUtils.js":"./vendor/jsm/utils/SkeletonUtils.js?v=68.6"}}</script>
+<script type="importmap">{"imports":{"three":"./vendor/three.module.js?v=68.7","three/addons/":"./vendor/jsm/","three/addons/loaders/GLTFLoader.js":"./vendor/jsm/loaders/GLTFLoader.js?v=68.7","three/addons/loaders/RGBELoader.js":"./vendor/jsm/loaders/RGBELoader.js?v=68.7","three/addons/postprocessing/EffectComposer.js":"./vendor/jsm/postprocessing/EffectComposer.js?v=68.7","three/addons/postprocessing/RenderPass.js":"./vendor/jsm/postprocessing/RenderPass.js?v=68.7","three/addons/postprocessing/UnrealBloomPass.js":"./vendor/jsm/postprocessing/UnrealBloomPass.js?v=68.7","three/addons/postprocessing/OutputPass.js":"./vendor/jsm/postprocessing/OutputPass.js?v=68.7","app/world":"./src/world.js?v=68.7","app/weapons":"./src/weapons.js?v=68.7","app/player":"./src/player.js?v=68.7","app/enemies":"./src/enemies.js?v=68.7","app/audio":"./src/audio.js?v=68.7","app/settings":"./src/settings.js?v=68.7","addons/postprocessing/MaskPass.js":"./vendor/jsm/postprocessing/MaskPass.js?v=68.7","addons/postprocessing/Pass.js":"./vendor/jsm/postprocessing/Pass.js?v=68.7","addons/postprocessing/ShaderPass.js":"./vendor/jsm/postprocessing/ShaderPass.js?v=68.7","addons/shaders/CopyShader.js":"./vendor/jsm/shaders/CopyShader.js?v=68.7","addons/shaders/LuminosityHighPassShader.js":"./vendor/jsm/shaders/LuminosityHighPassShader.js?v=68.7","addons/shaders/OutputShader.js":"./vendor/jsm/shaders/OutputShader.js?v=68.7","addons/utils/BufferGeometryUtils.js":"./vendor/jsm/utils/BufferGeometryUtils.js?v=68.7","addons/utils/SkeletonUtils.js":"./vendor/jsm/utils/SkeletonUtils.js?v=68.7","three/addons/postprocessing/ShaderPass.js":"./vendor/jsm/postprocessing/ShaderPass.js?v=68.7","three/addons/postprocessing/MaskPass.js":"./vendor/jsm/postprocessing/MaskPass.js?v=68.7","three/addons/postprocessing/Pass.js":"./vendor/jsm/postprocessing/Pass.js?v=68.7","three/addons/shaders/CopyShader.js":"./vendor/jsm/shaders/CopyShader.js?v=68.7","three/addons/shaders/LuminosityHighPassShader.js":"./vendor/jsm/shaders/LuminosityHighPassShader.js?v=68.7","three/addons/shaders/OutputShader.js":"./vendor/jsm/shaders/OutputShader.js?v=68.7","three/addons/utils/BufferGeometryUtils.js":"./vendor/jsm/utils/BufferGeometryUtils.js?v=68.7","three/addons/utils/SkeletonUtils.js":"./vendor/jsm/utils/SkeletonUtils.js?v=68.7"}}</script>
 </head>
 <body>
 <div id="app">
@@ -1176,7 +1181,7 @@ body.touch #act1BossName{font-size:11px;letter-spacing:1.2px} body.touch #act1Bo
           </div>
           <!-- 改装 -->
           <div class="pane" id="pane-armory">
-            <div class="arm-head"><div class="pts">剩余强化点 <b id="armPts">0</b></div><div class="hint">每次升级 +1 点 · 单项最高 Lv.5</div></div>
+            <div class="arm-head"><div class="pts">剩余强化点 <b id="armPts">0</b></div><div class="hint">每次升级 +1 点 · 单项最高 Lv.5</div><div class="hint" id="armLoadoutHint" style="color:#ffc278">当前配装负重：3 / 15</div></div>
             <div class="arm-list" id="armList"></div>
           </div>
           <!-- 设置 -->
@@ -1320,7 +1325,7 @@ body.touch #act1BossName{font-size:11px;letter-spacing:1.2px} body.touch #act1Bo
         <button class="menu-link" id="btnMenuHelp">操作说明</button>
         <button class="menu-link" id="btnWorldMode">场景：第一幕 · 遗忘之港（点此切回 67.9）</button>
       </div>
-      <div class="menu-meta"><span>灯塔功率 <b>42%</b></span><span class="pipe"></span><span>ASH-04</span><span class="pipe"></span><span>BUILD 68.6</span></div>
+      <div class="menu-meta"><span>灯塔功率 <b>42%</b></span><span class="pipe"></span><span>ASH-04</span><span class="pipe"></span><span>BUILD 68.7</span></div>
     </div>
   </div>
 
@@ -1338,14 +1343,14 @@ body.touch #act1BossName{font-size:11px;letter-spacing:1.2px} body.touch #act1Bo
         <div class="load-info"><span id="loadText">正在同步武装模块…</span><span id="loadPct"></span></div>
         <div id="loadTrack"><div id="loadBar"></div></div>
       </div>
-      <div class="load-ver"><span id="loadPctBig">0%</span><span id="loadVer">BUILD 68.6</span></div>
+      <div class="load-ver"><span id="loadPctBig">0%</span><span id="loadVer">BUILD 68.7</span></div>
     </div>
     <button id="loadRetry" class="load-retry" style="display:none">加载失败 · 点击重试（自动降级低画质）</button>
   </div>
 
   <!-- ================= 开场滚动播片（BUILD 58） ================= -->
   <div id="opening" class="hidden" aria-hidden="true" role="dialog" aria-label="锈潮 RUSTTIDE 开场字幕">
-    <div class="opening-stage"><img id="openingImg" decoding="async" fetchpriority="high" src="./assets/ui/opening_scroll.webp?v=68.6" alt="锈潮：海中巨塔、崩断的铁链、雾中旧神、潮汐大坝与附灵机甲、红白灯塔、守灯人与烬印"></div>
+    <div class="opening-stage"><img id="openingImg" decoding="async" fetchpriority="high" src="./assets/ui/opening_scroll.webp?v=68.7" alt="锈潮：海中巨塔、崩断的铁链、雾中旧神、潮汐大坝与附灵机甲、红白灯塔、守灯人与烬印"></div>
     <div class="opening-vignette"></div>
     <div class="opening-dim" id="openingDim"></div>
     <div class="opening-rain"></div>
@@ -1379,7 +1384,7 @@ body.touch #act1BossName{font-size:11px;letter-spacing:1.2px} body.touch #act1Bo
   <div id="toast"></div>
   <div id="rotateHint"><div class="ico">▭</div><div>建议横屏游玩 · 获得完整视野与操作空间</div></div>
 </div>
-<script type="module" src="./src/main.js?v=68.6"></script>
+<script type="module" src="./src/main.js?v=68.7"></script>
   <!-- ================= 开发者模式 ================= -->
   <div id="devPanel" class="overlay hidden" style="z-index:60">
     <div class="ov-box dev-box">

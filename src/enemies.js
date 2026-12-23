@@ -501,7 +501,7 @@ export class EnemySystem {
     const files = [...new Set(types.map(t => ENEMY_TYPES[t].file))];
     let done = 0; const raw = {}, clips = {};
     await Promise.all(files.map(async f => {
-      const g = await gl.loadAsync('./assets/models/enemies/' + f + '?v=68.6');
+      const g = await gl.loadAsync('./assets/models/enemies/' + f + '?v=68.7');
       raw[f] = g.scene; clips[f] = g.animations || [];
       done++; onProgress && onProgress(done / files.length);
     }));
@@ -1165,7 +1165,7 @@ export class EnemySystem {
   // BUILD 68.5：开局加载预创建敌人对象池（每类共享 proto 的几何体/材质，clone 出独立骨骼节点），战斗中零 new 网格/材质
   preload(scene) {
     const POOL_COUNTS = { walker: 12, runner: 10, hazmat: 5, spitter: 4, panzer: 4, sentinel: 5, brute: 2, elite_gatekeeper: 1, vigna: 1, wraith: 2 };
-    this._warm = []; this._pool = {}; this._poolAll = []; this._poolCounts = {}; this._poolSpawns = 0; this._poolExhausted = 0; this._haloMats = {};
+    this._warm = []; this._pool = {}; this._poolAll = []; this._poolCounts = {}; this._poolSpawns = 0; this._poolExhausted = 0; this._poolDyingReuse = 0; this._poolFullSkips = 0; this._poolLastWarning = null; this._poolLastWarnTime = 0; this._haloMats = {};
     for (const t of Object.keys(ENEMY_TYPES)) {
       const spec = ENEMY_TYPES[t];
       const proto = this.buildUnit(t, spec);
@@ -1235,10 +1235,23 @@ export class EnemySystem {
     let e = null;
     if (pool) {
       for (const u of pool) if (!u.active) { e = u; break; }
-      if (!e) { // 池满：优先抢占正在播放死亡动画的单元，绝不新增网格/材质
+      if (!e) { // 池满：优先复用正在播放死亡动画的单元；否则跳过并记 warning，绝不覆盖仍存活的敌人
         e = pool.find(u => !u.alive) || null; this._poolExhausted++;
-        if (e) { const di = this.dying.indexOf(e); if (di >= 0) this.dying.splice(di, 1); }
-        else e = pool[0]; if (e && e.alive) { const idx = this.enemies.indexOf(e); if (idx >= 0) this.enemies.splice(idx, 1); }
+        if (e) {
+          this._poolDyingReuse++;
+          const di = this.dying.indexOf(e); if (di >= 0) this.dying.splice(di, 1);
+        } else {
+          // BUILD 68.7：对象池饱和保护 —— 场上仍活着的 pool[0] 不再被覆盖；跳过本次生成并告警
+          const aliveCount = pool.filter(u => u.alive).length;
+          this._poolFullSkips++;
+          this._poolLastWarning = { type, poolSize: pool.length, aliveCount, activeCount: pool.filter(u => u.active).length, skipped: this._poolFullSkips, at: +performance.now().toFixed(1), protectedPool0Alive: !!(pool[0] && pool[0].alive) };
+          const now = performance.now();
+          if (now - (this._poolLastWarnTime || 0) > 400) {
+            this._poolLastWarnTime = now;
+            console.warn('[EnemyPool] saturated for', type, '— skip spawn to protect living enemies', { poolSize: pool.length, aliveCount, totalSkips: this._poolFullSkips });
+          }
+          return null;
+        }
       }
     }
     if (!e) return null;
@@ -1278,7 +1291,14 @@ export class EnemySystem {
   }
 
   getPoolDebug() {
-    return { counts: { ...this._poolCounts }, total: this._poolAll ? this._poolAll.length : 0, active: this._poolAll ? this._poolAll.filter(u => u.active).length : 0, spawnedFromPool: this._poolSpawns || 0, exhaustedReuse: this._poolExhausted || 0, sharedProtoGeometryMode: 'clone(true) · geometry/material shared' };
+    return {
+      counts: { ...this._poolCounts }, total: this._poolAll ? this._poolAll.length : 0,
+      active: this._poolAll ? this._poolAll.filter(u => u.active).length : 0,
+      spawnedFromPool: this._poolSpawns || 0, exhaustedReuse: this._poolExhausted || 0,
+      dyingReuse: this._poolDyingReuse || 0, fullSkips: this._poolFullSkips || 0,
+      lastFullWarning: this._poolLastWarning || null, saturationProtection: '68.7: never overwrite alive pool[0]; reuse dying unit or skip+warning',
+      sharedProtoGeometryMode: 'clone(true) · geometry/material shared',
+    };
   }
 
   spawnWave(wave, playerPos) {

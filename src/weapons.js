@@ -6,10 +6,21 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 const clamp01 = (v, a, b) => Math.max(a, Math.min(b, v));
 
 export const WEAPON_ORDER = ['k50', 'mp9', 'm890', 'vx47', 'ax338', 'aa12'];
+// BUILD 68.7：配装负重底座 —— K-50 固定随身手枪（0 负重 / 不可卸下 / Act1 无限备弹），其余武器共用 15 点上限
+export const LOADOUT_WEIGHT_LIMIT = 15;
+export const FIXED_SIDEARM_ID = 'k50';
+export const WEAPON_WEIGHTS = Object.freeze({ k50: 0, mp9: 3, m890: 5, vx47: 6, ax338: 7, aa12: 7 });
+export function weaponWeight(id) { return WEAPON_WEIGHTS[id] ?? 0; }
+export function loadoutWeight(ids) {
+  const seen = new Set();
+  let sum = 0;
+  for (const id of ids || []) { if (seen.has(id)) continue; seen.add(id); sum += weaponWeight(id); }
+  return sum;
+}
 
 export const WEAPONS = {
   k50: {
-    id: 'k50', cn: 'K-50 制式手枪', short: 'K-50', cls: '手枪 · 半自动', mode: 'semi',
+    id: 'k50', cn: 'K-50 制式手枪', short: 'K-50', cls: '手枪 · 半自动', mode: 'semi', weight: 0, fixedSidearm: true, removable: false, infiniteReserve: true,
     file: 'k50_pistol.glb', optic: null, sight: 'iron',
     unlockLv: 0,
     rpm: 300, dmg: 36, headMul: 2.5, pellets: 1, mag: 9, reserve: 45, reload: 1.60, // BUILD 68：基础伤害 42 → 36，其余射击参数不变
@@ -19,7 +30,7 @@ export const WEAPONS = {
     desc: '可靠、轻便、弹匣小。升级提升伤害与弹容量。',
   },
   mp9: {
-    id: 'mp9', cn: 'MP-9 冲锋枪', short: 'MP-9', cls: '冲锋枪 · 全自动', mode: 'auto',
+    id: 'mp9', cn: 'MP-9 冲锋枪', short: 'MP-9', cls: '冲锋枪 · 全自动', mode: 'auto', weight: 3,
     file: 'mp9_smg.glb', optic: 'optic_rds.glb', sight: 'rds',
     unlockLv: 2,
     rpm: 760, dmg: 23, headMul: 2.0, pellets: 1, mag: 36, reserve: 216, reload: 1.78,
@@ -29,7 +40,7 @@ export const WEAPONS = {
     desc: '高射速近战压制（射速已修正为 760 RPM）。',
   },
   m890: {
-    id: 'm890', cn: 'M890 泵动霰弹枪', short: 'M890', cls: '霰弹枪 · 泵动', mode: 'pump',
+    id: 'm890', cn: 'M890 泵动霰弹枪', short: 'M890', cls: '霰弹枪 · 泵动', mode: 'pump', weight: 5,
     file: 'm890_shotgun.glb', optic: null, sight: 'iron',
     unlockLv: 4,
     rpm: 78, dmg: 23, headMul: 1.6, pellets: 15, mag: 8, reserve: 40, reload: 3.00,
@@ -39,7 +50,7 @@ export const WEAPONS = {
     desc: '15 颗弹丸的近距离清场利器，收紧散布可兼顾中距离。',
   },
   aa12: {
-    id: 'aa12', cn: 'AA-12 全自动霰弹枪', short: 'AA-12', cls: '霰弹枪 · 全自动', mode: 'auto',
+    id: 'aa12', cn: 'AA-12 全自动霰弹枪', short: 'AA-12', cls: '霰弹枪 · 全自动', mode: 'auto', weight: 7,
     file: null, optic: null, sight: 'iron',
     unlockLv: 11,
     rpm: 280, dmg: 9, headMul: 1.45, pellets: 12, mag: 12, reserve: 60, reload: 2.98,
@@ -49,7 +60,7 @@ export const WEAPONS = {
     desc: '12 颗弹丸的弹匣供弹全自动霰弹枪，近距离压制尸群。',
   },
   vx47: {
-    id: 'vx47', cn: 'VX-47 突击步枪', short: 'VX-47', cls: '突击步枪 · 全自动', mode: 'auto',
+    id: 'vx47', cn: 'VX-47 突击步枪', short: 'VX-47', cls: '突击步枪 · 全自动', mode: 'auto', weight: 6,
     file: 'vx47_rifle.glb', optic: 'optic_holo.glb', sight: 'holo',
     unlockLv: 7,
     rpm: 620, dmg: 34, headMul: 2.25, pellets: 1, mag: 30, reserve: 150, reload: 2.24,
@@ -59,7 +70,7 @@ export const WEAPONS = {
     desc: '全息瞄具主力步枪，中距离全能。',
   },
   ax338: {
-    id: 'ax338', cn: 'AX-338 栓动狙击枪', short: 'AX-338', cls: '狙击步枪 · 栓动 · 8x', mode: 'bolt',
+    id: 'ax338', cn: 'AX-338 栓动狙击枪', short: 'AX-338', cls: '狙击步枪 · 栓动 · 8x', mode: 'bolt', weight: 7,
     file: 'ax338_sniper.glb', optic: 'optic_sniper8x.glb', sight: 'scope',
     unlockLv: 9,
     rpm: 44, dmg: 175, headMul: 2.8, pellets: 1, mag: 5, reserve: 25, reload: 3.22,
@@ -887,9 +898,9 @@ export class WeaponView {
       let g, og;
       if (id === 'aa12') {
         g = { scene: buildAA12Model() };
-        og = def.optic ? await gl.loadAsync('./assets/models/weapons/' + def.optic + '?v=68.6') : null;
+        og = def.optic ? await gl.loadAsync('./assets/models/weapons/' + def.optic + '?v=68.7') : null;
       } else {
-        const res = await Promise.all([gl.loadAsync('./assets/models/weapons/' + def.file + '?v=68.6'), def.optic ? gl.loadAsync('./assets/models/weapons/' + def.optic + '?v=68.6') : Promise.resolve(null)]);
+        const res = await Promise.all([gl.loadAsync('./assets/models/weapons/' + def.file + '?v=68.7'), def.optic ? gl.loadAsync('./assets/models/weapons/' + def.optic + '?v=68.7') : Promise.resolve(null)]);
         g = res[0]; og = res[1];
       }
       done += og ? 2 : 1; onProgress && onProgress(done / total);

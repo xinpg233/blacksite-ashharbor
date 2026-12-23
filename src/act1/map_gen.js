@@ -1,5 +1,5 @@
-// BUILD 68.3 · 第一幕主链布局与路线测量（纯数据模块，可在 Node 中独立测试）
-import { createMapRng } from './rng.js?v=68.3';
+// BUILD 68.4 · 第一幕主链布局与路线测量（纯数据模块，可在 Node 中独立测试）
+import { createMapRng } from './rng.js?v=68.4';
 
 export const ACT1_MODULE_IDS = ['A', 'B', 'C', 'D'];
 export const ACT1_MODULES = {
@@ -18,7 +18,7 @@ export const ACT1_DIMS = {
   corridor2: { x0: -5, x1: 5, z0: 274, z1: 320, length: 46 },
   branch: {
     left: { x0: -34, x1: -0.8, z0: 320, z1: 420, doorX0: -4.6, doorX1: -0.8, exitX0: -4.6, exitX1: -0.8, length: 100 },
-    right: { x0: 0.8, x1: 19.2, z0: 320, z1: 420, doorX0: 0.8, doorX1: 4.6, exitX0: 0.8, exitX1: 4.6, shelf: { x0: 24, x1: 34, z0: 332, z1: 408 }, length: 100 },
+    right: { x0: 0.8, x1: 61.5, z0: 320, z1: 420, doorX0: 0.8, doorX1: 4.6, exitX0: 0.8, exitX1: 4.6, edgeX: 10.6, shelf: { x0: 52, x1: 62, z0: 328, z1: 412, topY: 3.2 }, length: 100 },
   },
   merge: { x0: -32, x1: 32, z0: 420, z1: 452 },
   pier: { cx: 0, cz: 492, r: 48, x0: -48, x1: 48, z0: 452, z1: 540, gateZ: 452, apronEnd: 492, finishZ: 516, northGateZ: 524 },
@@ -95,13 +95,13 @@ export function createLayout(seedInput = '682026') {
     mod1, mod2,
     { id: 'tide03', kind: 'tide03', name: 'TIDE·03 号仓', x0: -22, x1: 22, startZ: 224, endZ: 274, depth: 50 },
     { id: 'corridor2', kind: 'corridor', name: '2号防雨补给走廊', x0: -5, x1: 5, startZ: 274, endZ: 320, depth: 46 },
-    { id: 'branch_left', kind: 'branch', side: 'left', name: '冲锋陷阵 · 狂潮长廊', x0: -34, x1: -0.8, startZ: 320, endZ: 420, depth: 100 },
-    { id: 'branch_right', kind: 'branch', side: 'right', name: '悬崖栈道 · 中门对狙', x0: 0.8, x1: 19.2, startZ: 320, endZ: 420, depth: 100 },
+    { id: 'branch_left', kind: 'branch', side: 'left', name: '暗潮岩道', x0: -34, x1: -0.8, startZ: 320, endZ: 420, depth: 100 },
+    { id: 'branch_right', kind: 'branch', side: 'right', name: '裂渊栈道', x0: 0.8, x1: 61.5, startZ: 320, endZ: 420, depth: 100 },
     { id: 'merge', kind: 'merge', name: '汇合口 · 精英守门员', x0: -32, x1: 32, startZ: 420, endZ: 452, depth: 32 },
     { id: 'pier', kind: 'pier', name: '北部外闸门码头', x0: -48, x1: 48, startZ: 452, endZ: 540, depth: 88 },
   ];
   const layout = {
-    version: 'BUILD68.3-B-C', seed, seedHash: rng.hash, moduleIds: picked,
+    version: 'BUILD68.4', seed, seedHash: rng.hash, moduleIds: picked,
     segments, spawn: { ...ACT1_DIMS.spawn },
     route: { left: null, right: null, waypoints: { left: [], right: [] } },
     targetRange: ACT1_DIMS.routeRange.slice(),

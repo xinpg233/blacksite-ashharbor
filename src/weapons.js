@@ -887,9 +887,9 @@ export class WeaponView {
       let g, og;
       if (id === 'aa12') {
         g = { scene: buildAA12Model() };
-        og = def.optic ? await gl.loadAsync('./assets/models/weapons/' + def.optic + '?v=68.3') : null;
+        og = def.optic ? await gl.loadAsync('./assets/models/weapons/' + def.optic + '?v=68.4') : null;
       } else {
-        const res = await Promise.all([gl.loadAsync('./assets/models/weapons/' + def.file + '?v=68.3'), def.optic ? gl.loadAsync('./assets/models/weapons/' + def.optic + '?v=68.3') : Promise.resolve(null)]);
+        const res = await Promise.all([gl.loadAsync('./assets/models/weapons/' + def.file + '?v=68.4'), def.optic ? gl.loadAsync('./assets/models/weapons/' + def.optic + '?v=68.4') : Promise.resolve(null)]);
         g = res[0]; og = res[1];
       }
       done += og ? 2 : 1; onProgress && onProgress(done / total);

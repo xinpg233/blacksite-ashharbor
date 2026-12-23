@@ -56,7 +56,7 @@ export const ENEMY_TYPES = {
     xp: 90, floatY: 0, boss: true, shield: 0.35, tracerColor: 0xff7a2a, faceFix: false,
     variant: { eye: 0xffb030, halo: 0xff6a20, haloY: 1.7, haloSize: 1.6, haloOp: 0.26 },
   },
-  // BUILD 68.3 占位精英/Boss（复用现有 brunte 机械体做体型/颜色/血量梯度；BUILD 69 才做正式模型）
+  // BUILD 68.4 占位精英/Boss（复用现有 brunte 机械体做体型/颜色/血量梯度；BUILD 69 才做正式模型）
   elite_gatekeeper: {
     file: 'enemy_brute.glb', cn: '精英守门员 [占位]', hp: 1180, speed: 1.62, radius: 0.72, height: 3.05, headY: 2.72, headR: 0.44,
     melee: true, attack: 'slash', range: 2.95, cd: 1.45, dmg: 22, windup: 0.46, lunge: 0.95, xp: 160, floatY: 0,
@@ -501,7 +501,7 @@ export class EnemySystem {
     const files = [...new Set(types.map(t => ENEMY_TYPES[t].file))];
     let done = 0; const raw = {}, clips = {};
     await Promise.all(files.map(async f => {
-      const g = await gl.loadAsync('./assets/models/enemies/' + f + '?v=68.3');
+      const g = await gl.loadAsync('./assets/models/enemies/' + f + '?v=68.4');
       raw[f] = g.scene; clips[f] = g.animations || [];
       done++; onProgress && onProgress(done / files.length);
     }));
@@ -647,8 +647,11 @@ export class EnemySystem {
   cloneModel(type) { const m = cloneSkeleton(this.protos[type]); m.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; o.frustumCulled = false; } }); return m; }
 
   reset() {
-    for (const e of this.enemies) { this.scene.remove(e.root); if (e.ao) this.scene.remove(e.ao); this._releaseLaser(e); }
-    for (const e of this.dying) { this.scene.remove(e.root); if (e.ao) this.scene.remove(e.ao); this._releaseLaser(e); }
+    // BUILD 68.4：重置只回收隐藏对象池，不销毁共享几何体/材质，下一次 spawn 直接复用
+    if (this._poolAll) for (const e of this._poolAll) this._recycleUnit(e);
+    for (const e of this.enemies) this._releaseLaser(e);
+    for (const e of this.dying) this._releaseLaser(e);
+    if (this.lasers) for (const l of this.lasers) { l.used = false; l.line.visible = false; }
     for (const d of this.drops) { this.scene.remove(d.mesh); if (d.kind === 'ember') this.emberPool.push(d.mesh); }
     this.enemies.length = 0; this.dying.length = 0; this.drops.length = 0;
   }
@@ -663,8 +666,14 @@ export class EnemySystem {
     return false;
   }
   moveEnemy(e, dx, dz, dt) {
-    const r = e.spec.radius, feet = 0, b = this.bounds || { minX: -101, maxX: 101, minZ: -101, maxZ: 101 };
+    const r = e.spec.radius, feet = e.baseY || 0, b = this.bounds || { minX: -101, maxX: 101, minZ: -101, maxZ: 101 };
     let nx = e.x + dx, nz = e.z + dz;
+    if (e.holdRect) { // 对岸狙击高台：钉在高台可走范围内，绝不下崖/下水
+      const hr = e.holdRect; nx = Math.max(hr.x0 + r, Math.min(hr.x1 - r, nx)); nz = Math.max(hr.z0 + r, Math.min(hr.z1 - r, nz));
+      if (!this.collidesAt(nx, e.z, r, feet, 1.6)) e.x = nx;
+      if (!this.collidesAt(e.x, nz, r, feet, 1.6)) e.z = nz;
+      return;
+    }
     nx = Math.max(b.minX + r, Math.min(b.maxX - r, nx)); nz = Math.max(b.minZ + r, Math.min(b.maxZ - r, nz));
     if (!this._pointInSafe(nx, e.z, r + 0.22) && !this.collidesAt(nx, e.z, r, feet, 1.6)) e.x = nx;
     if (!this._pointInSafe(e.x, nz, r + 0.22) && !this.collidesAt(e.x, nz, r, feet, 1.6)) e.z = nz;
@@ -1153,73 +1162,123 @@ export class EnemySystem {
     return { model, parts };
   }
 
-  // 预加载：提前构建全部敌人类型并放入场景（隐藏），配合 renderer.compile 预编译着色器
+  // BUILD 68.4：开局加载预创建敌人对象池（每类共享 proto 的几何体/材质，clone 出独立骨骼节点），战斗中零 new 网格/材质
   preload(scene) {
-    this._warm = [];
+    const POOL_COUNTS = { walker: 12, runner: 10, hazmat: 5, spitter: 4, panzer: 4, sentinel: 5, brute: 2, elite_gatekeeper: 1, vigna: 1, wraith: 2 };
+    this._warm = []; this._pool = {}; this._poolAll = []; this._poolCounts = {}; this._poolSpawns = 0; this._poolExhausted = 0; this._haloMats = {};
     for (const t of Object.keys(ENEMY_TYPES)) {
-      if (ENEMY_TYPES[t].supportOnly || (ENEMY_TYPES[t].flying)) continue;
-      const b = this.buildUnit(t, ENEMY_TYPES[t]);
-      b.model.visible = false; b.model.position.set(0, -50, 0); scene.add(b.model); this._warm.push(b.model);
+      const spec = ENEMY_TYPES[t];
+      const proto = this.buildUnit(t, spec);
+      // 给可动关节命名，clone 后按名字重绑 parts；记录每关节初始旋转供池复用重置
+      proto.baseRots = {};
+      for (const k of Object.keys(proto.parts)) {
+        const pt = proto.parts[k];
+        if (pt && pt.isObject3D) { pt.name = 'part_' + k; proto.baseRots[k] = pt.rotation.clone(); }
+      }
+      proto.model.visible = false; proto.model.position.set(0, -60, 0); scene.add(proto.model); this._warm.push(proto.model);
+      const n = POOL_COUNTS[t] || 2;
+      this._poolCounts[t] = n; this._pool[t] = [];
+      const v = spec.variant;
+      let haloMat = null;
+      if (v && v.halo && this.flashTex && !this._haloMats[t]) {
+        haloMat = new THREE.SpriteMaterial({ map: this.flashTex, color: v.halo, transparent: true, opacity: v.haloOp ?? 0.24, blending: THREE.AdditiveBlending, depthWrite: false, fog: false, toneMapped: false });
+        this._haloMats[t] = haloMat;
+      } else haloMat = this._haloMats[t] || null;
+      for (let i = 0; i < n; i++) {
+        const model = proto.model.clone(true);
+        const parts = { rest: {} };
+        for (const k of Object.keys(proto.baseRots)) {
+          const pt = model.getObjectByName('part_' + k);
+          if (pt) { parts[k] = pt; parts.rest[k] = proto.baseRots[k].clone(); }
+        }
+        const root = new THREE.Group(); root.add(model); root.visible = false; root.position.set(0, -60, 0); scene.add(root);
+        let bar = null, fill = null;
+        if (!spec.flying) {
+          bar = new THREE.Group();
+          const bg = new THREE.Mesh(this.barBgGeo, this.barBgMat);
+          fill = new THREE.Mesh(this.barFillGeo, spec.boss ? this.barBossMat : this.barFillMat);
+          fill.position.z = 0.005; bar.add(bg, fill); bar.visible = false;
+          bar.position.set(0, spec.height + 0.28, 0); root.add(bar);
+        }
+        const ao = new THREE.Mesh(this.aoGeo, this.aoMat); ao.rotation.x = -Math.PI / 2; ao.renderOrder = 1; ao.visible = false;
+        const asc = spec.radius * (spec.flying ? 2.6 : 4.4); ao.scale.set(asc * 0.01, asc * 0.01, 1); ao.userData.asc = asc; scene.add(ao);
+        let halo = null;
+        if (v && v.halo && haloMat) {
+          halo = new THREE.Sprite(haloMat); halo.scale.setScalar((v.haloSize || 1.1) * 1.25); halo.position.set(0, v.haloY ?? spec.height * 0.8, 0); halo.visible = false; root.add(halo);
+        }
+        const unit = {
+          type: t, spec, root, model, parts, bar, fill, ao, halo, laserLine: null,
+          _outline: null, _hl: false, _baseSpec: spec,
+          _sniperSpec: Object.assign({}, spec, { range: 66, detectRange: 80, prefMin: 30, prefMax: 48 }),
+          active: false, alive: false, baseY: 0, holdRect: null,
+        };
+        this._ensureOutline(unit); // 开局预创建描边网格，战斗中不再 new Mesh
+        this._pool[t].push(unit); this._poolAll.push(unit);
+      }
     }
   }
 
-  spawn(type, x, z, wave = 1) {
-    const spec = ENEMY_TYPES[type];
-    const root = new THREE.Group();
-    const built = this.buildUnit(type, spec);
-    const model = built.model, parts = built.parts;
-    root.add(model); root.position.set(x, spec.floatY || 0, z);
-    this.scene.add(root);
-    // 血条
-    const bar = new THREE.Group();
-    if (!spec.flying) {
-      const bg = new THREE.Mesh(this.barBgGeo, this.barBgMat); const fill = new THREE.Mesh(this.barFillGeo, spec.boss ? this.barBossMat : this.barFillMat);
-      fill.position.z = 0.005; bar.add(bg, fill); bar.visible = false;
-      bar.position.set(0, spec.height + 0.28, 0); root.add(bar);
+  _recycleUnit(e) {
+    if (!e) return;
+    e.active = false; e.alive = false;
+    if (e.root) e.root.visible = false;
+    if (e.ao) { e.ao.visible = false; }
+    this._releaseLaser(e);
+    if (e.laserLine) e.laserLine = null;
+    if (e._outline) { for (const m of e._outline.outer) m.visible = false; for (const m of e._outline.inner) m.visible = false; }
+    e._hl = false;
+  }
+
+  spawn(type, x, z, wave = 1, opts = null) {
+    const baseSpec = ENEMY_TYPES[type];
+    const pool = this._pool && this._pool[type];
+    let e = null;
+    if (pool) {
+      for (const u of pool) if (!u.active) { e = u; break; }
+      if (!e) { // 池满：优先抢占正在播放死亡动画的单元，绝不新增网格/材质
+        e = pool.find(u => !u.alive) || null; this._poolExhausted++;
+        if (e) { const di = this.dying.indexOf(e); if (di >= 0) this.dying.splice(di, 1); }
+        else e = pool[0]; if (e && e.alive) { const idx = this.enemies.indexOf(e); if (idx >= 0) this.enemies.splice(idx, 1); }
+      }
     }
-    // 脚下接触阴影
-    const ao = new THREE.Mesh(this.aoGeo, this.aoMat); ao.rotation.x = -Math.PI / 2; ao.renderOrder = 1;
-    const asc = spec.radius * (spec.flying ? 2.6 : 4.4); ao.scale.set(asc * 0.01, asc * 0.01, 1); ao.position.set(x, 0.079, z); ao.userData.asc = asc;
-    this.scene.add(ao);
+    if (!e) return null;
+    const useSniper = !!(opts && opts.sniper);
+    const spec = useSniper ? e._sniperSpec : e._baseSpec;
+    const baseY = (opts && Number.isFinite(opts.baseY)) ? opts.baseY : 0;
+    const root = e.root, model = e.model, parts = e.parts, bar = e.bar, ao = e.ao;
+    // 彻底重置复用状态（位置/血量/动作/朝向/缩放/死亡翻转/激光/特效）
+    root.visible = true; root.position.set(x, baseY + (spec.floatY || 0), z); root.rotation.set(0, 0, 0); root.scale.setScalar(0.01);
+    model.visible = true; model.position.set(0, 0, 0); model.rotation.set(0, 0, 0); model.scale.setScalar(1);
+    for (const k of Object.keys(parts.rest)) { const pt = parts[k]; if (pt && pt.rotation) pt.rotation.copy(parts.rest[k]); }
+    if (model.getObjectByName('part_minigun')) { /* 旋转保留由 animate 重置 */ }
+    if (bar) { bar.visible = false; bar.rotation.set(0, 0, 0); bar.position.set(0, spec.height + 0.28, 0); if (e.fill) { e.fill.scale.x = 1; e.fill.visible = true; } }
+    if (ao) { ao.visible = true; const asc = ao.userData.asc; ao.scale.set(asc * 0.01, asc * 0.01, 1); ao.position.set(x, baseY + 0.079, z); }
+    if (e.halo) { e.halo.visible = true; e.halo.scale.setScalar((spec.variant.haloSize || 1.1) * 1.25); }
+    if (e._outline) { for (const m of e._outline.outer) m.visible = false; for (const m of e._outline.inner) m.visible = false; }
     // 狙击手激光预警线
     let laserLine = null;
-    if (spec.laser) { const L = this.lasers.find(l => !l.used); if (L) { L.used = true; laserLine = L; L.line.material.color.setHex(spec.laserColor || 0xff2a20); L.line.material.opacity = 0.8; } }
+    if (spec.laser) { const L = this.lasers.find(l => !l.used); if (L) { L.used = true; laserLine = L; L.line.material.color.setHex(spec.laserColor || 0xff2a20); L.line.material.opacity = 0.8; L.line.visible = false; } }
     const hpMul = 1 + (wave - 1) * 0.09;
     const maxHp = Math.round(spec.hp * (spec.boss ? 1 + (wave - 1) * 0.12 : hpMul));
-    const e = {
-      type, spec, root, model, parts, bar, fill: bar.children[1], ao, laserLine,
-      x, z, y: spec.floatY || 0, yaw: 0, hp: maxHp, maxHp,
-      radius: spec.radius, height: spec.height, alive: true,
+    Object.assign(e, {
+      type, spec, root, model, parts, bar, fill: e.fill, ao, halo: e.halo, laserLine,
+      x, z, y: baseY + (spec.floatY || 0), baseY, holdRect: (opts && opts.holdRect) ? { ...opts.holdRect } : null,
+      yaw: 0, hp: maxHp, maxHp, radius: spec.radius, height: spec.height, alive: true, active: true,
       state: 'spawn', stateT: 0.10 + Math.random() * 0.08, fireT: 0, burstLeft: 0, shotsLeft: 0,
       cd: 0.6 + Math.random() * 1.2, phase: Math.random() * 6, moveAmt: 0, strafe: Math.random() < 0.5 ? 1 : -1, strafeT: 0,
       spawnT: 0, aimPitch: 0, walkT: 0, strafeOff: 7 + Math.random() * 8, targetOffX: 0, targetOffZ: 0,
       slow: 1, dead: false, hpShowT: 0, stunT: 0, spin: 0, baked: false, awake: !!spec.boss,
       chargeCd: spec.charge ? 2.4 : 0, chargeDirX: 0, chargeDirZ: 0, hasHit: false, placeholder: !!spec.placeholder,
-    };
-    // 僵尸骨骼动画（行走/奔跑/扑咬/倒地）
-    const clips = null; // 手工敌人：不使用任何 GLB 动画
-    if (clips && clips.length) {
-      const mixer = new THREE.AnimationMixer(model);
-      const clip = (kw) => clips.find(c => c.name.toLowerCase().includes(kw));
-      const walkClip = clip('walk_hunched') || clips[0];
-      const chooseBase = spec.runAnim ? (clip('run_feral') || walkClip) : walkClip;
-      let baseAction = null, attackAction = null;
-      if (chooseBase) { baseAction = mixer.clipAction(chooseBase); baseAction.play(); }
-      const atk = clip('attack_lunge');
-      if (atk) { attackAction = mixer.clipAction(atk); attackAction.setLoop(THREE.LoopOnce, 1); attackAction.clampWhenFinished = true; }
-      e.mixer = mixer; e.baseAction = baseAction; e.attackAction = attackAction;
-      e.deathClips = { back: clip('death_back'), fwd: clip('death_forward') };
-    }
-    // 发光光晕（让远程/精英感染体在末日灰雾中也能一眼看见）
-    const v = spec.variant;
-    if (v && v.halo && this.flashTex) {
-      const sm = new THREE.SpriteMaterial({ map: this.flashTex, color: v.halo, transparent: true, opacity: v.haloOp ?? 0.24, blending: THREE.AdditiveBlending, depthWrite: false, fog: false, toneMapped: false });
-      const halo = new THREE.Sprite(sm); halo.scale.setScalar((v.haloSize || 1.1) * 1.25); halo.position.set(0, v.haloY ?? spec.height * 0.8, 0);
-      root.add(halo); e.halo = halo; e.haloOp = Math.min(0.34, (v.haloOp ?? 0.2) * 1.25);
-    }
-    root.rotation.y = 0; root.scale.setScalar(0.01);
-    this.enemies.push(e);
+      mixer: null, baseAction: null, attackAction: null, deathClips: null,
+      _hl: false, _outline: e._outline,
+    });
+    if (e.halo) e.haloOp = Math.min(0.34, (spec.variant.haloOp ?? 0.2) * 1.25);
+    this.enemies.push(e); this._poolSpawns++;
     return e;
+  }
+
+  getPoolDebug() {
+    return { counts: { ...this._poolCounts }, total: this._poolAll ? this._poolAll.length : 0, active: this._poolAll ? this._poolAll.filter(u => u.active).length : 0, spawnedFromPool: this._poolSpawns || 0, exhaustedReuse: this._poolExhausted || 0, sharedProtoGeometryMode: 'clone(true) · geometry/material shared' };
   }
 
   spawnWave(wave, playerPos) {
@@ -1344,10 +1403,10 @@ export class EnemySystem {
       this.dying.push(e);
       this._setOutline(e, false);
       if (e.bar) e.bar.visible = false;
-      if (e.ao) { this.scene.remove(e.ao); e.ao = null; }
+      if (e.ao) e.ao.visible = false; // BUILD 68.4：对象池保留 AO 网格，隐藏而非销毁
       this._releaseLaser(e);
       // 掉落
-      // BUILD 68.3：彻底移除旧版回血豆掉落；续航统一交给 Act1「余烬火种」与防雨走廊补给站
+      // BUILD 68.4：彻底移除旧版回血豆掉落；续航统一交给 Act1「余烬火种」与防雨走廊补给站
       const roll = Math.random();
       if (e.spec.boss) this.spawnDrop('ammo', e.x - 1, e.z);
       else if (roll < 0.24) this.spawnDrop('ammo', e.x, e.z);
@@ -1361,7 +1420,7 @@ export class EnemySystem {
   // （原先可无限累积：多个回血球堆在一起 + 湿地面 SSR 反射，看起来像“四个反射体”，还持续吃绘制/反射/泛光开销）
   _removeDrop(i) { const d = this.drops[i]; if (d) { this.scene.remove(d.mesh); if (d.kind === 'ember') this.emberPool.push(d.mesh); } this.drops.splice(i, 1); }
   spawnDrop(kind, x, z) {
-    if (kind === 'health') return null; // BUILD 68.3：旧版回血豆已删除（不再生成、不再拾取）
+    if (kind === 'health') return null; // BUILD 68.4：旧版回血豆已删除（不再生成、不再拾取）
     if (this.useEmberDrops && kind === 'ammo') kind = 'ember';
     const lives = this.dropLives || { health: 24, ammo: 28, ember: 30 }, dedupR = this.dropDedupR ?? 1.8;
     // 同类型 1.8m 内已有掉落：刷新存在时间，不新建（消除堆叠/重影）
@@ -1459,7 +1518,7 @@ export class EnemySystem {
     let cx = ctx.camX, cy = ctx.camY, cz = ctx.camZ;
     if (cx === undefined && ctx.camPos) { cx = ctx.camPos.x; cy = ctx.camPos.y; cz = ctx.camPos.z; }
     if (cx === undefined) { cx = ctx.px; cy = ctx.py + 1.62; cz = ctx.pz; }
-    const cols = this.cols, H = e.spec.height || 1.8, baseY = (e.spec.floatY || 0);
+    const cols = this.cols, H = e.spec.height || 1.8, baseY = (e.baseY || 0) + (e.spec.floatY || 0);
     const ys = [baseY + H * 0.30, baseY + H * 0.62, baseY + H * 0.90];
     for (const sy of ys) {
       const dx = e.x - cx, dy = sy - cy, dz = e.z - cz; const d = Math.hypot(dx, dy, dz);
@@ -1517,14 +1576,14 @@ export class EnemySystem {
       if (e.mixer) {
         // 僵尸播放骨骼倒地动画，不再做整体翻倒
         e.mixer.update(Math.min(dt, 0.05));
-        if (t > 1.5) e.root.position.y = Math.max(-0.35, e.root.position.y - dt * 0.5);
-        if (t > 3.2) { this.scene.remove(e.root); this.dying.splice(i, 1); }
+        if (t > 1.5) e.root.position.y = Math.max((e.baseY || 0) - 0.35, e.root.position.y - dt * 0.5);
+        if (t > 3.2) { this._recycleUnit(e); this.dying.splice(i, 1); }
         continue;
       }
       e.root.rotation.x = Math.min(1.42, t * 4.6) * (e.fallDir || -1);
-      e.root.position.y = Math.max(0.03, (e.spec.floatY || 0) - Math.min(0.55, Math.max(0, t - 0.7) * 0.9)); // 倒地后贴地不再沉入地下
+      e.root.position.y = (e.baseY || 0) + Math.max(0.03, (e.spec.floatY || 0) - Math.min(0.55, Math.max(0, t - 0.7) * 0.9)); // 倒地后贴地不再沉入地下
       if (e.spec.flying) { e.root.rotation.z += dt * 6; e.root.position.y -= dt * 1.2; }
-      if (t > 2.2) { this.scene.remove(e.root); this.dying.splice(i, 1); }
+      if (t > 2.2) { this._recycleUnit(e); this.dying.splice(i, 1); }
     }
     // 曳光
     for (const tr of this.tracers) {
@@ -1568,7 +1627,7 @@ export class EnemySystem {
   spawnSlash(e) {
     const s = e.spec; const sl = this.slashes.find(x => x.t <= 0) || this.slashes[0];
     const col = s.slashColor || 0xff4030;
-    sl.mesh.position.set(e.x + Math.sin(e.yaw) * -0.9, (s.floatY || 0) + 1.1, e.z + Math.cos(e.yaw) * -0.9);
+    sl.mesh.position.set(e.x + Math.sin(e.yaw) * -0.9, (e.baseY || 0) + (s.floatY || 0) + 1.1, e.z + Math.cos(e.yaw) * -0.9);
     sl.mesh.rotation.set(0, e.yaw + (Math.random() - 0.5) * 0.7, 0);
     sl.base = s.slashScale || 1; sl.mesh.scale.setScalar(sl.base);
     sl.mesh.material.color.setHex(col); sl.mesh.material.opacity = 0.95; sl.t = sl.life; sl.mesh.visible = true;
@@ -1629,7 +1688,7 @@ export class EnemySystem {
     const heightOK = vGap <= (s.melee ? MELEE_VERTICAL_REACH : RANGED_VERTICAL_REACH);
 
     // 视线判断（朝玩家胸口；按真实 3D 距离检测，避免高处玩家被墙面/桥面边缘漏检）
-    const muzzleY = (s.flying ? e.root.position.y : 0) + (s.flying ? 0 : Math.min(1.72, s.height * 0.8));
+    const muzzleY = (s.flying ? e.root.position.y : (e.baseY || 0)) + (s.flying ? 0 : Math.min(1.72, s.height * 0.8));
     const mdx = px - e.x, mdy = chestY - muzzleY, mdz = pz - e.z; const md = Math.hypot(mdx, mdy, mdz) || 1;
     const hasLOS = raycastWorld(this.cols, e.x, muzzleY, e.z, mdx / md, mdy / md, mdz / md, md + 0.3) >= md - 0.45;
 
@@ -1639,7 +1698,7 @@ export class EnemySystem {
         const dr = s.detectRange || (s.ranged ? 30 : 20);
         if ((dist < dr && hasLOS && heightOK) || (dist < dr * 0.55 && heightOK)) { e.awake = true; e.cd = Math.max(e.cd, 0.25); }
       }
-      // BUILD 68.3 Boss 占位：断闸骑将·维格纳 中距冲锋（蓄力→直线突进→接触伤害，撞墙/时长结束收招）
+      // BUILD 68.4 Boss 占位：断闸骑将·维格纳 中距冲锋（蓄力→直线突进→接触伤害，撞墙/时长结束收招）
       if (s.charge && e.awake && e.chargeCd <= 0 && heightOK && hasLOS && dist > 6.0 && dist < (s.chargeRange || 23)) {
         e.state = 'charge_windup'; e.stateT = s.chargeWindup || 0.62; e.cd = (s.cd || 1.2) + 0.75; e.chargeCd = s.chargeCooldown || 6.2;
         e.chargeDirX = mvx; e.chargeDirZ = mvz; e.hasHit = false; this._setAttackAnim(e, true);
@@ -1686,7 +1745,7 @@ export class EnemySystem {
       wantX = 0; wantZ = 0; faceTarget = true;
       const cSpd = s.chargeSpeed || 13.5, step = cSpd * dt, bx = e.x, bz = e.z;
       this.moveEnemy(e, e.chargeDirX * step, e.chargeDirZ * step);
-      if (e.ao) e.ao.position.set(e.x, 0.079, e.z);
+      if (e.ao) e.ao.position.set(e.x, (e.baseY || 0) + 0.079, e.z);
       if (!e.hasHit && Math.hypot(px - e.x, pz - e.z) < e.radius + 1.25 && Math.abs(pyFoot - eFootY) < 2.2) {
         e.hasHit = true; if (this.onPlayerHit) this.onPlayerHit((s.chargeDmg || 32) * (1 + ((ctx.wave || 1) - 1) * 0.03), e);
       }
@@ -1706,7 +1765,7 @@ export class EnemySystem {
             // 近战突进 + 挥砍弧光
             this.moveEnemy(e, mvx * (s.lunge || 1.1), mvz * (s.lunge || 1.1));
             this.spawnSlash(e);
-            if (e.ao) e.ao.position.set(e.x, 0.079, e.z);
+            if (e.ao) e.ao.position.set(e.x, (e.baseY || 0) + 0.079, e.z);
             if (Math.hypot(px - e.x, pz - e.z) < s.range + 0.8 && Math.abs(pyFoot - eFootY) <= MELEE_VERTICAL_REACH + 0.25) {
               if (this.onPlayerHit) this.onPlayerHit(s.dmg * (1 + (ctx.wave || 1) * 0.03), e);
             }
@@ -1748,9 +1807,9 @@ export class EnemySystem {
       e.y = e.root.position.y;
     } else {
       this.moveEnemy(e, stepX, stepZ);
-      e.root.position.y = 0.03 + Math.abs(Math.sin(e.phase)) * 0.025 * e.moveAmt;
+      e.root.position.y = (e.baseY || 0) + 0.03 + Math.abs(Math.sin(e.phase)) * 0.025 * e.moveAmt;
     }
-    if (e.ao) e.ao.position.set(e.x, 0.079, e.z);
+    if (e.ao) e.ao.position.set(e.x, (e.baseY || 0) + 0.079, e.z);
     e.moveAmt = THREE.MathUtils.lerp(e.moveAmt, Math.min(1, Math.hypot(wantX, wantZ) * sp / 4), Math.min(1, dt * 8));
 
     // 朝向

@@ -6,7 +6,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 const clamp01 = (v, a, b) => Math.max(a, Math.min(b, v));
 
 export const WEAPON_ORDER = ['k50', 'mp9', 'm890', 'vx47', 'ax338', 'aa12'];
-// BUILD 68.7：配装负重底座 —— K-50 固定随身手枪（0 负重 / 不可卸下 / Act1 无限备弹），其余武器共用 15 点上限
+// BUILD 68.7.1：配装负重底座 —— K-50 固定随身手枪（0 负重 / 不可卸下 / Act1 无限备弹），其余武器共用 15 点上限
 export const LOADOUT_WEIGHT_LIMIT = 15;
 export const FIXED_SIDEARM_ID = 'k50';
 export const WEAPON_WEIGHTS = Object.freeze({ k50: 0, mp9: 3, m890: 5, vx47: 6, ax338: 7, aa12: 7 });
@@ -898,9 +898,9 @@ export class WeaponView {
       let g, og;
       if (id === 'aa12') {
         g = { scene: buildAA12Model() };
-        og = def.optic ? await gl.loadAsync('./assets/models/weapons/' + def.optic + '?v=68.7') : null;
+        og = def.optic ? await gl.loadAsync('./assets/models/weapons/' + def.optic + '?v=68.7.1') : null;
       } else {
-        const res = await Promise.all([gl.loadAsync('./assets/models/weapons/' + def.file + '?v=68.7'), def.optic ? gl.loadAsync('./assets/models/weapons/' + def.optic + '?v=68.7') : Promise.resolve(null)]);
+        const res = await Promise.all([gl.loadAsync('./assets/models/weapons/' + def.file + '?v=68.7.1'), def.optic ? gl.loadAsync('./assets/models/weapons/' + def.optic + '?v=68.7.1') : Promise.resolve(null)]);
         g = res[0]; og = res[1];
       }
       done += og ? 2 : 1; onProgress && onProgress(done / total);

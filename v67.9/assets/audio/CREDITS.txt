@@ -1,0 +1,288 @@
+BLACKSITE audio credits (build 45)
+
+1) Weapon fire samples (pistol_1/2, smg_1/2, rifle_1/2, shotgun_1/2, sniper_1/2, enemy_1/2)
+Built from extracted Counter-Strike: Global Offensive weapon fire WAV files (Valve Corporation),
+sourced from the public archival repository https://github.com/sourcesounds/csgo (sound/weapons/...).
+Processing (v33): layered FPS gunshot design — dry muzzle core from the original game WAV plus
+pitch-shaped transient crack, low-mid punch/body noise, downward-swept sub thump, mechanical clack,
+parallel tanh saturation, tone shaping, a restrained synthetic room/hall reverb impulse (longer
+slap-back tail for the AX-338 anti-materiel sniper), soft-knee limiting and loudness normalization.
+Encoded to 44.1 kHz stereo MP3. For this non-commercial fan web game.
+
+Mapping:
+  pistol_1 / pistol_2  <- Desert Eagle + P250
+  smg_1 / smg_2        <- MP9 (low-mid reinforcement)
+  rifle_1 / rifle_2    <- AK-47 (VX-47)
+  shotgun_1            <- Nova pump shotgun
+  shotgun_2            <- XM1014 semi-auto shotgun (AA-12)
+  sniper_1 / sniper_2  <- AWP + Desert Eagle body (AX-338, anti-materiel tail)
+  enemy_1 / enemy_2    <- M4A1
+
+2) Kill confirm & UI/feedback sounds (kill_cello, sfx_*.mp3)
+Processed from Creative Commons CC0 / public-domain sample libraries:
+  - VSCO-2 Community Edition (Versilian Studios Chamber Orchestra 2 CE, CC0)
+    https://github.com/sgossner/VSCO-2-CE — Cello Section spiccato & pizzicato samples.
+  - Kenney UI Audio (CC0) https://kenney.nl/assets/ui-audio — click/switch samples for
+    UI, weapon handling and mechanical feedback, low-passed/pitched/warmed.
+  - Room reverb impulse responses are synthesized procedurally in the build scripts.
+Raw layer mixing, EQ, saturation, envelope shaping and loudness normalization are done by the
+local build scripts in _audio_work/build_sfx_v33.py and _audio_work/build_game_guns_v33.py.
+
+3) Build 34 kill confirm tiers (kill_1.mp3 .. kill_5.mp3)
+Five distinct kill-confirm samples built from VSCO-2 CE Cello Section spiccato/pizzicato (CC0)
+with _audio_work/build_kill_tiers_v34.py: each tier adds octave/chord layers, brighter bow
+transients and a longer synthesized room tail (0.90s -> 1.62s); no third-party audio beyond VSCO-2 CE.
+Raw layer mixing, saturation, reverb and loudness normalization are done by that local script.
+
+Footsteps (step_1..6) remain from the earlier public-domain foley set.
+
+4) Build 37 kill confirm tiers (kill_1.mp3 .. kill_5.mp3) — replaces the build 34 cello tiers
+Built from real Freesound samples (all Creative Commons CC0 1.0, no attribution required):
+  - "Kill Sound/Impact" by MadPanCake (inspired by Battlefield 1 metallic/bassy kill impact)
+    https://freesound.org/people/MadPanCake/sounds/660768/  (preview 660768)
+  - "High pitched kill impact" by MadPanCake (high metal / low impact layer)
+    https://freesound.org/people/MadPanCake/sounds/567850/  (preview 567850)
+  - "Headshot sound" by MadPanCake (critical hit transient; kept in downloads as headshot_hq.mp3)
+    https://freesound.org/people/MadPanCake/sounds/660769/  (preview 660769)
+  - "FragSound Gong" by obstgegenrechz (original custom fragsound for the FPS game Warsow)
+    https://freesound.org/people/obstgegenrechz/sounds/267980/  (preview 267980)
+  - "Hitmarker Sound Effect" by User391915396 (crisp attack layer)
+    https://freesound.org/people/User391915396/sounds/570335/  (preview 570335)
+Processing (_audio_work/build_kill_tiers_v37.py): each kill tier is the CC0 kill-impact sample progressively
+pitched up (+0 to +6.5 semitones) and layered with the high kill impact, Warsow frag gong and hitmarker
+for the higher tiers (0.56s / 0.70s / 0.92s / 1.18s / 1.58s). Overall RMS is matched across tiers so
+the escalation comes from pitch, gong layers and stereo width rather than louder volume; soft limiting
+keeps peaks controlled. Raw source previews remain in _audio_work/downloads_v37/.
+
+
+5) Build 38 kill confirm tiers (kill_1.mp3 .. kill_5.mp3) — replaces the build 37 metallic impact tiers
+All layers are real recorded instruments / metal hits from Freesound under CC0 1.0 (no oscillators, no synthesized
+tone for the kill sound). Each kill tier is the same ensemble pitched up step by step (-2 / 0 / +2 / +4 / +7
+semitones) so the pitch clearly rises per kill; tier 5 adds an octave bell/FragSound layer and a long Paiste gong
+bloom as the special finisher. A real recorded cathedral impulse response is convolved as the hall send.
+  - "Old Church Bell (no noise)" by igroglaz        https://freesound.org/people/igroglaz/sounds/633208/
+  - "TollBell.wav" by daytripper                    https://freesound.org/people/daytripper/sounds/73678/
+  - "Timpani 4.wav" by Sorinious_Genious            https://freesound.org/people/Sorinious_Genious/sounds/573282/
+  - "Timpani C2" by Terry93D                        https://freesound.org/people/Terry93D/sounds/369394/
+  - "gong hit loud close.wav" by thma               https://freesound.org/people/thma/sounds/245878/
+  - "Paiste Gong in Large Room" by michaelkroz      https://freesound.org/people/michaelkroz/sounds/752021/
+  - "FragSound Gong" by obstgegenrechz (Warsow)     https://freesound.org/people/obstgegenrechz/sounds/267980/
+  - "IR - Impulse Response of a Cathedral" by Nox_Sound https://freesound.org/people/Nox_Sound/sounds/648945/
+Processing (_audio_work/build_kill_tiers_v38.py): pitch resampling, layer mixing, real-IR convolution send,
+RMS matching (0.95s / 1.10s / 1.28s / 1.50s / 2.15s; mean about -17.0 dB to -15.8 dB, soft-limited) so the
+upgrade comes from pitch, resonance and layers rather than loudness. Raw previews are in _audio_work/downloads_v38/.
+
+6) Build 38 gunshot updates (same existing CS:GO-derived gun samples, no new samples added)
+Re-processing in WebAudio (v3/src/audio.js _gunFxCfg/_playGunSample): stronger low-shelf (+4.8 to +11 dB)
+and low-passed duplicate layer for chest punch, deeper/longer heavy-weapon sub layers, a new sample-derived
+tail layer (same buffer, attack skipped, slowed and low-passed, delayed 35 ms and faded over 0.44-0.82 s), and
+larger sends into a longer 2.4 s room convolution (send 0.25-0.54, darker 3.1 kHz wet) to remove the abrupt cutoff.
+
+
+7) Build 39 kill confirm refresh + per-channel volume controls
+Kill tiers keep all build 38 layers and add a crisp real bass slap layer on top:
+  - "slap.wav" by 104-Moonj  https://freesound.org/people/104-Moonj/sounds/686895/  (CC0 1.0)
+Processing (_audio_work/build_kill_tiers_v39.py): onset-trimmed, pitched with the same tier semitones
+(-2/0/+2/+4/+7), 170 Hz high-pass for the slap bass body, extra 1.1 kHz / 3.2 kHz high-pass layers for
+palm-slap crispness, plus a quieter +12 semitone bright layer; mixed under the bells/gongs/timpani and
+passed through the cathedral IR send. Tier RMS raised from ~0.14-0.16 to ~0.26-0.29 (perceived +5 dB)
+and peaks soft-limited below 0.94 so kills cut through without clipping. Raw preview is in
+_audio_work/downloads_v39/slap_686895.mp3.
+Game audio (_v3/src/audio.js build 39) adds independent bus gains for master, player gunshots, kill confirm,
+enemy shots/attacks, combat/interaction SFX, footsteps, ambience and UI clicks; every value is saved in the
+local profile and included in BS39- export/import profiles.
+
+
+8) Build 40 kill-confirm rebalance + pistol/rifle noise reduction
+Kill confirm tiers (build_kill_tiers_v40.py): beat 1 now starts with an isolated real bass slap (0-105 ms) as the
+lead attack, with stronger 170-650 Hz bass body and 1.1k/3.2k snap layers (gain roughly doubled, RMS front
+0-90 ms up about 4 dB vs v39). The church bell / toll bell / timpani / gongs / FragSound enter after a
+105-116 ms delay with a short 20-30 ms fade so they form the tail instead of masking the slap. Durations extend
+to 1.05/1.20/1.38/1.60/2.25 s; RMS target 0.315-0.365, soft-limited. Same CC0 sources as build 39/38.
+Pistol and rifle samples (build_game_guns_v40.py): rebuilds pistol_1/2 and rifle_1/2 from the same v33 design,
+reducing synthetic air/crack noise layers, gently trimming the high shelf and a final -2.2 dB high shelf at
+4.2 kHz, plus -0.3 dB level; 6-12 kHz band energy drops about 1.3 dB and >12 kHz about 3.8 dB while body and
+punch stay intact. Other weapon samples unchanged. Profiles exported as BS40- in build 40.
+
+
+9) Build 41 kill confirm redesign (option A) + wave-clear four-hit cue
+Kill confirm tiers rebuilt in _audio_work/build_kill_tiers_v41.py as a short, clean
+"low thump + crisp metallic confirmation" with no long bell/slap tail:
+  - low thump: MadPanCake "Kill Sound/Impact" CC0 (same source as build 37) + Timpani C2 (Terry93D, CC0)
+  - metallic body: Warsow FragSound Gong (obstgegenrechz, CC0), shortened with a short envelope
+  - crisp confirmation: MadPanCake "Headshot sound" CC0 high-band transient, shortened
+  - short room send from the Nox_Sound cathedral IR truncated to 0.34 s
+Durations are 0.28 / 0.30 / 0.32 / 0.35 / 0.44 s; the metallic layer rises 0/+2/+4/+5/+7 semitones,
+and tier 5 adds a short major-chord layer plus slightly wider stereo/reverb. No long reverb tail.
+New sfx_waveclear.mp3 uses the same layers in a four-hit "bang-bang-bang-bang" rhythm
+(onsets at 0 / 0.125 / 0.25 / 0.375 s, total 0.72 s), with the fourth hit adding the short chord;
+it is triggered once at the instant the last enemy of an active wave is killed (through killBus).
+Profiles now export as BS41-.
+
+
+10) Build 42 kill confirm = VALORANT original kill audio + de-headed church-bell tail (same track)
+Kill confirm tiers kill_1.mp3 .. kill_5.mp3 rebuilt in _audio_work/build_kill_tiers_v42.py:
+  - Main body: VALORANT default kill-banner confirmation audio (1st/2nd/3rd/4th kill and
+    the 5th/6th kill cue), downloaded from public VALORANT sound archive pages:
+    https://instantsbutton.com/sound/valorant-1st-kill-sound (and 2nd/3rd/4th)
+    https://sounds.onlinesoundboard.com/kr/valorant-5th%2C-6th-kill-sound.mp3
+    The original files are peak-clipped above full scale in places; they are trimmed, gently
+    high-passed, soft-limited (tanh) to tame harsh peaks and attenuated to roughly the previous
+    kill-confirm loudness (RMS 0.17-0.18, peak <= 0.85).
+  - Tail: the same Old Church Bell / TollBell CC0 recordings used in build 38-40, but with the
+    strike/head cut off: playback starts ~0.48 s / 0.66 s after the bell onset, fades in over
+    0.24 s, and is band-limited (260 Hz - 4.2 kHz) so only the soft ringing tail remains.
+    It is layered onto the SAME stereo track starting 0.30-0.34 s after the VALORANT hit, with
+    its RMS kept around 0.030-0.042 (about -14 to -16 dB under the main hit) so it works as a
+    subtle tail rather than a separate foreground layer. Durations: 1.55 / 1.62 / 1.68 / 1.76 / 2.02 s.
+    Tier 4/5 bell pitch is slightly lifted (+2 / +5 semitones) for a restrained finish.
+  - sfx_waveclear.mp3 (four-hit "bang-bang-bang-bang", build 41) is unchanged.
+  - audioVer bumped to 42 so all browsers reload the new kill_1..5.mp3 files.
+
+
+11) Build 43 kill confirm rebalance + custom 5-kill / wave-clear cue
+Rebuilt in _audio_work/build_kill_tiers_v43.py:
+  - Kills 1-4: VALORANT original 1st-4th kill audio (same public archive sources as build 42)
+    shifted DOWN one octave (rubberband pitch=0.5, tempo preserved) so the original cue is far less
+    recognizable, then softened/attenuated (main RMS 0.155-0.166 vs 0.188-0.200 in v42; overall
+    RMS 0.140-0.148). Soft tanh limiting keeps peaks under 0.85.
+  - Bell tail: the same de-headed Old Church Bell / TollBell CC0 recordings, now clearly more
+    audible (+~6 dB vs build 42: tail RMS target 0.060-0.074, band 200 Hz - 5.2 kHz, slow 0.22 s
+    fade-in) and still layered onto the same stereo track after the main hit.
+  - Tier 5: NOT the VALORANT 5th/6th kill clip. It is a self-made fifth tier built from the same
+    original 4th-kill source shifted -7 semitones (5 semitones higher than kill_4's -12), plus an
+    extra upper-octave church-bell shimmer, so it stays in the same family as tiers 1-4 with a
+    noticeably higher pitch. Durations: 1.82 / 1.88 / 1.94 / 2.02 / 2.28 s.
+  - Wave clear: sfx_waveclear.mp3 is now byte-identical to the new tier-5 kill_5.mp3, so the last
+    enemy of a wave triggers this custom five-kill cue (the build-41 four-hit bang cue is retired).
+  - audioVer bumped to 43; profiles now export as BS43-.
+
+
+12) Build 44 kill/wave-clear correction
+Rebuilt in _audio_work/build_kill_tiers_v44.py:
+  - Kills 1-4: VALORANT original 1st-4th kill audio shifted down one octave (rubberband
+    pitch=0.5, tempo preserved) so it sounds deep/low while keeping the original body audible,
+    then attenuated/soft-limited (main RMS 0.165-0.172, overall RMS 0.148-0.152 vs 0.166-0.177
+    in v42). The de-headed Old Church Bell / TollBell tail is layered on the SAME track and kept
+    clearly audible as in build 43 (tail RMS target 0.060-0.074).
+  - Tier 5: directly the 4th-kill sound pitched just ONE SEMITONE higher (-11 semitones vs the
+    -12 semitones of tier 4), with the matching bell tail shifted +1 semitone as well
+    (bell semis 2 -> 3); no special high-octave shimmer, same 2.02 s duration as tier 4.
+    Tiers durations: 1.82 / 1.88 / 1.94 / 2.02 / 2.02 s.
+  - Wave clear: restored the original build-41 four-hit "bang-bang-bang-bang" sfx_waveclear.mp3
+    (byte-identical to the v41/v42 backup, 0.72 s); it plays only when the last enemy of a wave
+    is killed, and is no longer tied to the five-kill cue.
+  - audioVer bumped to 44; profiles export as BS44-.
+
+
+13) Build 45 kill confirm / wave-last official five-kill cue / unified bell + deep hall reverb
+Rebuilt in _audio_work/build_kill_tiers_v45.py:
+  - Pitch baseline: EVERY VALORANT kill feedback layer is now the ORIGINAL recording shifted
+    down by HALF AN OCTAVE (-6 semitones, rubberband pitch=2^(-0.5), tempo preserved), replacing
+    the build-44 full-octave (-12) shift. Tiers 1-4 use the official 1st/2nd/3rd/4th kill
+    audio (valorant-1st-kill-sound.mp3 ... valorant-4th-kill-sound.mp3).
+  - Tier 5 / wave-last: kill_5.mp3 is now the OFFICIAL VALORANT 5th/6th kill sound
+    (valorant-5th-6th-kill-sound.mp3 from the public VALORANT sound archive), also shifted -6
+    semitones. The game plays it immediately when the last enemy of a wave dies (main.js
+    killEntity -> audio.killConfirm(5)). The earlier self-made four-hit "bang-bang-bang-bang"
+    cue (sfx_waveclear.mp3) and the build-44 "4th kill +1 semitone" construction are removed
+    from the game entirely.
+  - Bell tail: the same de-headed Old Church Bell / TollBell CC0 recordings, but now transposed
+    DOWN to the same target tonality as the official kill audio at -6 semitones (all downward,
+    no upward +2/+3 offsets): tiers 1-5 use -3 / -2 / -10 / -10 / -3 semitones (C# -> Bb, B,
+    D#/Eb, D#/Eb, Bb, matching the main cue of each tier after its half-octave drop). The bell
+    is layered onto the same stereo track behind the main cue (RMS 0.060-0.074).
+  - Reverb: a shared hall convolution reverb (cathedral_ir.mp3, 2.6 s impulse response, 32 ms
+    pre-delay, 150 Hz-6.2 kHz band-limited, stereo, wet RMS = 0.72 x dry RMS, about -2.9 dB, a noticeably deep hall wash)
+    is baked over the combined main+bell dry bus of every tier, then soft-limited and normalized.
+    Tiers durations: 2.78 / 2.86 / 2.94 / 3.04 / 5.45 s (longer tails from the deeper reverb).
+  - audioVer bumped to 45; profiles now export as BS45-.
+
+14) Voices / bell CC0 sources (unchanged)
+  - Old Church Bell (no noise) by igroglaz: https://freesound.org/people/igroglaz/sounds/633208/
+  - TollBell.wav by daytripper: https://freesound.org/people/daytripper/sounds/73678/
+  - VALORANT default kill banner cues 1st-4th: https://instantsbutton.com/sound/valorant-1st-kill-sound
+    (and -2nd-/-3rd-/-4th-); official 5th/6th cue:
+    https://sounds.onlinesoundboard.com/kr/valorant-5th%2C-6th-kill-sound.mp3
+
+15) Build 46 ordinary 5+ kill streak +1 semitone cue (wave-last official 5th/6th cue unchanged)
+Built by _audio_work/build_kill_5_hi_v46.py:
+  - kill_1.mp3 ... kill_4.mp3 and kill_5.mp3 remain byte-for-byte the build-45 assets.
+  - New kill_5_hi.mp3 is used ONLY for ordinary (non-wave-clearing) kills at streak 5 and above:
+    same official VALORANT 4th-kill source as kill_4, but the main layer is -5 semitones
+    (one semitone above the -6 semitone 4th-kill cue), the bell tail is shifted together to
+    -9 semitones (one semitone above kill_4's -10), and the same cathedral hall reverb
+    (wet = 0.72 x dry RMS) is baked on the combined bus. Duration 3.04 s, RMS ~0.161.
+  - When the last enemy of a wave dies, killEntity still calls killConfirm with waveClear=true,
+    which plays the unchanged official 5th/6th cue kill_5.mp3 regardless of streak.
+  - audioVer bumped to 46; samples now include kill_5_hi (45 samples); profiles export as BS46-.
+
+16) Build 47 visual upgrades — Poly Haven CC0 assets (https://polyhaven.com/license, CC0)
+  - 2K PBR textures in assets/tex2k/ (downscaled to 2048px WebP from Poly Haven CC0 sources):
+    road_damaged, concrete_wall_008, painted_plaster_wall, damaged_plaster, brick_wall_005,
+    dry_ground_01, cobblestone_floor_04, plaster_brick_01, rusty_metal_04, wood_planks_dirt,
+    sand_01, concrete_floor, rusty_corrugated_iron. Source pages: https://polyhaven.com/a/<name>
+  - Scanned 1k GLTF props/plants in assets/models/detail/ (https://polyhaven.com/a/<name>; textures re-encoded to WebP):
+    fern_02, weed_plant_02, shrub_03, nettle_plant, exterior_aircon_unit,
+    trashbag, old_tyre, planter_box_01.
+  - Build 47 procedural additions (original code, no external source): 2K texture tier, scratch/grime
+    weapon wear shader, window/door stone surrounds and glass, plinths/quoins/gutters/downpipes,
+    damp/moss wall base decals, curbs/gutters/drains, rubble/leaves/grass, SSR wet reflections
+    and SSAO combined pass, lamp light pools/volumetric cones, muzzle smoke.
+
+17) Build 48 fixes & performance (original code, no new external assets)
+  - Lamp glow halos shrunk/dimmed (fix fake second sun); decals/posters/clock/container/road/drain overlaps fixed.
+  - Hollow buildings get separate interior plaster skin; health/ammo drops dedup, cap 14, expire in 24/28s.
+  - Performance: merged instanced-prop primitives by material, 72m instanced cells with bounding-sphere culling,
+    removed glTF transmission full-scene prepass on generator glass, SSR view transform hoisted, lamp point-light pool (4 desktop / 2 mobile).
+  - audioVer bumped to 48; profiles export as BS48-.
+
+18) Build 67.5 — real mechanical reload / bolt / pump SFX (CC0-1.0)
+Source library: Free Firearm Sound Library (Free Firearms SFX Library mirror)
+  https://github.com/buddingmonkey/FreeFirearmsSFXLibrary
+  License: CC0-1.0 (public domain dedication, see repository LICENSE)
+  Original raw master tracks are 192 kHz / 24-bit WAV. Selected events were extracted from the
+  "Master Tracks/<gun>/<take>.wav" files (take map cross-checked against "Master Sheet.xlsx"):
+    mech_pistol_magout.mp3    = 1911 / A_5      mech_pistol_magin.mp3     = 1911 / A_4
+    mech_pistol_rack.mp3      = 1911 / A_24     mech_rifle_magout.mp3     = AR-15 / D_5
+    mech_rifle_magin.mp3      = AR-15 / D_4     mech_rifle_rack.mp3       = AR-15 / D_14
+    mech_rifle_boltback.mp3   = AR-15 / D_9     mech_rifle_boltclose.mp3  = AR-15 / D_11
+    mech_sniper_magout.mp3    = Tikka / W_5     mech_sniper_magin.mp3     = Tikka / W_4
+    mech_bolt_lift.mp3        = Tikka / W_6     mech_sniper_boltback.mp3  = Tikka / W_9
+    mech_sniper_boltclose.mp3 = Tikka / W_12    mech_sniper_rack.mp3      = Tikka / W_16
+    mech_drum_out.mp3         = PPSh / P_7      mech_drum_in.mp3          = PPSh / P_6
+    mech_drum_lock.mp3        = PPSh / P_8      mech_shotgun_shell.mp3    = Model 12 / K_13
+    mech_shotgun_close.mp3    = Model 12 / K_5  mech_shotgun_pump.mp3     = Model 12 / K_4 (open) + K_5 (close, 38 ms gap)
+Processing: _audio_work/build_mech_v51.py — per-event atrim, 45 Hz 1st-order high-pass, 4 ms / 30 ms
+fades, peak-normalised to -1 dBFS, encoded 44.1 kHz stereo 128 kbps MP3. Original 20 files newly added
+to v3/assets/audio/ (mech_*.mp3). Build 67.5 audioVer = 51; runtime keeps the premix key in sfxMap,
+and if a mech_* buffer fails to fetch/decode mech() falls back to the existing synthetic mechanical cues
+(mechFallback map in audio.js), so offline / failed external audio still gives reload feedback.
+
+19. BUILD 67.75 external CC0 reload animation keyframes (no network request at runtime)
+  Source: 3DAssets.dev — "Scout Carbine, Folding Stock (FPS Survival Forest Outpost)"
+  Page: https://3dassets.dev/assets/fps-survival-forest-outpost-weapon-scout-carbine-55d669ba
+  GLB:  https://cdn.3dassets.dev/assets/32651/v1/model.glb (downloaded copy: _dev/ext_reload/scout_carbine.glb)
+  License: CC0-1.0 Universal (public domain)
+  Extracted clips: magazine-open / magazine-close (1.2 s, 5 translation keys on magazine Y),
+  bolt-open / bolt-close (0.9 s, 5 translation keys on bolt Z). The five normalized keyframe
+  values of each clip are embedded verbatim in v3/src/reload_clips.js and sampled by player.js
+  for magazine draw/insert, M890 shell push/pump, AX-338 two-stage bolt lift/rack/lock and
+  weapon-equip rack pulse. If the table is unavailable player.js falls back to the previous
+  cubic easing. Build 67.75 audioVer = 52: the same 20 CC0 mech_*.mp3 recordings were re-encoded
+  by _audio_work/build_mech_v52.py with up to +15 dB body gain and a 0.62/0.86 soft-knee limiter
+  (160 kbps MP3, peaks kept below -0.3 dBFS) so reload foley is audible over rain/music on phone
+  speakers; tap / reloadDone / equip now also route to these real CC0 samples instead of the old
+  synthetic cues. Fetch retry + fallback map retained if an external sample fails to load.
+
+
+=== BUILD 67.8 / audioVer 53 枪声听感精修（同一批 12 条枪声采样，无新增外部音源）===
+- 12 条枪声（pistol_1/2, smg_1/2, rifle_1/2, shotgun_1/2, sniper_1/2, enemy_1/2）由 _audio_work/process_gun_v53.py 统一重处理：35Hz 二阶高通、10kHz -3.5dB 高架 + 13kHz 二阶低通、轻度 STFT 谱门降噪（1.35 过减 / -18dB 底限 / 3x3 平滑）、1ms/12ms 淡入淡出、峰值归一并校验解码后 ≤ -1.4dBFS，192kbps MP3 重编码。
+- 低频瞬态、双程序化卷积混响 IR（户外海港 2.25s / 03号仓室内 0.78s）、AX-338 破风层均在运行时由 Web Audio 程序合成，无额外下载文件。
+- 20 条 mech_*.mp3 与 reload_clips.js 保持 BUILD 67.75 已验收版本不变。
+
+=== BUILD 67.9 / audioVer 53（枪声采样不变；加载状态机 + AX-338 响度/长尾增强）===
+- 12 条枪声与 20 条 CC0 机械实录 MP3 均沿用 BUILD 67.8 / 67.75 已验证文件（MD5 不变，禁止无声替换）。
+- audio.js：修复首次打开音频预加载竞态——加载完成前触摸/按键提前 unlock 时不再跳过解码；load() 完成后自动补全解码；优先解码 12 条枪声 → 20 条 mech_* → 其余，3 次解码重试 + 枪声缺失 3 次退避补抓；解码未完成时 gun() 不再退回合成“滚木”音。
+- audio.js：AX-338 专属增益 1.52→2.75，低频重击 86→48Hz/0.34s、低通余震 1.45s、三段远场采样回声（0.18/0.42/0.72s 延迟，尾音延至约 2.7s）；总线限幅/峰值预算保持 BUILD 67.8 不变（峰值 ≤ 0.74 ≈ -2.62 dBFS）。
+- 所有枪基础换弹时间放慢约 1/3（K-50 1.4→1.85s、MP-9 1.55→2.05s、VX-47 1.95→2.60s、AA-12 2.6→3.45s、AX-338 2.8→3.70s、M890 3.05s/逐发 0.42s+空仓泵动 0.64s）；外部动作曲线 reload_clips.js 内容 MD5 不变。

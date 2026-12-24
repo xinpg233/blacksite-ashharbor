@@ -15,7 +15,7 @@ export class GameAudio {
     this.volume = 0.8; this.killVol = 1.0; this.gunVol = 1.0; this.enemyVol = 1.0; this.sfxVol = 1.0; this.stepVol = 1.0; this.ambVol = 1.0; this.uiVol = 1.0; this.lastStep = 0; this.enemyShotTick = 0;
     this.droneNodes = null; this.audioOff = {};
     this.__sampleStats = { played: 0, fallback: 0, pending: 0, mechPlayed: 0, mechFallback: 0, axCrackPlayed: 0, lastMech: '', lastMechSample: '', lastGun: '', lastGunSample: '', killed: 0, killFallback: 0, lastKill: 0, lastKillName: '', fallbackByKind: {}, killChoked: 0, chokeEvents: 0, lastKillChoke: null, lastKillAtMs: 0, lastKillGapMs: null, lastKillEvents: [] };
-    // BUILD 68.7.1：同一时间只保留最新一条击杀确认音（新音触发前 choke 掉上一条未播完的语音）
+    // BUILD 68.7.2：同一时间只保留最新一条击杀确认音（新音触发前 choke 掉上一条未播完的语音）
     this._killVoices = []; this._killFallbackVoices = [];
     this.deaf = false;
     // BUILD 63：雨声遮挡低通 + 材质脚步 + Hitmarker 分层提示
@@ -35,7 +35,7 @@ export class GameAudio {
     this.gunKind = { k50: 'pistol', mp9: 'smg', m890: 'shotgun', vx47: 'rifle', ax338: 'sniper', aa12: 'shotgun', enemy: 'rifle' };
     this.killTiers = ['kill_1', 'kill_2', 'kill_3', 'kill_4', 'kill_5'];
     this.killTierHi = 'kill_5_hi';
-    this.audioVer = '68.7.1';
+    this.audioVer = '68.7.2';
     this.samples = [
       'pistol_1', 'pistol_2', 'smg_1', 'smg_2', 'rifle_1', 'rifle_2', 'shotgun_1', 'shotgun_2', 'sniper_1', 'sniper_2', 'enemy_1', 'enemy_2',
       'step_1', 'step_2', 'step_3', 'step_4', 'step_5', 'step_6',
@@ -318,7 +318,7 @@ export class GameAudio {
     if (off > 0 && off < s.buffer.duration - 0.02) s.start(t, off); else s.start(t);
     return true;
   }
-  // BUILD 68.7.1：击杀确认专用语音（可被下一次击杀 choke 截停）
+  // BUILD 68.7.2：击杀确认专用语音（可被下一次击杀 choke 截停）
   _playKillBuffer(name, gain = 0.8, rate = 1, pan = 0, delay = 0, offset = 0) {
     if (!this.ready || !this.buffers[name]) return false;
     this._kickResume();
@@ -363,7 +363,7 @@ export class GameAudio {
   getKillAudioDebug() {
     const S = this.__sampleStats;
     return {
-      version: '68.7.1', rule: 'single kill voice: choke previous before playing next',
+      version: '68.7.2', rule: 'single kill voice: choke previous before playing next',
       killed: S.killed, killFallback: S.killFallback, killChoked: S.killChoked, chokeEvents: S.chokeEvents || 0,
       lastKillChoke: S.lastKillChoke, activeKillVoices: this._killVoices.length + this._killFallbackVoices.length,
       lastKill: S.lastKill, lastKillName: S.lastKillName, lastKillHi: !!S.lastKillHi, lastKillWave: !!S.lastKillWave,
@@ -686,7 +686,7 @@ export class GameAudio {
     const nStreak = Math.max(1, Math.round(+streak) || 1);
     if (this.killVol <= 0.005) return;
     if (!this.ready) return;
-    // BUILD 68.7.1：先截停上一条未播完的击杀确认音，再播最新一条（连杀不再叠成一团）
+    // BUILD 68.7.2：先截停上一条未播完的击杀确认音，再播最新一条（连杀不再叠成一团）
     const choked = this._stopKillVoices();
     let tier, name, hi = false;
     if (waveClear) { tier = 5; name = this.killTiers[4]; }

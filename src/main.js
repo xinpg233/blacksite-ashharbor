@@ -17,11 +17,11 @@ import { PlayerModel } from 'app/player';
 import { EnemySystem, ENEMY_TYPES, raycastWorld, raycastWorldHit, raySphere, colliderOverlapCircle } from 'app/enemies';
 import { GameAudio } from 'app/audio';
 import { ACTIONS, TOUCH_ACT, TOUCH_HUD, DEFAULT_SETTINGS, DEFAULT_KEYS, ADS_WEAPONS, loadSettings, saveSettings, keyLabel, keyShort, bindAction, actionHasCode, adsModeFor, defaultTouchBtns, exportSettingsCode, exportSettingsJson, importSettingsText, getSettingsLoadInfo } from 'app/settings';
-import { WorldLifecycle } from './act1/world_lifecycle.js?v=68.7.2';
-import { buildAct1World } from './act1/act1_world.js?v=68.7.2';
-import { applyEmberSeed } from './act1/ember_seed.js?v=68.7.2';
-import { pointInRect } from './act1/map_gen.js?v=68.7.2';
-import { createRunGraphRuntime, RUN_GRAPH_VERSION, RUN_MODIFIER_DEFS } from './act1/run_graph.js?v=68.7.2';
+import { WorldLifecycle } from './act1/world_lifecycle.js?v=68.7.3';
+import { buildAct1World } from './act1/act1_world.js?v=68.7.3';
+import { applyEmberSeed } from './act1/ember_seed.js?v=68.7.3';
+import { pointInRect } from './act1/map_gen.js?v=68.7.3';
+import { createRunGraphRuntime, RUN_GRAPH_VERSION, RUN_MODIFIER_DEFS } from './act1/run_graph.js?v=68.7.3';
 
 const $ = (id) => document.getElementById(id);
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -1054,7 +1054,7 @@ function applyQuality() {
   resize();
 }
 
-window.addEventListener('resize', () => { resize(); checkRotateHint(); });
+window.addEventListener('resize', () => { checkRotateHint(); resize(); });
 
 // ============================================================
 //  游戏状态
@@ -1708,7 +1708,7 @@ function currentStats() { return moddedStats(combat.weaponId); }
 function currentAmmo() { return combat.ammo[combat.weaponId]; }
 
 // ============================================================
-//  BUILD 68.7.2 · 枪械负重与配装底座
+//  BUILD 68.7.3 · 枪械负重与配装底座
 //  · K-50：固定随身手枪，0 负重 / Act1 无限备弹 / 不可卸下（loadout 始终包含 k50）
 //  · 其余武器共用 15 点负重上限；整备/军械柜显示 X / 15，超重拦截并提示
 //  · 仅在 Act1 启用配装背包；?mode=legacy 维持旧逻辑（owned 全可用）
@@ -1802,7 +1802,7 @@ function publishLoadoutDebug() {
     current: combat.weaponId === id, fixedSidearm: id === FIXED_SIDEARM_ID, removable: id !== FIXED_SIDEARM_ID,
   }));
   window.__loadoutDebug = {
-    version: '68.7.2', rule: 'K-50 fixed sidearm: 0 weight / Act1 infinite reserve / cannot unequip; others share 15 cap',
+    version: '68.7.3', rule: 'K-50 fixed sidearm: 0 weight / Act1 infinite reserve / cannot unequip; others share 15 cap',
     active: enabled, limit: LOADOUT_WEIGHT_LIMIT, weight, display: `${weight} / ${LOADOUT_WEIGHT_LIMIT}`, overweight: weight > LOADOUT_WEIGHT_LIMIT,
     carried: ids, entries,
     k50: { weight: 0, fixed: true, removable: false, alwaysCarried: ids.includes(FIXED_SIDEARM_ID), infiniteReserve: enabled ? kInf : false, reserve: kAmmo ? (kAmmo.reserve === Infinity ? 'inf' : kAmmo.reserve) : null, mag: kAmmo ? kAmmo.mag : null, inLoadout: ids.includes(FIXED_SIDEARM_ID) },
@@ -3179,7 +3179,7 @@ function killEntity(e, isHead = false, opts = {}) {
   if (gameState === 'playing') showKillEmblem(streak, !!isHead);
   // v46：每波最后一个敌人被击倒 → 官方 5th/6th 五杀确认音（降半八度，kill_5，与连杀数无关）；
   // 非清波的 1~4 杀 → 原版 1~4 杀确认音（降半八度）；非清波的 5 连杀及以后 → kill_5_hi（与 4 杀同配器，整体高一个半音）。
-  // BUILD 68.7.2：Act1 每波/遭遇区最后一个敌人也触发清场五杀音（此前只判断 legacy waveState==='active'，导致 Act1 清场无声）
+  // BUILD 68.7.3：Act1 每波/遭遇区最后一个敌人也触发清场五杀音（此前只判断 legacy waveState==='active'，导致 Act1 清场无声）
   let waveLast = false, act1ClearKey = null;
   if (gameState === 'playing') {
     if (combat.waveState === 'active') {
@@ -4340,12 +4340,36 @@ window.addEventListener('keydown', (e) => {
 // 在 actionPressed 处理中触发：放在 updatePlaying 里
 function checkArmoryKey() { if (actionPressed('armory') && gameState === 'playing') { if (!editingLayout) tryOpenArmory('action'); } if (actionPressed('pause') && gameState === 'playing') { openPause(); } }
 
+// BUILD 68.7.3：竖屏提醒 —— 开场前（加载/菜单/开场播片）及竖屏游戏时均可用；紧凑横幅不铺满、不拦截底层操作，可点「知道了」关闭
+let rotateHintDismissed = false;
 function checkRotateHint() {
   const hint = $('rotateHint'); if (!hint) return;
   const portrait = window.innerHeight > window.innerWidth;
-  const show = IS_TOUCH && portrait && (gameState === 'playing') && !params.get('norotate');
-  hint.style.display = show ? 'flex' : 'none';
+  if (!portrait) rotateHintDismissed = false;
+  const show = portrait && !rotateHintDismissed && !params.get('norotate');
+  hint.classList.toggle('on', show);
+  hint.setAttribute('aria-hidden', show ? 'false' : 'true');
+  const r = show ? hint.getBoundingClientRect() : null;
+  window.__rotateHintDebug = {
+    show, portrait, dismissed: rotateHintDismissed,
+    viewport: { w: window.innerWidth, h: window.innerHeight },
+    rect: r ? { x: Math.round(r.x), y: Math.round(r.y), w: Math.round(r.width), h: Math.round(r.height) } : null,
+    areaPct: r ? +((r.width * r.height) / Math.max(1, window.innerWidth * window.innerHeight) * 100).toFixed(2) : 0,
+    pointerEvents: show ? getComputedStyle(hint).pointerEvents : null,
+    modalBlocking: false
+  };
 }
+(function initRotateHint() {
+  const btn = $('rotateHintDismiss');
+  if (btn) btn.addEventListener('click', (e) => {
+    e.preventDefault(); e.stopPropagation();
+    rotateHintDismissed = true; checkRotateHint();
+  });
+  window.addEventListener('orientationchange', () => setTimeout(checkRotateHint, 80));
+  try { if (screen.orientation && screen.orientation.addEventListener) screen.orientation.addEventListener('change', checkRotateHint); } catch (e) { }
+  try { if (window.visualViewport && window.visualViewport.addEventListener) window.visualViewport.addEventListener('resize', checkRotateHint); } catch (e) { }
+  checkRotateHint();
+})();
 
 // ============================================================
 //  游戏流程
@@ -4365,7 +4389,7 @@ function resetRun() {
     combat.weaponId = 'mp9';
     combat.owned = { k50: true, mp9: true, m890: false, vx47: false, ax338: false, aa12: false };
     combat.levels = { k50: 1, mp9: 1, m890: 1, vx47: 1, ax338: 1, aa12: 1 };
-    // BUILD 68.7.2：K-50 固定随身（0 负重）+ MP-9 初始主武器（3 / 15）；其余武器靠局内解锁并受 15 点负重上限约束
+    // BUILD 68.7.3：K-50 固定随身（0 负重）+ MP-9 初始主武器（3 / 15）；其余武器靠局内解锁并受 15 点负重上限约束
     combat.loadout = [FIXED_SIDEARM_ID, 'mp9'];
   } else {
     combat.weaponId = saved.weaponId || 'k50';
@@ -4460,7 +4484,7 @@ function gotoMenu() {
   if ($('act1Prompt')) $('act1Prompt').classList.add('hidden');
   if (act1Runtime) act1Runtime.modal = null;
   if (deathEl) { deathEl.remove(); deathEl = null; }
-  $('rotateHint').style.display = 'none';
+  checkRotateHint();
   input.down.clear(); input.mouseDown.clear(); input.touchHeld.clear(); input.look = null; input.stickActive = false; input.mx = input.my = 0;
   if (document.pointerLockElement) { try { document.exitPointerLock(); } catch (e) { } }
   menuT = 0;
@@ -4604,7 +4628,7 @@ function _setAct1Modal(kind, title, sub, html, closable) {
   const box = $('act1Modal'), body = $('act1ModalBody'), tt = $('act1ModalTitle'), ss = $('act1ModalSub'), kk = $('act1ModalKicker'), cl = $('act1ModalClose');
   if (!box || !body) return false;
   if (act1Runtime) act1Runtime.modal = Object.assign(act1Runtime.modal || {}, { kind, closable: !!closable });
-  if (kk) kk.textContent = 'BUILD 68.7.2 // ' + (kind === 'rogue' ? 'ROGUE PERK' : 'FIELD STATION');
+  if (kk) kk.textContent = 'BUILD 68.7.3 // ' + (kind === 'rogue' ? 'ROGUE PERK' : 'FIELD STATION');
   if (tt) tt.textContent = title || '';
   if (ss) ss.textContent = sub || '';
   body.innerHTML = html || '';
@@ -4882,7 +4906,7 @@ function chooseRunGraphDoor(side, via = 'gate') {
   return true;
 }
 // BUILD 68.5：双门选择严格贴合各自门前区域（中线 ±0.95m 为缓冲带，绝不跨区误锁右门）
-// BUILD 68.7.2：玩家面向 +Z 时屏幕左＝世界 +X（蚀锈号·搁浅游轮），屏幕右＝世界 -X（废弃港务办公区）
+// BUILD 68.7.3：玩家面向 +Z 时屏幕左＝世界 +X（蚀锈号·搁浅游轮），屏幕右＝世界 -X（废弃港务办公区）
 function act1DoorSideAt(x, z, forInteract = false) {
   const z0 = forInteract ? 315.6 : 317.3, z1 = forInteract ? 321.9 : 321.2;
   if (z < z0 || z > z1) return null;
@@ -4970,7 +4994,7 @@ function updateAct1(dt) {
     // BUILD 68.5：清完大遭遇，重置连杀音效计数/音高与连杀徽章
     combat.roundKills = 0; hideKillEmblem();
     if (enc.state === 'cleared') return;
-    // BUILD 68.7.2：清场/五杀音补回兜底 —— 若最后一杀未经 killEntity 置位（或异常中断），清场时补播一次；已播过则不重复
+    // BUILD 68.7.3：清场/五杀音补回兜底 —— 若最后一杀未经 killEntity 置位（或异常中断），清场时补播一次；已播过则不重复
     {
       const finalKey = 'enc:' + enc.id + ':' + enc.waveIndex;
       if (enc.waveIndex === enc.waveCount - 1 && combat.act1WaveClearCue !== finalKey) {
@@ -5023,7 +5047,7 @@ function updateAct1(dt) {
       let sx, sz;
       if (entry.at && Number.isFinite(entry.at.x) && Number.isFinite(entry.at.z)) { sx = entry.at.x; sz = entry.at.z; }
       else {
-        // BUILD 68.7.2：刷怪分散选择 —— 确定性采样一批候选，优先远离玩家且与同波已选点位拉开间距（不扎堆门口/同一侧）
+        // BUILD 68.7.3：刷怪分散选择 —— 确定性采样一批候选，优先远离玩家且与同波已选点位拉开间距（不扎堆门口/同一侧）
         let p = null;
         const nPts = pts.length;
         if (nPts > 0) {
@@ -5075,7 +5099,7 @@ function updateAct1(dt) {
       enc.enemyList.push(e); enc.waveList.push(e);
     }
     enc.spawned += entries.length; enc.remainingToSpawn = 0; enc.state = 'active';
-    // BUILD 68.7.2：记录本波实际落点分布 / 对象池饱和跳过数，供精简自检
+    // BUILD 68.7.3：记录本波实际落点分布 / 对象池饱和跳过数，供精简自检
     {
       const posList = enc.waveList.map(e => ({ x: +e.x.toFixed(2), z: +e.z.toFixed(2), type: e.type }));
       let minPair = Infinity;
@@ -5164,7 +5188,7 @@ function updateAct1(dt) {
   if (meta.clearedEncounters['enc_boss'] && world.isGateOpen('gate_north')) {
     if (pointInRect(player.x, player.z, meta.finish, 0) && !rt.finished) {
       rt.finished = true; rt.finishedAt = +combat.clock.toFixed(2); window.__act1Finished = true;
-      showBanner('第一幕主链完成 · <em>遗忘之港</em>', '北部外闸门码头 · BUILD 68.7.2', 3.4);
+      showBanner('第一幕主链完成 · <em>遗忘之港</em>', '北部外闸门码头 · BUILD 68.7.3', 3.4);
       audio.mech('level'); addKillFeed('第一幕主链已打通 · <b>北部外闸门码头</b>', '');
     }
   }
@@ -6045,7 +6069,7 @@ async function boot() {
     if (params.get('autostart') === '1') { try { audio.unlock(); } catch (e) { } startGame(); }
     else if (params.get('skipintro') !== '1') { startOpening(); }
     if (FREEZE) { try { stepGame(0.016, performance.now()); } catch (e) { console.error(e); } }
-    window.__build = 'BUILD 68.7.2'; window.__renderDebug = { ...(window.__renderDebug || {}), viewmodelLayer: 2, worldLayer: 0, depthClearBetween: true, viewmodelPostProcessed: false, viewmodelPostProcessedNote: 'viewmodel overlay after DoF/SSAO/SSR/grade (always sharp, never clips on walls)', build67: true, build675: true, build6775: true, build678: true, build679: true, build68: true, build681: true, build682: true, build683: true, build684: true, build685: true, build686: true, build687: true, build68Stage: '8.7 final-68-killchoke-spawnspread-seaamp-loadout-poolguard', gunAudioVer: 68, gyroInvertY: true, settingsSidebar: true, reloadScale: 1.15, reloadSnappier: true, gunClarity: 'presence-air-snap-v1' };
+    window.__build = 'BUILD 68.7.3'; window.__renderDebug = { ...(window.__renderDebug || {}), viewmodelLayer: 2, worldLayer: 0, depthClearBetween: true, viewmodelPostProcessed: false, viewmodelPostProcessedNote: 'viewmodel overlay after DoF/SSAO/SSR/grade (always sharp, never clips on walls)', build67: true, build675: true, build6775: true, build678: true, build679: true, build68: true, build681: true, build682: true, build683: true, build684: true, build685: true, build686: true, build687: true, build68Stage: '8.7.3 final-68 + preopening-portrait-hint-compact-nonblocking', orientationHint: 'portrait -> compact top banner, pointer-events:none, dismissible, shown from loading/menu/opening through play', gunAudioVer: 68, gyroInvertY: true, settingsSidebar: true, reloadScale: 1.15, reloadSnappier: true, gunClarity: 'presence-air-snap-v1' };
     window.__audioProbe = () => audio.getProbeLevel();
     window.__ready = true;
     // 调试 / 自动化接口

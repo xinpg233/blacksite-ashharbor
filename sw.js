@@ -88,16 +88,8 @@ self.addEventListener('message', (e) => {
         if (res && res.ok) { await c.put(url.href, res); n++; }
       } catch (x) { }
     }
-    // 清理旧版本（?v= 与当前 BUILD 不一致）的缓存条目，避免跨版本累积占空间
-    try {
-      const ver = data.version ? String(data.version) : null;
-      if (ver) {
-        const keys = await c.keys();
-        for (const k of keys) {
-          try { const q = new URL(k.url).searchParams.get('v'); if (q && q !== ver) await c.delete(k); } catch (x) { }
-        }
-      }
-    } catch (x) { }
+    // 注意：这里不做「按版本号删除旧缓存」——后续 BUILD 只递增 JS/HTML 的 ?v=，GLB/贴图/音频等大资源
+    // 保持原 ?v= URL 不变即可跨版本直接命中本缓存；只有确实改动过的资源才换 URL，旧条目不会被引用。
     try { if (e.source && e.source.postMessage) e.source.postMessage({ type: 'cache-urls-done', count: n }); } catch (x) { }
   })());
 });

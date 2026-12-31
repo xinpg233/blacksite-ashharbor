@@ -17,11 +17,11 @@ import { PlayerModel } from 'app/player';
 import { EnemySystem, ENEMY_TYPES, raycastWorld, raycastWorldHit, raySphere, colliderOverlapCircle } from 'app/enemies';
 import { GameAudio } from 'app/audio';
 import { ACTIONS, TOUCH_ACT, TOUCH_HUD, DEFAULT_SETTINGS, DEFAULT_KEYS, ADS_WEAPONS, loadSettings, saveSettings, keyLabel, keyShort, bindAction, actionHasCode, adsModeFor, defaultTouchBtns, exportSettingsCode, exportSettingsJson, importSettingsText, getSettingsLoadInfo } from 'app/settings';
-import { WorldLifecycle } from './act1/world_lifecycle.js?v=68.7.3';
-import { buildAct1World } from './act1/act1_world.js?v=68.7.3';
-import { applyEmberSeed } from './act1/ember_seed.js?v=68.7.3';
-import { pointInRect } from './act1/map_gen.js?v=68.7.3';
-import { createRunGraphRuntime, RUN_GRAPH_VERSION, RUN_MODIFIER_DEFS } from './act1/run_graph.js?v=68.7.3';
+import { WorldLifecycle } from './act1/world_lifecycle.js?v=68.7.4';
+import { buildAct1World } from './act1/act1_world.js?v=68.7.4';
+import { applyEmberSeed } from './act1/ember_seed.js?v=68.7.4';
+import { pointInRect } from './act1/map_gen.js?v=68.7.4';
+import { createRunGraphRuntime, RUN_GRAPH_VERSION, RUN_MODIFIER_DEFS } from './act1/run_graph.js?v=68.7.4';
 
 const $ = (id) => document.getElementById(id);
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -1708,7 +1708,7 @@ function currentStats() { return moddedStats(combat.weaponId); }
 function currentAmmo() { return combat.ammo[combat.weaponId]; }
 
 // ============================================================
-//  BUILD 68.7.3 · 枪械负重与配装底座
+//  BUILD 68.7.4 · 枪械负重与配装底座
 //  · K-50：固定随身手枪，0 负重 / Act1 无限备弹 / 不可卸下（loadout 始终包含 k50）
 //  · 其余武器共用 15 点负重上限；整备/军械柜显示 X / 15，超重拦截并提示
 //  · 仅在 Act1 启用配装背包；?mode=legacy 维持旧逻辑（owned 全可用）
@@ -1802,7 +1802,7 @@ function publishLoadoutDebug() {
     current: combat.weaponId === id, fixedSidearm: id === FIXED_SIDEARM_ID, removable: id !== FIXED_SIDEARM_ID,
   }));
   window.__loadoutDebug = {
-    version: '68.7.3', rule: 'K-50 fixed sidearm: 0 weight / Act1 infinite reserve / cannot unequip; others share 15 cap',
+    version: '68.7.4', rule: 'K-50 fixed sidearm: 0 weight / Act1 infinite reserve / cannot unequip; others share 15 cap',
     active: enabled, limit: LOADOUT_WEIGHT_LIMIT, weight, display: `${weight} / ${LOADOUT_WEIGHT_LIMIT}`, overweight: weight > LOADOUT_WEIGHT_LIMIT,
     carried: ids, entries,
     k50: { weight: 0, fixed: true, removable: false, alwaysCarried: ids.includes(FIXED_SIDEARM_ID), infiniteReserve: enabled ? kInf : false, reserve: kAmmo ? (kAmmo.reserve === Infinity ? 'inf' : kAmmo.reserve) : null, mag: kAmmo ? kAmmo.mag : null, inLoadout: ids.includes(FIXED_SIDEARM_ID) },
@@ -3179,7 +3179,7 @@ function killEntity(e, isHead = false, opts = {}) {
   if (gameState === 'playing') showKillEmblem(streak, !!isHead);
   // v46：每波最后一个敌人被击倒 → 官方 5th/6th 五杀确认音（降半八度，kill_5，与连杀数无关）；
   // 非清波的 1~4 杀 → 原版 1~4 杀确认音（降半八度）；非清波的 5 连杀及以后 → kill_5_hi（与 4 杀同配器，整体高一个半音）。
-  // BUILD 68.7.3：Act1 每波/遭遇区最后一个敌人也触发清场五杀音（此前只判断 legacy waveState==='active'，导致 Act1 清场无声）
+  // BUILD 68.7.4：Act1 每波/遭遇区最后一个敌人也触发清场五杀音（此前只判断 legacy waveState==='active'，导致 Act1 清场无声）
   let waveLast = false, act1ClearKey = null;
   if (gameState === 'playing') {
     if (combat.waveState === 'active') {
@@ -4340,7 +4340,7 @@ window.addEventListener('keydown', (e) => {
 // 在 actionPressed 处理中触发：放在 updatePlaying 里
 function checkArmoryKey() { if (actionPressed('armory') && gameState === 'playing') { if (!editingLayout) tryOpenArmory('action'); } if (actionPressed('pause') && gameState === 'playing') { openPause(); } }
 
-// BUILD 68.7.3：竖屏提醒 —— 开场前（加载/菜单/开场播片）及竖屏游戏时均可用；紧凑横幅不铺满、不拦截底层操作，可点「知道了」关闭
+// BUILD 68.7.4：竖屏提醒 —— 开场前（加载/菜单/开场播片）及竖屏游戏时均可用；紧凑横幅不铺满、不拦截底层操作，可点「知道了」关闭
 let rotateHintDismissed = false;
 function checkRotateHint() {
   const hint = $('rotateHint'); if (!hint) return;
@@ -4389,7 +4389,7 @@ function resetRun() {
     combat.weaponId = 'mp9';
     combat.owned = { k50: true, mp9: true, m890: false, vx47: false, ax338: false, aa12: false };
     combat.levels = { k50: 1, mp9: 1, m890: 1, vx47: 1, ax338: 1, aa12: 1 };
-    // BUILD 68.7.3：K-50 固定随身（0 负重）+ MP-9 初始主武器（3 / 15）；其余武器靠局内解锁并受 15 点负重上限约束
+    // BUILD 68.7.4：K-50 固定随身（0 负重）+ MP-9 初始主武器（3 / 15）；其余武器靠局内解锁并受 15 点负重上限约束
     combat.loadout = [FIXED_SIDEARM_ID, 'mp9'];
   } else {
     combat.weaponId = saved.weaponId || 'k50';
@@ -4628,7 +4628,7 @@ function _setAct1Modal(kind, title, sub, html, closable) {
   const box = $('act1Modal'), body = $('act1ModalBody'), tt = $('act1ModalTitle'), ss = $('act1ModalSub'), kk = $('act1ModalKicker'), cl = $('act1ModalClose');
   if (!box || !body) return false;
   if (act1Runtime) act1Runtime.modal = Object.assign(act1Runtime.modal || {}, { kind, closable: !!closable });
-  if (kk) kk.textContent = 'BUILD 68.7.3 // ' + (kind === 'rogue' ? 'ROGUE PERK' : 'FIELD STATION');
+  if (kk) kk.textContent = 'BUILD 68.7.4 // ' + (kind === 'rogue' ? 'ROGUE PERK' : 'FIELD STATION');
   if (tt) tt.textContent = title || '';
   if (ss) ss.textContent = sub || '';
   body.innerHTML = html || '';
@@ -4906,7 +4906,7 @@ function chooseRunGraphDoor(side, via = 'gate') {
   return true;
 }
 // BUILD 68.5：双门选择严格贴合各自门前区域（中线 ±0.95m 为缓冲带，绝不跨区误锁右门）
-// BUILD 68.7.3：玩家面向 +Z 时屏幕左＝世界 +X（蚀锈号·搁浅游轮），屏幕右＝世界 -X（废弃港务办公区）
+// BUILD 68.7.4：玩家面向 +Z 时屏幕左＝世界 +X（蚀锈号·搁浅游轮），屏幕右＝世界 -X（废弃港务办公区）
 function act1DoorSideAt(x, z, forInteract = false) {
   const z0 = forInteract ? 315.6 : 317.3, z1 = forInteract ? 321.9 : 321.2;
   if (z < z0 || z > z1) return null;
@@ -4994,7 +4994,7 @@ function updateAct1(dt) {
     // BUILD 68.5：清完大遭遇，重置连杀音效计数/音高与连杀徽章
     combat.roundKills = 0; hideKillEmblem();
     if (enc.state === 'cleared') return;
-    // BUILD 68.7.3：清场/五杀音补回兜底 —— 若最后一杀未经 killEntity 置位（或异常中断），清场时补播一次；已播过则不重复
+    // BUILD 68.7.4：清场/五杀音补回兜底 —— 若最后一杀未经 killEntity 置位（或异常中断），清场时补播一次；已播过则不重复
     {
       const finalKey = 'enc:' + enc.id + ':' + enc.waveIndex;
       if (enc.waveIndex === enc.waveCount - 1 && combat.act1WaveClearCue !== finalKey) {
@@ -5047,7 +5047,7 @@ function updateAct1(dt) {
       let sx, sz;
       if (entry.at && Number.isFinite(entry.at.x) && Number.isFinite(entry.at.z)) { sx = entry.at.x; sz = entry.at.z; }
       else {
-        // BUILD 68.7.3：刷怪分散选择 —— 确定性采样一批候选，优先远离玩家且与同波已选点位拉开间距（不扎堆门口/同一侧）
+        // BUILD 68.7.4：刷怪分散选择 —— 确定性采样一批候选，优先远离玩家且与同波已选点位拉开间距（不扎堆门口/同一侧）
         let p = null;
         const nPts = pts.length;
         if (nPts > 0) {
@@ -5099,7 +5099,7 @@ function updateAct1(dt) {
       enc.enemyList.push(e); enc.waveList.push(e);
     }
     enc.spawned += entries.length; enc.remainingToSpawn = 0; enc.state = 'active';
-    // BUILD 68.7.3：记录本波实际落点分布 / 对象池饱和跳过数，供精简自检
+    // BUILD 68.7.4：记录本波实际落点分布 / 对象池饱和跳过数，供精简自检
     {
       const posList = enc.waveList.map(e => ({ x: +e.x.toFixed(2), z: +e.z.toFixed(2), type: e.type }));
       let minPair = Infinity;
@@ -5188,7 +5188,7 @@ function updateAct1(dt) {
   if (meta.clearedEncounters['enc_boss'] && world.isGateOpen('gate_north')) {
     if (pointInRect(player.x, player.z, meta.finish, 0) && !rt.finished) {
       rt.finished = true; rt.finishedAt = +combat.clock.toFixed(2); window.__act1Finished = true;
-      showBanner('第一幕主链完成 · <em>遗忘之港</em>', '北部外闸门码头 · BUILD 68.7.3', 3.4);
+      showBanner('第一幕主链完成 · <em>遗忘之港</em>', '北部外闸门码头 · BUILD 68.7.4', 3.4);
       audio.mech('level'); addKillFeed('第一幕主链已打通 · <b>北部外闸门码头</b>', '');
     }
   }
@@ -5562,7 +5562,9 @@ function stepGame(dt, now) {
   updateFpsHud(dt);
   try { updateAct1Prompt(); } catch (e) { }
   // 渲染
-  if (!window.__skipRender) render(now || performance.now());
+  // BUILD 68.7.4：加载页 / 主菜单 / 开场字幕均被不透明 DOM 覆盖，背后 3D 画面不可见；
+  // 这两类状态跳过 3D 渲染，把 GPU/主线程让给加载与菜单期的后台管线预热（prewarmPipeline + 延迟预热）。
+  if (!window.__skipRender && gameState !== 'loading' && gameState !== 'menu') render(now || performance.now());
   updateHUD(dt);
   input.pressed.clear();
 }
@@ -5784,7 +5786,11 @@ function startOpening() {
 // BUILD 59 · 加载页统一预热：所有枪模/手臂/无人机/狙击镜与直出渲染路径
 //  · 避免首次切枪、首次开无人机、首次 8× 开镜现场编译 shader / 首建材质
 // ============================================================
-async function prewarmPipeline(setLoad, audioReady) {
+async function prewarmPipeline(setLoad, audioReady, _opts = {}) {
+  // BUILD 68.7.4：加载页只做「首把随身枪 K-50 + 无人机池 + 必需渲染状态」的关键预热；
+  // 其余 5 把枪 / 场景广角扫视 / 狙击镜通道 交给菜单/开场期间的后台延迟预热（runDeferredPrewarm），
+  // 把原来 30s+ 的阻塞预热移出加载页。_opts 可传 { guns, sweep, scope } 控制本阶段范围。
+  const _pwOpts = _opts || {};
   // BUILD 67：加载性能治理 ——
   //  · 分帧让出主线程（每把枪之间 setTimeout 0），真实刷新进度条，避免长任务卡死/移动端看似无响应
   //  · 预热阶段临时降分辨率渲染（只上传 VBO/贴图并编译管线，不改最终画质），移动端填充率开销降到 1/4~1/6
@@ -5792,7 +5798,8 @@ async function prewarmPipeline(setLoad, audioReady) {
   const _yieldUI = () => new Promise(r => setTimeout(r, 0));
   const _t0 = performance.now(); const _timing = { audio: 0, pool: 0, guns: 0, scope: 0, sweep: 0, total: 0 };
   let _savePR = 1, _saveW = 1, _saveH = 1, _prewarmLowRes = false;
-  try {
+  const _pd = { start: Math.round(performance.now()) }; window.__prewarmDetail = _pd; const _pm = (k) => { _pd[k] = Math.round(performance.now() - _pd.start); };
+  if (_pwOpts.lowRes !== false) try {
     _savePR = renderer.getPixelRatio(); const _sz = renderer.getSize(new THREE.Vector2()); _saveW = _sz.x; _saveH = _sz.y;
     const _lowPR = Math.min(_savePR, IS_TOUCH ? 0.5 : 0.75);
     if (_lowPR < _savePR - 1e-3) {
@@ -5807,15 +5814,16 @@ async function prewarmPipeline(setLoad, audioReady) {
   try { await audio.unlock(); } catch (e) { }
   // BUILD 67.5：全部换弹/拉栓 CC0 实录已在 unlock() 内随 samples 预解码；再做一次静音节点预热并记录供验收探针读取
   try { if (audio.prewarmMech) audio.prewarmMech(); } catch (e) { console.warn('mech audio prewarm fail', e); }
-  _timing.audio = Math.round(performance.now() - _t0); await _yieldUI();
+  _timing.audio = Math.round(performance.now() - _t0); _pm('audio'); await _yieldUI();
   // 2) 无人机对象池 + 常驻探照灯（灯光常驻可保证全局 NUM_SPOT_LIGHTS 固定，隐藏/显示不触发重编译）
   setLoad(0.915, '部署无人机与常驻照明…');
   try { ensureDronePool(); } catch (e) { console.warn('drone pool prewarm fail', e); }
-  _timing.pool = Math.round(performance.now() - _t0); await _yieldUI();
+  _timing.pool = Math.round(performance.now() - _t0); _pm('pool'); await _yieldUI();
   scene.traverse(o => { if (o.isLight) o.layers.enable(2); });
   setLoad(0.935, '预热枪械/无人机/狙击镜着色器…');
   try { if (world && world.warmWave) world.warmWave(); } catch (e) { }
   if (!vmCam) { try { initScopeSystem(); } catch (e) { } }
+  _pm('scopeInit');
   const savePos = { x: player.x, y: player.y, z: player.z, yaw: player.yaw, pitch: player.pitch };
   const prevState = gameState, prevBg = scene.background;
   const _pws = (world && world.spawn) || { x: 0, y: 0.05, z: 95, yaw: 0 };
@@ -5838,14 +5846,14 @@ async function prewarmPipeline(setLoad, audioReady) {
     if (pulseFxMesh) { pulseFxMesh.visible = true; pulseFxMesh.position.set(0, 1.2, 92.5); restoreFx.push(() => { pulseFxMesh.visible = false; }); }
   } catch (e) { }
   try { drawScopeReticle(window.innerHeight * 0.62); if (scopeReticleCv) scopeReticleCv.style.display = 'none'; } catch (e) { }
+  _pm('fxSetup');
   let programs0 = 0; try { programs0 = renderer.info.programs ? renderer.info.programs.length : 0; } catch (e) { }
   let _prewarmFirstGun = true;
   const renderPaths = () => {
     const full = _prewarmFirstGun; _prewarmFirstGun = false;
     if (full) {
-      try { renderer.compile(scene, camera); } catch (e) { }
-      try { renderer.compile(scene, vmCam); } catch (e) { }
-      try { render(performance.now()); } catch (e) { console.warn('prewarm render fail', e); }
+      // BUILD 68.7.4：移除全场景 renderer.compile（会强制编译所有隐藏/视锥外材质，耗时数秒）；由实际 render + 后台预热覆盖
+      _pm('beforeFullRender'); try { render(performance.now()); } catch (e) { console.warn('prewarm render fail', e); } _pm('afterFullRender');
     }
     // 直出屏幕路径（低画质/开镜叠加用的 null render target 编码+色调映射变体）；其余枪仅此一遍即可上传 VBO/贴图/材质程序
     try {
@@ -5876,7 +5884,7 @@ async function prewarmPipeline(setLoad, audioReady) {
   let first = true;
   const _prewarmMags = { built: [], rendered: [], failed: [] };
   try {
-    const _gunList = WEAPON_ORDER.slice();
+    const _gunList = (_pwOpts.guns || WEAPON_ORDER).slice().filter(gid => WEAPONS[gid]);
     for (let gi = 0; gi < _gunList.length; gi++) {
       const id = _gunList[gi];
       let _dm = false;
@@ -5901,7 +5909,7 @@ async function prewarmPipeline(setLoad, audioReady) {
         }
         if (_dm) {
           const _wasFirst = _prewarmFirstGun; _prewarmFirstGun = false;
-          if (_wasFirst) { try { renderer.compile(scene, camera); } catch (e) { } try { renderer.compile(scene, vmCam); } catch (e) { } }
+          // BUILD 68.7.4：同上，首枪完整 render() 会按可见对象懒编译必需程序
           try { render(performance.now()); } catch (e) { console.warn('prewarm mag render fail', id, e); }
           _prewarmMags.rendered.push(id); playerModel.prewarmDroppedMagsHide(id);
         } else {
@@ -5913,7 +5921,7 @@ async function prewarmPipeline(setLoad, audioReady) {
       await _yieldUI();
     }
   } catch (e) { }
-  _timing.guns = Math.round(performance.now() - _t0); _timing.mags = _prewarmMags.rendered.length;
+  _pm('afterGunLoop'); _timing.guns = Math.round(performance.now() - _t0); _timing.mags = _prewarmMags.rendered.length;
   window.__prewarmMags = _prewarmMags;
   await _yieldUI();
   for (const [o, v, vv] of restoreCull) { try { o.frustumCulled = v; if (vv !== undefined) o.visible = vv; } catch (e) { } }
@@ -5922,7 +5930,7 @@ async function prewarmPipeline(setLoad, audioReady) {
   // 5b) 场景周边广角扫视预热：出生点正前方 FOV78° 覆盖不到检查站两侧的科幻继电器/防爆门/零散车辆道具，
   // 它们位于水平 ±58° 的视野边缘（16:9 水平半角约 ±55°），切换武器时的镜头呼吸微动就会把冷材质拉进画面。
   // 用 FOV102° 俯视/平视各直出渲染一次，把周边冷材质管线全部提前编译。
-  try {
+  if (_pwOpts.sweep !== false) try {
     playerModel.root.visible = false;
     const baseFov = settings.fov || 78;
     for (const pitch of [0.0, -0.22]) {
@@ -5937,6 +5945,7 @@ async function prewarmPipeline(setLoad, audioReady) {
     camera.updateMatrixWorld(true); camera.matrixWorldInverse.copy(camera.matrixWorld).invert();
   } catch (e) { console.warn('world sweep prewarm fail', e); }
   // 6) 狙击镜完整真实路径预热：AX338 在开镜姿态下走 updateScopeView → composer 主画面 → vmCam(layer2) → scopeCam(scopeRT) → 镜片叠加层
+  if (_pwOpts.scope !== false) {
   setLoad(0.972, '预热狙击镜与镜内渲染通道…'); await _yieldUI();
   try {
     weapons.scoped = false; weapons.adsBlend = 0;
@@ -5963,12 +5972,14 @@ async function prewarmPipeline(setLoad, audioReady) {
   } catch (e) { console.warn('scope prewarm fail', e); gameState = prevState; scene.background = prevBg; }
   try { if (scopeReticleCv) scopeReticleCv.style.display = 'none'; } catch (e) { }
   try { renderer.compile(scopeOverlayScene, scopeOverlayCam); } catch (e) { }
+  }
   _timing.scope = Math.round(performance.now() - _t0); await _yieldUI();
   setLoad(0.978, '场景广角扫视预热…');
   // 7) 还原加载前状态：全部枪隐藏、无人机池隐藏+灯熄灭、回菜单
   try {
     playerModel._prewarmAll = false;
     for (const k in playerModel.guns) playerModel.guns[k].pivot.visible = false;
+    playerModel.activeGunId = null;
     playerModel.root.visible = false;
   } catch (e) { }
   for (const d of dronePool) { d.active = false; d.mesh.visible = false; if (d.spot) d.spot.intensity = 0.0; }
@@ -5981,9 +5992,253 @@ async function prewarmPipeline(setLoad, audioReady) {
   if (_prewarmLowRes) {
     try { renderer.setPixelRatio(_savePR); if (composer) composer.setPixelRatio(_savePR); renderer.setSize(window.innerWidth, window.innerHeight, false); if (composer) composer.setSize(window.innerWidth, window.innerHeight); resize(); } catch (e) { }
   }
-  _timing.total = Math.round(performance.now() - _t0); window.__prewarmTiming = _timing;
+  _pm('cleanup'); _timing.total = Math.round(performance.now() - _t0); window.__prewarmTiming = _timing;
   setLoad(0.985, `预热完成 · 校准渲染管线…（${(_timing.total / 1000).toFixed(1)}s）`);
   await _yieldUI();
+}
+
+// ============================================================
+//  BUILD 68.7.4：后台延迟预热（菜单 / 开场字幕期间）
+//  每个步骤都是「独立的同步块」：进入前游戏处于干净 menu 状态，块内临时改相机/枪/分辨率，
+//  块尾在让出主线程前完整还原（隐藏全部枪/手臂/无人机、恢复像素比/相机/player/gameState）。
+//  这样用户中途点「开始部署」时，下一块入口检测到 gameState !== 'menu' 直接停止，不会污染对局状态。
+// ============================================================
+function _deferredBeginWarm() {
+  const sv = {
+    state: gameState, bg: scene.background,
+    px: player.x, py: player.y, pz: player.z, yaw: player.yaw, pitch: player.pitch,
+    camPos: camera.position.clone(), camQuat: camera.quaternion.clone(), camFov: camera.fov,
+    pr: renderer.getPixelRatio(), low: false,
+  };
+  try {
+    const sz = renderer.getSize(new THREE.Vector2());
+    const target = Math.min(sv.pr, IS_TOUCH ? 0.5 : 0.75);
+    if (target < sv.pr - 1e-3) {
+      sv.low = true;
+      renderer.setPixelRatio(target); renderer.setSize(sz.x, sz.y, false);
+      if (composer) { composer.setPixelRatio(target); composer.setSize(sz.x, sz.y); }
+    }
+  } catch (e) { }
+  return sv;
+}
+function _deferredEndWarm(sv) {
+  try { playerModel._prewarmAll = false; for (const k in playerModel.guns) playerModel.guns[k].pivot.visible = false; playerModel.root.visible = false; playerModel.activeGunId = null; } catch (e) { }
+  try { playerModel.flashT = 0; playerModel.flashGroup.visible = false; playerModel.flashLight.intensity = 0; } catch (e) { }
+  try { weapons.scoped = false; weapons.adsBlend = 0; weapons.reloadAmt = 0; weapons.recoil = 0; weapons.recoilRot = 0; weapons.unEquip(); } catch (e) { }
+  try { if (scopeReticleCv) scopeReticleCv.style.display = 'none'; } catch (e) { }
+  try {
+    camera.position.copy(sv.camPos); camera.quaternion.copy(sv.camQuat); camera.fov = sv.camFov;
+    camera.updateProjectionMatrix(); camera.updateMatrixWorld(true); camera.matrixWorldInverse.copy(camera.matrixWorld).invert();
+    camera.layers.enable(2);
+  } catch (e) { }
+  try { renderer.setRenderTarget(null); renderer.autoClear = true; scene.background = sv.bg; gameState = sv.state; } catch (e) { }
+  try { player.x = sv.px; player.y = sv.py; player.z = sv.pz; player.yaw = sv.yaw; player.pitch = sv.pitch; } catch (e) { }
+  if (sv.low) {
+    try { renderer.setPixelRatio(sv.pr); if (composer) composer.setPixelRatio(sv.pr); resize(); } catch (e) { }
+  }
+}
+function _deferredWarmGun(id) {
+  if (!weapons || !weapons.rigs || !weapons.rigs[id] || !playerModel || !playerModel.guns || !playerModel.guns[id]) return;
+  const sv = _deferredBeginWarm();
+  let _dm = false; const restoreCull = []; const restoreFx = [];
+  const _firstWarmId = (world && world.mode === 'act1') ? 'mp9' : 'k50';
+  const _isFirst = id === _firstWarmId;
+  const _dt0 = performance.now(); const _dd = {};
+  try {
+    const _pws = (world && world.spawn) || { x: 0, y: 0.05, z: 95, yaw: 0 };
+    player.x = _pws.x; player.y = _pws.y; player.z = _pws.z; player.yaw = _pws.yaw || 0; player.pitch = 0;
+    camera.position.set(_pws.x, 1.70, _pws.z - 0.19); camera.rotation.set(0, _pws.yaw || 0, 0, 'YXZ'); camera.fov = settings.fov || 78;
+    camera.updateProjectionMatrix(); camera.updateMatrixWorld(true); camera.matrixWorldInverse.copy(camera.matrixWorld).invert();
+    camera.layers.enable(2);
+    try { playerModel.root.traverse(o => { if (o.isMesh) { restoreCull.push([o, o.frustumCulled]); o.frustumCulled = false; } }); } catch (e) { }
+    if (_isFirst) {
+      // BUILD 68.7.4：首把枪（K-50）的完整 render() 是唯一一次全场景+后处理管线编译；
+      // 与旧加载页预热一致，先把 3 架无人机/探照灯、粒子池、植被单元与分划板画布摆到镜头前，确保这些状态一并编译，
+      // 用完在本块 finally 里全部还原，不污染菜单/对局。
+      for (const d of dronePool) {
+        try { d.mesh.traverse(o => { if (o.isMesh) { restoreCull.push([o, o.frustumCulled]); o.frustumCulled = false; } }); } catch (e) { }
+        try {
+          d.mesh.visible = true;
+          d.mesh.position.set(player.x + (d === dronePool[0] ? -2.3 : d === dronePool[1] ? 2.3 : 0), player.y + 4.3, player.z - 7.5);
+          d.mesh.rotation.set(0.1, 0, 0); d.mesh.scale.setScalar(0.93); d.mesh.updateMatrixWorld(true);
+          const ud = d.mesh.userData; if (ud && ud.rotors) for (const rr of ud.rotors) { rr.prop.rotation.y = 0.6; rr.blur.material.opacity = 0.15; }
+          if (d.spot) { d.spot.intensity = 6.0; d.spot.position.set(player.x, player.y + 4.1, player.z - 7.8); d.spotTarget.position.set(player.x, player.y, player.z - 12.5); d.spotTarget.updateMatrixWorld(); }
+        } catch (e) { }
+      }
+      try {
+        if (pTracers[0]) { pTracers[0].line.visible = true; pTracers[0].line.material.opacity = 0.9; pTracers[0].line.geometry.attributes.position.setXYZ(0, 0.25, 1.55, 93.8); pTracers[0].line.geometry.attributes.position.setXYZ(1, 0, 1.6, 92.5); pTracers[0].line.geometry.attributes.position.needsUpdate = true; restoreFx.push(() => { pTracers[0].line.visible = false; pTracers[0].line.material.opacity = 0; }); }
+        if (pHoles[0]) { pHoles[0].mesh.visible = true; pHoles[0].mesh.position.set(0.6, 1.2, 92.0); restoreFx.push(() => { pHoles[0].mesh.visible = false; }); }
+        if (sparks[0]) { sparks[0].sp.visible = true; sparks[0].sp.material.opacity = 1; sparks[0].sp.position.set(0.2, 1.5, 93.6); sparks[0].sp.scale.setScalar(0.5); restoreFx.push(() => { sparks[0].sp.visible = false; sparks[0].sp.material.opacity = 0; }); }
+        if (pulseFxMesh) { pulseFxMesh.visible = true; pulseFxMesh.position.set(0, 1.2, 92.5); restoreFx.push(() => { pulseFxMesh.visible = false; }); }
+      } catch (e) { }
+      try {
+        const _foli = window.__prewarmFoliageList || [];
+        for (const o of _foli) { restoreCull.push([o, o.frustumCulled, o.visible]); o.frustumCulled = false; o.visible = true; }
+      } catch (e) { }
+      try { drawScopeReticle(window.innerHeight * 0.62); if (scopeReticleCv) scopeReticleCv.style.display = 'none'; } catch (e) { }
+    }
+    weapons.scoped = false; weapons.adsBlend = 0; weapons.reloadAmt = 0; weapons.recoil = 0; weapons.recoilRot = 0; weapons.equipT = 1;
+    playerModel.activeGunId = null;
+    weapons.equip(id);
+    weapons.equipT = 1; weapons.reloadAmt = 0; weapons.recoil = 0; weapons.recoilRot = 0;
+    playerModel.root.visible = true;
+    playerModel.setGun(id);
+    playerModel.update(0.016, player, weapons, true, true, { firstPerson: true, lookDX: 0, lookDY: 0 });
+    if (_isFirst) { try { playerModel.flashT = 0.05; playerModel.flashGroup.visible = true; playerModel.flashLight.intensity = 2.35; } catch (e) { } }
+    if (/^(k50|mp9|vx47|ax338|aa12)$/.test(id)) {
+      _dm = !!(playerModel.prewarmDroppedMags && playerModel.prewarmDroppedMags(id));
+      if (_dm && window.__prewarmMags) window.__prewarmMags.built.push(id);
+    }
+    _dd.beforeRender = Math.round(performance.now() - _dt0);
+    if (_dm) {
+      try { render(performance.now()); } catch (e) { console.warn('deferred mag render fail', id, e); }
+      _dd.afterRender = Math.round(performance.now() - _dt0);
+      if (window.__prewarmMags) window.__prewarmMags.rendered.push(id);
+      playerModel.prewarmDroppedMagsHide(id); _dm = false;
+    } else {
+      // 世界后处理管线已由 K-50 完整 render 编译完成；其余枪走直出路径上传各自 VBO/贴图/材质程序即可
+      camera.layers.enable(2);
+      renderer.setRenderTarget(null); renderer.autoClear = true; renderer.clear();
+      renderer.render(scene, camera);
+    }
+  } catch (e) {
+    console.warn('deferred gun prewarm fail', id, e);
+    if (_dm && playerModel && playerModel.prewarmDroppedMagsHide) { try { playerModel.prewarmDroppedMagsHide(id); } catch (x) { } }
+    if (window.__prewarmMags && _dm) window.__prewarmMags.failed.push(id);
+  } finally {
+    for (const [o, v, vv] of restoreCull) { try { o.frustumCulled = v; if (vv !== undefined) o.visible = vv; } catch (e) { } }
+    for (const fn of restoreFx) { try { fn(); } catch (e) { } }
+    if (_isFirst) {
+      for (const d of dronePool) { try { d.active = false; d.mesh.visible = false; if (d.spot) d.spot.intensity = 0; } catch (e) { } }
+      try { drones.length = 0; } catch (e) { }
+    }
+    _dd.beforeEnd = Math.round(performance.now() - _dt0);
+    _deferredEndWarm(sv);
+    _dd.afterEnd = Math.round(performance.now() - _dt0);
+    if (_isFirst) window.__deferredK50Detail = _dd;
+  }
+}
+function _deferredWarmSweep() {
+  const sv = _deferredBeginWarm();
+  try {
+    const _pws = (world && world.spawn) || { x: 0, y: 0.05, z: 95, yaw: 0 };
+    if (playerModel) playerModel.root.visible = false;
+    for (const pitch of [0.0, -0.22]) {
+      camera.position.set(_pws.x, _pws.y + 1.65, _pws.z - 0.19);
+      camera.rotation.set(pitch, _pws.yaw || 0, 0, 'YXZ');
+      camera.fov = 102; camera.updateProjectionMatrix(); camera.updateMatrixWorld(true);
+      camera.matrixWorldInverse.copy(camera.matrixWorld).invert();
+      camera.layers.enable(2);
+      renderer.setRenderTarget(null); renderer.autoClear = true; renderer.clear(); renderer.render(scene, camera);
+    }
+  } catch (e) { console.warn('deferred sweep prewarm fail', e); }
+  finally { _deferredEndWarm(sv); }
+}
+function _deferredWarmScope() {
+  if (!weapons || !weapons.rigs || !weapons.rigs.ax338) return;
+  const sv = _deferredBeginWarm();
+  try {
+    const _pws = (world && world.spawn) || { x: 0, y: 0.05, z: 95, yaw: 0 };
+    player.x = _pws.x; player.y = _pws.y; player.z = _pws.z; player.yaw = _pws.yaw || 0; player.pitch = 0;
+    weapons.scoped = false; weapons.adsBlend = 0; weapons.recoil = 0; weapons.recoilRot = 0; weapons.reloadAmt = 0;
+    playerModel.activeGunId = null;
+    weapons.equip('ax338');
+    weapons.equipT = 1; weapons.reloadAmt = 0; weapons.recoil = 0; weapons.recoilRot = 0;
+    weapons.adsBlend = 1; weapons.scoped = true;
+    playerModel.sprinting = false;
+    playerModel.root.visible = true;
+    playerModel.setGun('ax338');
+    camera.position.set(player.x, player.y + 1.65, player.z - 0.19); camera.rotation.set(0, 0, 0, 'YXZ'); camera.fov = settings.fov || 78;
+    camera.updateProjectionMatrix(); camera.updateMatrixWorld(true); camera.matrixWorldInverse.copy(camera.matrixWorld).invert();
+    camera.layers.enable(2);
+    playerModel.update(0.016, player, weapons, true, true, { firstPerson: true, lookDX: 0, lookDY: 0 });
+    gameState = 'playing';
+    try { render(performance.now()); } catch (e) { console.warn('deferred scope render fail', e); }
+    if (!IS_TOUCH) { try { render(performance.now()); } catch (e) { } }
+    try { renderer.compile(scopeOverlayScene, scopeOverlayCam); } catch (e) { }
+  } catch (e) { console.warn('deferred scope prewarm fail', e); }
+  finally { _deferredEndWarm(sv); }
+}
+function _deferredWarmCompileAll() {
+  // 旧加载页里最重的一步 renderer.compile(scene, camera/vmCam)（全场景所有可见材质程序一次编译，~143 个 program）
+  // 放到后台最后一步：保证一局中后期新进视野的材质/枪模不会首次出现时现编译卡顿，同时完全不阻塞加载页。
+  const sv = _deferredBeginWarm();
+  try {
+    const _pws = (world && world.spawn) || { x: 0, y: 0.05, z: 95, yaw: 0 };
+    player.x = _pws.x; player.y = _pws.y; player.z = _pws.z; player.yaw = _pws.yaw || 0; player.pitch = 0;
+    camera.position.set(_pws.x, 1.70, _pws.z - 0.19); camera.rotation.set(0, _pws.yaw || 0, 0, 'YXZ'); camera.fov = settings.fov || 78;
+    camera.updateProjectionMatrix(); camera.updateMatrixWorld(true); camera.matrixWorldInverse.copy(camera.matrixWorld).invert();
+    camera.layers.enable(2);
+    try { playerModel.root.visible = true; playerModel.setPrewarmAll(true); } catch (e) { }
+    try { renderer.compile(scene, camera); } catch (e) { }
+    try { if (vmCam) renderer.compile(scene, vmCam); } catch (e) { }
+  } catch (e) { console.warn('deferred compileAll prewarm fail', e); }
+  finally { _deferredEndWarm(sv); }
+}
+function runDeferredPrewarm() {
+  if (window.__deferredPrewarm && window.__deferredPrewarm.state === 'running') return;
+  // 首块预热当前模式开局真正握在手里的枪：Act1 初始主武器 MP-9（K-50 固定副武器）；旧港 legacy 为 K-50。
+  // 这样即使用户跳过开场立刻点开始，点击事件也会排在首块之后处理，进入对局时首把枪已完整预热。
+  const _firstId = (world && world.mode === 'act1') ? 'mp9' : 'k50';
+  const _gunOrder = [_firstId, ...WEAPON_ORDER.filter(x => x !== _firstId)];
+  const tasks = _gunOrder.map(gid => [gid, () => _deferredWarmGun(gid)]);
+  tasks.push(['sweep', () => _deferredWarmSweep()], ['scope', () => _deferredWarmScope()], ['compileAll', () => _deferredWarmCompileAll()]);
+  const info = { state: 'running', total: tasks.length, progress: '0/' + tasks.length, done: [], times: {}, first: _firstId, startedAt: Math.round(performance.now()) };
+  window.__deferredPrewarm = info;
+  let i = 0;
+  const finish = (state) => {
+    info.state = state; info.progress = i + '/' + tasks.length;
+    info.totalMs = Math.round(performance.now() - info.startedAt);
+    window.__prewarmDeferredTiming = info;
+    try { if (window.__prewarmPrograms) window.__prewarmPrograms.afterDeferred = renderer.info.programs ? renderer.info.programs.length : 0; } catch (e) { }
+  };
+  const schedule = (fn) => {
+    if (typeof requestAnimationFrame === 'function') requestAnimationFrame(() => setTimeout(fn, 0));
+    else setTimeout(fn, 16);
+  };
+  const next = () => {
+    if (gameState !== 'menu') { finish('stopped:' + gameState); return; }
+    if (i >= tasks.length) { finish('done'); return; }
+    const name = tasks[i][0], fn = tasks[i][1]; i++;
+    const t0 = performance.now();
+    try { fn(); } catch (e) { console.warn('deferred prewarm fail', name, e); }
+    info.done.push(name); info.times[name] = Math.round(performance.now() - t0); info.progress = i + '/' + tasks.length;
+    // 每个步骤之间让出一帧：确保菜单/开场字幕先完成一次绘制，再进入下一个同步预热块
+    schedule(next);
+  };
+  // 等主菜单/开场首帧真正上屏后再开始第一个重块（否则会阻塞 loading 隐藏后的首次绘制）
+  schedule(() => schedule(next));
+  return info;
+}
+
+// ============================================================
+//  BUILD 68.7.4：加载提速 —— GLB 并行预取表
+//  boot() 一开始就把本局首屏需要的枪模/瞄具/手臂/敌人 GLB 全部并发 fetch 成 ArrayBuffer，
+//  与 mountWorldMode（地形/材质/道具构建）重叠；后续 GLTFLoader.parseAsync 直接解析内存数据，不再串行等网络。
+// ============================================================
+const _GLB_PREFETCH = new Map();
+function prefetchGLB(url) {
+  let p = _GLB_PREFETCH.get(url);
+  if (!p) {
+    p = fetch(url, { cache: 'force-cache' }).then(r => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.arrayBuffer(); });
+    p.catch(() => { }); // 预取失败不产生未处理拒绝；调用方 await 时会捕获并回退 loadAsync
+    _GLB_PREFETCH.set(url, p);
+  }
+  return p;
+}
+function startGLBPrefetch() {
+  try {
+    const urls = [];
+    const v = '68.7.4';
+    for (const id of WEAPON_ORDER) {
+      const d = WEAPONS[id]; if (!d) continue;
+      if (d.file) urls.push('./assets/models/weapons/' + d.file + '?v=' + v);
+      if (d.optic) urls.push('./assets/models/weapons/' + d.optic + '?v=' + v);
+    }
+    urls.push('./assets/models/weapons/fp_arms.glb?v=' + v);
+    for (const t of Object.keys(ENEMY_TYPES)) { const d = ENEMY_TYPES[t]; if (d && d.file) urls.push('./assets/models/enemies/' + d.file + '?v=' + v); }
+    for (const u of new Set(urls)) prefetchGLB(u);
+  } catch (e) { console.warn('glb prefetch init failed', e); }
 }
 
 async function boot() {
@@ -6004,6 +6259,8 @@ async function boot() {
     // BUILD 67.9：音频加载链 = 4 路限流 fetch（5 次退避重试）→ AudioContext 建链 → 全量解码完成（枪声优先/3 次解码重试/枪声补抓）；加载页必须等它完成
     // 这样无论用户是否在加载中提前点屏，都不会出现「首次打开只有合成回退音、刷新一次才正常」的 ctx/buffers 竞态
     const audioReady = audio.load().then(async () => { try { await audio.unlock(); } catch (e) { } }).catch(() => { });
+    // BUILD 68.7.4：GLB 并行预取（枪模/瞄具/第一人称手臂/敌人），与场景构建 & 音频解码重叠下载
+    startGLBPrefetch();
     // 世界（BUILD 68：默认第一幕；?mode=legacy 或主菜单开关可切回 BUILD 67.9 旧港，互斥驻留）
     await mountWorldMode(INITIAL_WORLD_MODE, {
       buildOpts: {
@@ -6018,15 +6275,15 @@ async function boot() {
     });
     if (worldMode === 'act1') setLoad(0.60, '第一幕 · 遗忘之港场景就绪…');
     setLoad(0.64, '装配武器视图模型…');
-    await weapons.load((p) => setLoad(0.64 + p * 0.13, '装配写实武器与瞄具…'));
+    await weapons.load((p) => setLoad(0.64 + p * 0.13, '装配写实武器与瞄具…'), _GLB_PREFETCH);
     weapons.setEnvironment(scene.environment);
     setLoad(0.78, '部署第一人称手臂与写实枪械装配…');
-    await playerModel.load(weapons, (p) => setLoad(0.78 + p * 0.06, '部署第一人称手臂与写实枪械装配…'));
+    await playerModel.load(weapons, (p) => setLoad(0.78 + p * 0.06, '部署第一人称手臂与写实枪械装配…'), _GLB_PREFETCH);
     scene.add(playerModel.root);
     setLoad(0.84, '部署敌对单位…');
     enemies = new EnemySystem(scene, world, { isMobile: IS_TOUCH, skinOk: /[?&]skin=1/.test(location.search) || (!!renderer.capabilities.floatVertexTextures && !IS_TOUCH && !/[?&]skin=0/.test(location.search)) });
     enemies.setWorld(world); enemies.setEmberDrops(worldMode === 'act1');
-    await enemies.load((p) => setLoad(0.84 + p * 0.1, '生成敌对单位…'));
+    await enemies.load((p) => setLoad(0.84 + p * 0.1, '生成敌对单位…'), _GLB_PREFETCH);
     enemies.preload(scene);
     scene.traverse(o => { if (o.isLight) o.layers.enable(2); }); // BUILD 55：狙击开镜 viewmodel 叠加通道（layer 2）也要吃到场景灯光
     // BUILD 67.5：移除此处与 prewarmPipeline 首枪 renderer.compile(scene, camera) 重复的同步全场景编译（首屏约省一轮全量 shader 编译）
@@ -6045,7 +6302,9 @@ async function boot() {
       setLoad(0.95, '快速启动模式 · 跳过重复预热…');
       window.__bootDegraded = 'retry-fastboot';
     } else {
-      try { await prewarmPipeline(setLoad, audioReady); }
+      // BUILD 68.7.4：加载页只做音效/无人机池等轻量关键准备，不再阻塞等待全枪管线渲染；
+      // 所有枪（含首把 K-50）、广角扫视、狙击镜通道都在菜单/开场期间后台完成（runDeferredPrewarm）
+      try { await prewarmPipeline(setLoad, audioReady, { guns: [], sweep: false, scope: false, lowRes: false }); }
       catch (e) {
         console.warn('prewarm degraded', e); _prewarnDegraded = true; window.__bootDegraded = 'prewarm-failed:' + (e && e.message || e);
         try { playerModel.root.visible = false; weapons.unEquip(); } catch (x) { }
@@ -6068,10 +6327,29 @@ async function boot() {
     gotoMenu();
     if (params.get('autostart') === '1') { try { audio.unlock(); } catch (e) { } startGame(); }
     else if (params.get('skipintro') !== '1') { startOpening(); }
+    // BUILD 68.7.4：菜单/开场字幕（不透明 DOM）覆盖期间后台预热剩余 5 把枪 / 广角扫视 / 狙击镜通道；已直接进入对局则不启动
+    if (gameState === 'menu' && !BOOT_RETRY) { try { runDeferredPrewarm(); } catch (e) { console.warn('deferred prewarm start fail', e); } }
     if (FREEZE) { try { stepGame(0.016, performance.now()); } catch (e) { console.error(e); } }
-    window.__build = 'BUILD 68.7.3'; window.__renderDebug = { ...(window.__renderDebug || {}), viewmodelLayer: 2, worldLayer: 0, depthClearBetween: true, viewmodelPostProcessed: false, viewmodelPostProcessedNote: 'viewmodel overlay after DoF/SSAO/SSR/grade (always sharp, never clips on walls)', build67: true, build675: true, build6775: true, build678: true, build679: true, build68: true, build681: true, build682: true, build683: true, build684: true, build685: true, build686: true, build687: true, build68Stage: '8.7.3 final-68 + preopening-portrait-hint-compact-nonblocking', orientationHint: 'portrait -> compact top banner, pointer-events:none, dismissible, shown from loading/menu/opening through play', gunAudioVer: 68, gyroInvertY: true, settingsSidebar: true, reloadScale: 1.15, reloadSnappier: true, gunClarity: 'presence-air-snap-v1' };
+    window.__build = 'BUILD 68.7.4'; window.__renderDebug = { ...(window.__renderDebug || {}), viewmodelLayer: 2, worldLayer: 0, depthClearBetween: true, viewmodelPostProcessed: false, viewmodelPostProcessedNote: 'viewmodel overlay after DoF/SSAO/SSR/grade (always sharp, never clips on walls)', build67: true, build675: true, build6775: true, build678: true, build679: true, build68: true, build681: true, build682: true, build683: true, build684: true, build685: true, build686: true, build687: true, build68Stage: '8.7.4 load-fast: glb-prefetch + skip-hidden-soldier + deferred-prewarm', orientationHint: 'portrait -> compact top banner, pointer-events:none, dismissible, shown from loading/menu/opening through play', gunAudioVer: 68, gyroInvertY: true, settingsSidebar: true, reloadScale: 1.15, reloadSnappier: true, gunClarity: 'presence-air-snap-v1' };
     window.__audioProbe = () => audio.getProbeLevel();
     window.__ready = true;
+    // BUILD 68.7.4：首屏就绪 3.5s 后，把本次已加载同源资源列表交给 Service Worker 写入 CacheStorage
+    // （此时浏览器 HTTP 缓存仍在 max-age 内，force-cache 不会再走流量）；同版本下次打开全部直接命中缓存。
+    try {
+      setTimeout(() => {
+        try {
+          if (!('serviceWorker' in navigator)) return;
+          if (!(location.protocol === 'https:' || location.hostname === '127.0.0.1' || location.hostname === 'localhost')) return;
+          const urls = performance.getEntriesByType('resource').map(e => e.name).filter(u => u.indexOf(location.origin) === 0 && !/\/sw\.js(\?|$)/.test(u));
+          if (!urls.length) return;
+          window.__swWarmUrls = urls.length;
+          navigator.serviceWorker.ready.then(reg => {
+            if (reg && reg.active) { reg.active.postMessage({ type: 'cache-urls', urls, version: '68.7.4' }); window.__swCacheMsg = 'sent:' + urls.length; }
+            else if (navigator.serviceWorker.controller) { navigator.serviceWorker.controller.postMessage({ type: 'cache-urls', urls, version: '68.7.4' }); window.__swCacheMsg = 'sent-controller:' + urls.length; }
+          }).catch(e => { window.__swCacheMsg = 'ready-error:' + (e && e.message || e); });
+        } catch (e) { }
+      }, 3500);
+    } catch (e) { }
     // 调试 / 自动化接口
     window.__game = {
       get state() { return gameState; }, player, combat, settings, weapons, playerModel, enemies, get world() { return world; }, get worldMode() { return worldMode; }, get act1() { return world && world.mode === 'act1' ? world : null; }, get seed() { return (world && world.seed != null) ? world.seed : null; }, get act1Runtime() { return act1Runtime; }, camera, renderer, input, audio,
@@ -6107,7 +6385,7 @@ async function boot() {
       setDofStrong(k) { DOF_STRONG_OVERRIDE = Math.max(0, Math.min(3, +k || 0)); dofApplyUniforms(); },
       spawnImpactFx, impactKindAt, spawnDust, spawnChips, spawnStreaks, spawnSpark, spawnBulletHole, spawnGroundImpact, groundFxStats,
       get touchDebug() { return { editing: editingLayout, sel: layoutSel ? { ...layoutSel } : null, hud: settings.touch.hud, btns: settings.touch.btns }; },
-      get build67() { return { loadTiming: window.__loadTiming, prewarm: window.__prewarmTiming, bootDegraded: window.__bootDegraded || null, adsMode: { ...settings.adsMode }, keys2: { ...settings.keys2 }, magDrop: playerModel.getMagDropDebug ? playerModel.getMagDropDebug() : null, groundFx: typeof groundFxStats === 'function' ? groundFxStats() : null, prewarmMags: window.__prewarmMags || null, audioPrewarm: window.__audioPrewarm || null, audioVer: audio.audioVer, audioReady: !!audio.ready, mechBuffers: audio.buffers ? Object.keys(audio.buffers).filter(k => /^mech_/.test(k)).length : 0 }; },
+      get build67() { return { loadTiming: window.__loadTiming, prewarm: window.__prewarmTiming, bootDegraded: window.__bootDegraded || null, adsMode: { ...settings.adsMode }, keys2: { ...settings.keys2 }, magDrop: playerModel.getMagDropDebug ? playerModel.getMagDropDebug() : null, groundFx: typeof groundFxStats === 'function' ? groundFxStats() : null, prewarmMags: window.__prewarmMags || null, prewarmDeferred: window.__prewarmDeferredTiming || window.__deferredPrewarm || null, prewarmDetail: window.__prewarmDetail || null, audioPrewarm: window.__audioPrewarm || null, audioVer: audio.audioVer, audioReady: !!audio.ready, mechBuffers: audio.buffers ? Object.keys(audio.buffers).filter(k => /^mech_/.test(k)).length : 0 }; },
     };
   } catch (err) {
     console.error(err);

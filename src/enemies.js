@@ -496,12 +496,22 @@ export class EnemySystem {
     }
   }
 
-  async load(onProgress) {
+  async load(onProgress, prefetch) {
     const gl = new GLTFLoader(); const types = Object.keys(ENEMY_TYPES);
     const files = [...new Set(types.map(t => ENEMY_TYPES[t].file))];
     let done = 0; const raw = {}, clips = {};
+    // BUILD 68.7.4：优先使用 boot() 并行预取的 ArrayBuffer，预取失败回退 loadAsync
+    const _loadEnemyFile = async (f) => {
+      const url = './assets/models/enemies/' + f + '?v=68.7.4';
+      const pf = prefetch && prefetch.get ? prefetch.get(url) : null;
+      if (pf) {
+        try { const buf = await pf; if (buf) return await gl.parseAsync(buf.slice(0), './assets/models/enemies/'); }
+        catch (e) { console.warn('enemy prefetch parse fallback', f, e); }
+      }
+      return await gl.loadAsync(url);
+    };
     await Promise.all(files.map(async f => {
-      const g = await gl.loadAsync('./assets/models/enemies/' + f + '?v=68.7.3');
+      const g = await _loadEnemyFile(f);
       raw[f] = g.scene; clips[f] = g.animations || [];
       done++; onProgress && onProgress(done / files.length);
     }));
@@ -1241,7 +1251,7 @@ export class EnemySystem {
           this._poolDyingReuse++;
           const di = this.dying.indexOf(e); if (di >= 0) this.dying.splice(di, 1);
         } else {
-          // BUILD 68.7.3：对象池饱和保护 —— 场上仍活着的 pool[0] 不再被覆盖；跳过本次生成并告警
+          // BUILD 68.7.4：对象池饱和保护 —— 场上仍活着的 pool[0] 不再被覆盖；跳过本次生成并告警
           const aliveCount = pool.filter(u => u.alive).length;
           this._poolFullSkips++;
           this._poolLastWarning = { type, poolSize: pool.length, aliveCount, activeCount: pool.filter(u => u.active).length, skipped: this._poolFullSkips, at: +performance.now().toFixed(1), protectedPool0Alive: !!(pool[0] && pool[0].alive) };
@@ -1296,7 +1306,7 @@ export class EnemySystem {
       active: this._poolAll ? this._poolAll.filter(u => u.active).length : 0,
       spawnedFromPool: this._poolSpawns || 0, exhaustedReuse: this._poolExhausted || 0,
       dyingReuse: this._poolDyingReuse || 0, fullSkips: this._poolFullSkips || 0,
-      lastFullWarning: this._poolLastWarning || null, saturationProtection: '68.7.3: never overwrite alive pool[0]; reuse dying unit or skip+warning',
+      lastFullWarning: this._poolLastWarning || null, saturationProtection: '68.7.4: never overwrite alive pool[0]; reuse dying unit or skip+warning',
       sharedProtoGeometryMode: 'clone(true) · geometry/material shared',
     };
   }

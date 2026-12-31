@@ -8,8 +8,8 @@
 // ============================================================
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { buildFPGloves, buildFPSleeve, collapseOriginalHands, stripOriginalForearms, decorateFPArms } from './fp_hands.js?v=68.7.3';
-import { sampleReloadClip } from './reload_clips.js?v=68.7.3';
+import { buildFPGloves, buildFPSleeve, collapseOriginalHands, stripOriginalForearms, decorateFPArms } from './fp_hands.js?v=68.7.4';
+import { sampleReloadClip } from './reload_clips.js?v=68.7.4';
 
 const V3 = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -482,12 +482,25 @@ export class PlayerModel {
     }
   }
 
-  async load(weapons, onProgress) {
+  async load(weapons, onProgress, prefetch) {
     const gl = new GLTFLoader();
+    // BUILD 68.7.4：优先消费 boot() 并行预取的 GLB ArrayBuffer，避免逐文件串行下载；预取失败自动回退 loadAsync
+    const _loadGLBFile = async (file) => {
+      const url = './assets/models/weapons/' + file + '?v=68.7.4';
+      const pf = prefetch && prefetch.get ? prefetch.get(url) : null;
+      if (pf) {
+        try { const buf = await pf; if (buf) return await gl.parseAsync(buf.slice(0), './assets/models/weapons/'); }
+        catch (e) { console.warn('prefetch parse fallback', file, e); }
+      }
+      return await gl.loadAsync(url);
+    };
     // 1) 写实步兵模型（保留作为第三人称/影子身体）+ BUILD 59 专用第一人称手臂 fp_arms.glb
+    // BUILD 68.7.4 加载提速：第一人称全程隐藏全身步兵兵模（update 内 model.visible = !fp），soldier.glb（13.5MB）
+    // 属于纯负重 —— 默认跳过下载/解析/装备骨骼构建；如需第三人称调试加 ?soldier=1 恢复。
+    const _wantSoldier = /[?&]soldier=1/.test(location.search);
     const [gltf, armsGltf] = await Promise.all([
-      gl.loadAsync('./assets/models/weapons/soldier.glb?v=68.7.3'),
-      gl.loadAsync('./assets/models/weapons/fp_arms.glb?v=68.7.3').catch(err => { console.warn('fp_arms load fail', err); return null; }),
+      _wantSoldier ? _loadGLBFile('soldier.glb').catch(err => { console.warn('soldier load fail', err); return null; }) : Promise.resolve(null),
+      _loadGLBFile('fp_arms.glb').catch(err => { console.warn('fp_arms load fail', err); return null; }),
     ]);
     if (armsGltf && armsGltf.scene) {
       decorateFPArms(armsGltf.scene);
@@ -505,34 +518,39 @@ export class PlayerModel {
       if (this.armSleeveR) this._sleeveRBaseQ = this.armSleeveR.quaternion.clone();
       this.armsModel.traverse(o => { o.layers.set(2); if (o.isMesh) { o.castShadow = true; o.receiveShadow = false; o.frustumCulled = false; } });
     }
-    const model = gltf.scene; model.rotation.y = Math.PI;
-    model.traverse(o => {
-      if (!o.isMesh && !o.isSkinnedMesh) return;
-      o.castShadow = true; o.receiveShadow = true; o.frustumCulled = false;
-      const mats = Array.isArray(o.material) ? o.material : [o.material];
-      for (const m of mats) {
-        if (!m) continue;
-        // 深色夜战特战迷彩：压低原陆战兵数码迷彩的明度并偏冷橄榄绿
-        m.color.setRGB(0.31, 0.35, 0.28);
-        m.envMapIntensity = 0.58; m.roughness = Math.min(0.94, (m.roughness ?? 0.8) + 0.07);
-        if (m.normalScale) m.normalScale.set(1.2, 1.2);
-        m.needsUpdate = true;
+    if (gltf && gltf.scene) {
+      const model = gltf.scene; model.rotation.y = Math.PI;
+      model.traverse(o => {
+        if (!o.isMesh && !o.isSkinnedMesh) return;
+        o.castShadow = true; o.receiveShadow = true; o.frustumCulled = false;
+        const mats = Array.isArray(o.material) ? o.material : [o.material];
+        for (const m of mats) {
+          if (!m) continue;
+          // 深色夜战特战迷彩：压低原陆战兵数码迷彩的明度并偏冷橄榄绿
+          m.color.setRGB(0.31, 0.35, 0.28);
+          m.envMapIntensity = 0.58; m.roughness = Math.min(0.94, (m.roughness ?? 0.8) + 0.07);
+          if (m.normalScale) m.normalScale.set(1.2, 1.2);
+          m.needsUpdate = true;
+        }
+      });
+      this.model = model; this.inner.add(model);
+      model.updateMatrixWorld(true);
+      this._captureRest();
+      // BUILD 59：第一人称改用 fp_arms.glb 静态精修手臂（挂载在枪模下随枪动作），不再生成两段圆柱袖与手套 IK
+      this._buildSpecOpsGear();
+      // 2) 走/跑骨骼动画（步态；FP 下身不可见但仍用于影子/反射与冲刺身体起伏）
+      this._mixer = new THREE.AnimationMixer(model);
+      for (const name of ['walk', 'run']) {
+        const clip = gltf.animations.find(a => a.name === name);
+        if (!clip) continue;
+        const act = this._mixer.clipAction(clip);
+        act.play(); act.setEffectiveWeight(0); this._acts[name] = act;
       }
-    });
-    this.model = model; this.inner.add(model);
-    model.updateMatrixWorld(true);
-    this._captureRest();
-    // BUILD 59：第一人称改用 fp_arms.glb 静态精修手臂（挂载在枪模下随枪动作），不再生成两段圆柱袖与手套 IK
-    this._buildSpecOpsGear();
-    // 2) 走/跑骨骼动画（步态；FP 下身不可见但仍用于影子/反射与冲刺身体起伏）
-    this._mixer = new THREE.AnimationMixer(model);
-    for (const name of ['walk', 'run']) {
-      const clip = gltf.animations.find(a => a.name === name);
-      if (!clip) continue;
-      const act = this._mixer.clipAction(clip);
-      act.play(); act.setEffectiveWeight(0); this._acts[name] = act;
+      this._animBones = ['Hips', 'LeftUpLeg', 'LeftLeg', 'LeftFoot', 'LeftToeBase', 'RightUpLeg', 'RightLeg', 'RightFoot', 'RightToeBase', 'Spine', 'Spine01', 'Spine02', 'neck', 'Head'];
+    } else {
+      // BUILD 68.7.4：无全身兵模时 _bones/_rest/_mixer 保持空，第一人称 update 已有 if(this.model) 守卫
+      this.model = null;
     }
-    this._animBones = ['Hips', 'LeftUpLeg', 'LeftLeg', 'LeftFoot', 'LeftToeBase', 'RightUpLeg', 'RightLeg', 'RightFoot', 'RightToeBase', 'Spine', 'Spine01', 'Spine02', 'neck', 'Head'];
 
     // 3) 枪模（沿用已调好的做旧金属材质）与每把枪的 ADS 基准点
     let done = 0; const ids = Object.keys(weapons.rigs); const total = ids.length + 2;

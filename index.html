@@ -9,7 +9,7 @@
 <meta name="theme-color" content="#0c0d0c">
 <title>锈潮 RUSTTIDE · 封锁区 双重灾变</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%230c0d0c'/%3E%3Cpath d='M16 4l10 6v12l-10 6-10-6V10z' fill='none' stroke='%23ffb347' stroke-width='2.5'/%3E%3Ccircle cx='16' cy='16' r='3' fill='%23ffb347'/%3E%3C/svg%3E">
-<link rel="preload" as="image" href="./assets/ui/opening_scroll.webp?v=68.7.3">
+<link rel="preload" as="image" href="./assets/ui/opening_scroll.webp?v=68.7.4">
 <style>
 :root{
   --amber:#ffb347; --amber2:#ff8a2a; --cyan:#6fe3ff; --red:#ff4a36; --green:#69e08a;
@@ -230,7 +230,7 @@ canvas{display:block}
 #armoryBtn{pointer-events:auto;height:38px;padding:0 12px;background:rgba(12,14,16,.72);border:1px solid var(--line);font-size:12px;letter-spacing:1px;color:#e8e0d0;display:flex;align-items:center;gap:6px;align-self:flex-end}
 #armoryBtn b{color:var(--amber)}
 #armoryBtn:hover{border-color:var(--amber)}
-/* BUILD 68.7.3：强化面板开启时机定规 —— 战斗中锁定态 + 轻量抖动反馈 */
+/* BUILD 68.7.4：强化面板开启时机定规 —— 战斗中锁定态 + 轻量抖动反馈 */
 #armoryBtn.armory-locked,#upBadge.armory-locked{opacity:.52;filter:saturate(.55)}
 #armoryBtn.armory-locked:hover{border-color:var(--line);color:inherit}
 #armoryBtn.armory-ready{border-color:rgba(255,173,77,.48);box-shadow:0 0 10px rgba(255,154,54,.12)}
@@ -449,7 +449,7 @@ kbd{display:inline-block;min-width:20px;padding:0 5px;border:1px solid var(--lin
 
 #toast{position:absolute;left:50%;bottom:22%;transform:translateX(-50%);z-index:45;padding:8px 18px;background:rgba(8,10,12,.86);border:1px solid var(--line2);font-size:13px;letter-spacing:1.5px;opacity:0;transition:opacity .2s;pointer-events:none;white-space:nowrap}
 #toast.show{opacity:1}
-/* BUILD 68.7.3：竖屏提醒改为紧凑非阻断横幅（开场前即显示，不铺满屏幕、不拦截底层点击，仅「知道了」可关闭） */
+/* BUILD 68.7.4：竖屏提醒改为紧凑非阻断横幅（开场前即显示，不铺满屏幕、不拦截底层点击，仅「知道了」可关闭） */
 #rotateHint{position:absolute;left:50%;top:calc(62px + var(--safe-t));transform:translateX(-50%);z-index:72;display:none;align-items:center;gap:11px;width:max-content;max-width:calc(100vw - 24px);padding:9px 10px 9px 12px;background:linear-gradient(135deg,rgba(11,15,18,.95),rgba(24,17,10,.94));border:1px solid rgba(255,178,71,.92);border-radius:3px;box-shadow:0 0 0 1px rgba(255,178,71,.14),0 8px 26px rgba(0,0,0,.55),0 0 18px rgba(255,140,36,.20);pointer-events:none;font-family:var(--font);color:#f4ead8;letter-spacing:1px}
 #rotateHint:before{content:"";position:absolute;left:0;right:0;top:0;height:2px;border-radius:3px 3px 0 0;background:repeating-linear-gradient(90deg,#ffb347 0 10px,rgba(255,179,71,.2) 10px 16px)}
 #rotateHint.on{display:flex;animation:rhIn .2s ease-out,rhPulse 2.4s ease-in-out .2s infinite}
@@ -568,7 +568,7 @@ body.touch .wchip{font-size:9px}
 
 /* ---- 加载界面 ---- */
 #loading{position:absolute;inset:0;z-index:60;background:#081018;display:block;overflow:hidden}
-.load-art{position:absolute;inset:0;background:url(./assets/ui/load_bg.jpg?v=68.7.3) center center/cover no-repeat;filter:saturate(.94) contrast(1.03)}
+.load-art{position:absolute;inset:0;background:url(./assets/ui/load_bg.jpg?v=68.7.4) center center/cover no-repeat;filter:saturate(.94) contrast(1.03)}
 #loading:after{content:"";position:absolute;inset:0;pointer-events:none;background:linear-gradient(180deg,rgba(4,10,16,.34) 0%,rgba(4,10,16,0) 20%,rgba(4,10,16,.08) 58%,rgba(4,8,12,.94) 100%)}
 .load-top{position:absolute;left:clamp(22px,3vw,48px);top:clamp(18px,2.5vw,38px);z-index:2;display:flex;align-items:center;gap:10px}
 .ash-code{font-family:"Bahnschrift SemiCondensed","Arial Narrow",sans-serif;font-weight:800;font-size:clamp(28px,3vw,40px);letter-spacing:1px;color:#f1f5f5;text-shadow:0 2px 9px rgba(0,0,0,.55)}
@@ -592,7 +592,7 @@ body.touch .wchip{font-size:9px}
 /* ---- 主菜单 ---- */
 #menu{display:flex;align-items:stretch;justify-content:flex-start;padding:0;background:#060b10;z-index:30;overflow:hidden}
 #menu.hidden{display:none!important}
-.menu-art{position:absolute;inset:0;background:url(./assets/ui/menu_bg.jpg?v=68.7.3) center center/cover no-repeat;transform:scale(1.02);animation:menuSlowZoom 22s ease-out both}
+.menu-art{position:absolute;inset:0;background:url(./assets/ui/menu_bg.jpg?v=68.7.4) center center/cover no-repeat;transform:scale(1.02);animation:menuSlowZoom 22s ease-out both}
 @keyframes menuSlowZoom{from{transform:scale(1.07)}to{transform:scale(1.0)}}
 .menu-vignette{position:absolute;inset:0;background:linear-gradient(90deg,rgba(4,9,14,.80) 0%,rgba(4,9,14,.42) 28%,rgba(4,9,14,.02) 52%,rgba(4,9,14,.10) 100%),linear-gradient(0deg,rgba(4,8,12,.95) 0%,rgba(4,8,12,.55) 16%,rgba(4,8,12,0) 40%),linear-gradient(180deg,rgba(3,7,11,.55) 0%,rgba(3,7,11,0) 22%)}
 .menu-side{pointer-events:none}
@@ -1040,7 +1040,7 @@ body.touch #act1BossName{font-size:11px;letter-spacing:1.2px} body.touch #act1Bo
   setTimeout(function(){ try{ var t=document.getElementById('loadText'); if(t && !window.__ready && t.textContent.indexOf('出错')<0){ t.textContent='加载较慢，请检查网络（点此刷新重试）'; t.style.cursor='pointer'; t.onclick=function(){ location.reload(); }; } }catch(e){} }, 20000);
 })();
 </script>
-<script type="importmap">{"imports":{"three":"./vendor/three.module.js?v=68.7.3","three/addons/":"./vendor/jsm/","three/addons/loaders/GLTFLoader.js":"./vendor/jsm/loaders/GLTFLoader.js?v=68.7.3","three/addons/loaders/RGBELoader.js":"./vendor/jsm/loaders/RGBELoader.js?v=68.7.3","three/addons/postprocessing/EffectComposer.js":"./vendor/jsm/postprocessing/EffectComposer.js?v=68.7.3","three/addons/postprocessing/RenderPass.js":"./vendor/jsm/postprocessing/RenderPass.js?v=68.7.3","three/addons/postprocessing/UnrealBloomPass.js":"./vendor/jsm/postprocessing/UnrealBloomPass.js?v=68.7.3","three/addons/postprocessing/OutputPass.js":"./vendor/jsm/postprocessing/OutputPass.js?v=68.7.3","app/world":"./src/world.js?v=68.7.3","app/weapons":"./src/weapons.js?v=68.7.3","app/player":"./src/player.js?v=68.7.3","app/enemies":"./src/enemies.js?v=68.7.3","app/audio":"./src/audio.js?v=68.7.3","app/settings":"./src/settings.js?v=68.7.3","addons/postprocessing/MaskPass.js":"./vendor/jsm/postprocessing/MaskPass.js?v=68.7.3","addons/postprocessing/Pass.js":"./vendor/jsm/postprocessing/Pass.js?v=68.7.3","addons/postprocessing/ShaderPass.js":"./vendor/jsm/postprocessing/ShaderPass.js?v=68.7.3","addons/shaders/CopyShader.js":"./vendor/jsm/shaders/CopyShader.js?v=68.7.3","addons/shaders/LuminosityHighPassShader.js":"./vendor/jsm/shaders/LuminosityHighPassShader.js?v=68.7.3","addons/shaders/OutputShader.js":"./vendor/jsm/shaders/OutputShader.js?v=68.7.3","addons/utils/BufferGeometryUtils.js":"./vendor/jsm/utils/BufferGeometryUtils.js?v=68.7.3","addons/utils/SkeletonUtils.js":"./vendor/jsm/utils/SkeletonUtils.js?v=68.7.3","three/addons/postprocessing/ShaderPass.js":"./vendor/jsm/postprocessing/ShaderPass.js?v=68.7.3","three/addons/postprocessing/MaskPass.js":"./vendor/jsm/postprocessing/MaskPass.js?v=68.7.3","three/addons/postprocessing/Pass.js":"./vendor/jsm/postprocessing/Pass.js?v=68.7.3","three/addons/shaders/CopyShader.js":"./vendor/jsm/shaders/CopyShader.js?v=68.7.3","three/addons/shaders/LuminosityHighPassShader.js":"./vendor/jsm/shaders/LuminosityHighPassShader.js?v=68.7.3","three/addons/shaders/OutputShader.js":"./vendor/jsm/shaders/OutputShader.js?v=68.7.3","three/addons/utils/BufferGeometryUtils.js":"./vendor/jsm/utils/BufferGeometryUtils.js?v=68.7.3","three/addons/utils/SkeletonUtils.js":"./vendor/jsm/utils/SkeletonUtils.js?v=68.7.3"}}</script>
+<script type="importmap">{"imports":{"three":"./vendor/three.module.js?v=68.7.4","three/addons/":"./vendor/jsm/","three/addons/loaders/GLTFLoader.js":"./vendor/jsm/loaders/GLTFLoader.js?v=68.7.4","three/addons/loaders/RGBELoader.js":"./vendor/jsm/loaders/RGBELoader.js?v=68.7.4","three/addons/postprocessing/EffectComposer.js":"./vendor/jsm/postprocessing/EffectComposer.js?v=68.7.4","three/addons/postprocessing/RenderPass.js":"./vendor/jsm/postprocessing/RenderPass.js?v=68.7.4","three/addons/postprocessing/UnrealBloomPass.js":"./vendor/jsm/postprocessing/UnrealBloomPass.js?v=68.7.4","three/addons/postprocessing/OutputPass.js":"./vendor/jsm/postprocessing/OutputPass.js?v=68.7.4","app/world":"./src/world.js?v=68.7.4","app/weapons":"./src/weapons.js?v=68.7.4","app/player":"./src/player.js?v=68.7.4","app/enemies":"./src/enemies.js?v=68.7.4","app/audio":"./src/audio.js?v=68.7.4","app/settings":"./src/settings.js?v=68.7.4","addons/postprocessing/MaskPass.js":"./vendor/jsm/postprocessing/MaskPass.js?v=68.7.4","addons/postprocessing/Pass.js":"./vendor/jsm/postprocessing/Pass.js?v=68.7.4","addons/postprocessing/ShaderPass.js":"./vendor/jsm/postprocessing/ShaderPass.js?v=68.7.4","addons/shaders/CopyShader.js":"./vendor/jsm/shaders/CopyShader.js?v=68.7.4","addons/shaders/LuminosityHighPassShader.js":"./vendor/jsm/shaders/LuminosityHighPassShader.js?v=68.7.4","addons/shaders/OutputShader.js":"./vendor/jsm/shaders/OutputShader.js?v=68.7.4","addons/utils/BufferGeometryUtils.js":"./vendor/jsm/utils/BufferGeometryUtils.js?v=68.7.4","addons/utils/SkeletonUtils.js":"./vendor/jsm/utils/SkeletonUtils.js?v=68.7.4","three/addons/postprocessing/ShaderPass.js":"./vendor/jsm/postprocessing/ShaderPass.js?v=68.7.4","three/addons/postprocessing/MaskPass.js":"./vendor/jsm/postprocessing/MaskPass.js?v=68.7.4","three/addons/postprocessing/Pass.js":"./vendor/jsm/postprocessing/Pass.js?v=68.7.4","three/addons/shaders/CopyShader.js":"./vendor/jsm/shaders/CopyShader.js?v=68.7.4","three/addons/shaders/LuminosityHighPassShader.js":"./vendor/jsm/shaders/LuminosityHighPassShader.js?v=68.7.4","three/addons/shaders/OutputShader.js":"./vendor/jsm/shaders/OutputShader.js?v=68.7.4","three/addons/utils/BufferGeometryUtils.js":"./vendor/jsm/utils/BufferGeometryUtils.js?v=68.7.4","three/addons/utils/SkeletonUtils.js":"./vendor/jsm/utils/SkeletonUtils.js?v=68.7.4"}}</script>
 </head>
 <body>
 <div id="app">
@@ -1340,7 +1340,7 @@ body.touch #act1BossName{font-size:11px;letter-spacing:1.2px} body.touch #act1Bo
         <button class="menu-link" id="btnMenuHelp">操作说明</button>
         <button class="menu-link" id="btnWorldMode">场景：第一幕 · 遗忘之港（点此切回 67.9）</button>
       </div>
-      <div class="menu-meta"><span>灯塔功率 <b>42%</b></span><span class="pipe"></span><span>ASH-04</span><span class="pipe"></span><span>BUILD 68.7.3</span></div>
+      <div class="menu-meta"><span>灯塔功率 <b>42%</b></span><span class="pipe"></span><span>ASH-04</span><span class="pipe"></span><span>BUILD 68.7.4</span></div>
     </div>
   </div>
 
@@ -1358,14 +1358,14 @@ body.touch #act1BossName{font-size:11px;letter-spacing:1.2px} body.touch #act1Bo
         <div class="load-info"><span id="loadText">正在同步武装模块…</span><span id="loadPct"></span></div>
         <div id="loadTrack"><div id="loadBar"></div></div>
       </div>
-      <div class="load-ver"><span id="loadPctBig">0%</span><span id="loadVer">BUILD 68.7.3</span></div>
+      <div class="load-ver"><span id="loadPctBig">0%</span><span id="loadVer">BUILD 68.7.4</span></div>
     </div>
     <button id="loadRetry" class="load-retry" style="display:none">加载失败 · 点击重试（自动降级低画质）</button>
   </div>
 
   <!-- ================= 开场滚动播片（BUILD 58） ================= -->
   <div id="opening" class="hidden" aria-hidden="true" role="dialog" aria-label="锈潮 RUSTTIDE 开场字幕">
-    <div class="opening-stage"><img id="openingImg" decoding="async" fetchpriority="high" src="./assets/ui/opening_scroll.webp?v=68.7.3" alt="锈潮：海中巨塔、崩断的铁链、雾中旧神、潮汐大坝与附灵机甲、红白灯塔、守灯人与烬印"></div>
+    <div class="opening-stage"><img id="openingImg" decoding="async" fetchpriority="high" src="./assets/ui/opening_scroll.webp?v=68.7.4" alt="锈潮：海中巨塔、崩断的铁链、雾中旧神、潮汐大坝与附灵机甲、红白灯塔、守灯人与烬印"></div>
     <div class="opening-vignette"></div>
     <div class="opening-dim" id="openingDim"></div>
     <div class="opening-rain"></div>
@@ -1403,7 +1403,24 @@ body.touch #act1BossName{font-size:11px;letter-spacing:1.2px} body.touch #act1Bo
     <button id="rotateHintDismiss" class="rh-close" type="button" aria-label="关闭横屏提示">知道了</button>
   </div>
 </div>
-<script type="module" src="./src/main.js?v=68.7.3"></script>
+<script>
+// BUILD 68.7.4：注册运行时缓存 Service Worker（仅 HTTPS / localhost；老版 /v67.9/ 由 sw.js 内部跳过）
+(function () {
+  try {
+    if (!('serviceWorker' in navigator)) return;
+    var h = location.hostname;
+    if (!(location.protocol === 'https:' || h === '127.0.0.1' || h === 'localhost')) return;
+    window.__swState = 'registering';
+    navigator.serviceWorker.register('./sw.js', { scope: './' }).then(function (reg) {
+      window.__swState = 'registered';
+      window.__swReg = reg;
+    }).catch(function (e) {
+      window.__swState = 'error:' + (e && e.message || e);
+    });
+  } catch (e) { window.__swState = 'unsupported'; }
+})();
+</script>
+<script type="module" src="./src/main.js?v=68.7.4"></script>
   <!-- ================= 开发者模式 ================= -->
   <div id="devPanel" class="overlay hidden" style="z-index:60">
     <div class="ov-box dev-box">

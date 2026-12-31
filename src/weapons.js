@@ -6,7 +6,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 const clamp01 = (v, a, b) => Math.max(a, Math.min(b, v));
 
 export const WEAPON_ORDER = ['k50', 'mp9', 'm890', 'vx47', 'ax338', 'aa12'];
-// BUILD 68.7.3：配装负重底座 —— K-50 固定随身手枪（0 负重 / 不可卸下 / Act1 无限备弹），其余武器共用 15 点上限
+// BUILD 68.7.4：配装负重底座 —— K-50 固定随身手枪（0 负重 / 不可卸下 / Act1 无限备弹），其余武器共用 15 点上限
 export const LOADOUT_WEIGHT_LIMIT = 15;
 export const FIXED_SIDEARM_ID = 'k50';
 export const WEAPON_WEIGHTS = Object.freeze({ k50: 0, mp9: 3, m890: 5, vx47: 6, ax338: 7, aa12: 7 });
@@ -769,8 +769,19 @@ export class WeaponView {
     this._e = new THREE.Euler(); this._v = new THREE.Vector3(); this._v2 = new THREE.Vector3(); this._q = new THREE.Quaternion();
   }
 
-  async load(onProgress) {
+  async load(onProgress, prefetch) {
     const gl = new GLTFLoader();
+    // BUILD 68.7.4：boot() 已在加载一开始并行 fetch 所有枪模/瞄具 GLB；这里直接 parseAsync 已到手的 ArrayBuffer，
+    // 避免 7 个 GLB 依 WEAPON_ORDER 串行等网络；预取失败/未命中自动回退 GLTFLoader.loadAsync
+    const _loadGLBFile = async (file) => {
+      const url = './assets/models/weapons/' + file + '?v=68.7.4';
+      const pf = prefetch && prefetch.get ? prefetch.get(url) : null;
+      if (pf) {
+        try { const buf = await pf; if (buf) return await gl.parseAsync(buf.slice(0), './assets/models/weapons/'); }
+        catch (e) { console.warn('prefetch parse fallback', file, e); }
+      }
+      return await gl.loadAsync(url);
+    };
     // BUILD 49：枪模单独加载；人物手臂由 `player.js` 中的写实特战兵模型提供并直接握住枪械插槽。
     // BUILD 59：枪械分层 PBR —— 不再全枪共用一层均匀黑材质
     //   枪身/护木 深铁灰 #222528 哑光磨砂 + 微划痕颗粒 Bump/Roughness，棱角磨损露钢；
@@ -898,9 +909,9 @@ export class WeaponView {
       let g, og;
       if (id === 'aa12') {
         g = { scene: buildAA12Model() };
-        og = def.optic ? await gl.loadAsync('./assets/models/weapons/' + def.optic + '?v=68.7.3') : null;
+        og = def.optic ? await _loadGLBFile(def.optic) : null;
       } else {
-        const res = await Promise.all([gl.loadAsync('./assets/models/weapons/' + def.file + '?v=68.7.3'), def.optic ? gl.loadAsync('./assets/models/weapons/' + def.optic + '?v=68.7.3') : Promise.resolve(null)]);
+        const res = await Promise.all([_loadGLBFile(def.file), def.optic ? _loadGLBFile(def.optic) : Promise.resolve(null)]);
         g = res[0]; og = res[1];
       }
       done += og ? 2 : 1; onProgress && onProgress(done / total);

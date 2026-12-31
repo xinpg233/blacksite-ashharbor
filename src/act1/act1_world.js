@@ -1,10 +1,10 @@
 // BUILD 68.6 · 第一幕（Act1）场景：67.9 地面水坑保留 + 真 Gerstner 顶点波浪暗海 · 单侧实墙防雨走廊港口摆件 · 左「蚀锈号 · 搁浅游轮」/ 右「废弃港务办公区」· runGraph 双门节点 · 远海白垩长明塔全程可见
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { createLayout, ACT1_DIMS, MODULE_ROSTER, pointInRect } from './map_gen.js?v=68.7.3';
-import { createMapRng } from './rng.js?v=68.7.3';
+import { createLayout, ACT1_DIMS, MODULE_ROSTER, pointInRect } from './map_gen.js?v=68.7.4';
+import { createMapRng } from './rng.js?v=68.7.4';
 
-const V = '68.7.3';
+const V = '68.7.4';
 const FOG_COLOR = 0x748893;
 
 export async function buildAct1World(renderer, scene, opts = {}) {
@@ -85,7 +85,7 @@ export async function buildAct1World(renderer, scene, opts = {}) {
   M.safety = reg('material', 'act1:mat:safety', new THREE.MeshStandardMaterial({ name: 'act1:safety', color: 0x96752f, roughness: 0.84, metalness: 0.08, envMapIntensity: 0.5 }));
   M.officeTube = reg('material', 'act1:mat:officeTube', new THREE.MeshStandardMaterial({ name: 'act1:officeTube', color: 0xb6cbd0, emissive: 0x79aebb, emissiveIntensity: 1.45, roughness: 0.44, metalness: 0.08 }));
   M.porthole = reg('material', 'act1:mat:porthole', new THREE.MeshStandardMaterial({ name: 'act1:porthole', color: 0xffcf8a, emissive: 0xff9a3e, emissiveIntensity: 1.55, roughness: 0.36, metalness: 0.04 }));
-  // BUILD 68.7.3：电影感真波浪暗海 —— 6 组错向 Gerstner 顶点波浪 + 更大涌浪起伏 / 更深波谷对比 / 克制浪峰白沫 + 码头/礁石拍岸浪带
+  // BUILD 68.7.4：电影感真波浪暗海 —— 6 组错向 Gerstner 顶点波浪 + 更大涌浪起伏 / 更深波谷对比 / 克制浪峰白沫 + 码头/礁石拍岸浪带
   // 地面水坑继续使用旧版 M.puddle + 几何涟漪池，二者互不混用
   // 浪高：基础振幅和 1.145 × 1.60 = 1.832m；海面 y=-4.2 → 最高浪尖 -2.368m，始终低于码头/走廊/室内地面（y=0）2.37m，不会淹陆
   const SEA_WAVE_AMP_SCALE = 1.6;
@@ -195,7 +195,7 @@ export async function buildAct1World(renderer, scene, opts = {}) {
         vec3 V = normalize(uCam - vW);
         float crest = clamp(vCrest, 0.0, 1.0);
         float trough = smoothstep(0.08, 0.78, crest);
-        // 波谷压暗（深墨青），浪峰带回一点冷灰蓝；避免整片发白磨砂玻璃（BUILD 68.7.3：加大涌浪后进一步拉深层级对比）
+        // 波谷压暗（深墨青），浪峰带回一点冷灰蓝；避免整片发白磨砂玻璃（BUILD 68.7.4：加大涌浪后进一步拉深层级对比）
         vec3 deepC = uDeep * (0.32 + 0.36 * trough);
         vec3 midC = mix(uMid * 0.42, uMid, 0.20 + 0.62 * trough);
         vec3 col = mix(deepC, midC, 0.20 + 0.38 * trough);
@@ -388,7 +388,7 @@ export async function buildAct1World(renderer, scene, opts = {}) {
   const lightPool = [];
   for (let i = 0; i < LIGHT_POOL_N; i++) { const pl = new THREE.PointLight(0xffc27a, 0, 16, 2); pl.name = `act1_pool_light_${i}`; pl.castShadow = false; root.add(pl); lightPool.push(pl); }
 
-  // 海面：BUILD 68.7.3 真 Gerstner 顶点波浪（y=-4.2 形成海崖落差；涌浪振幅 ×1.6）
+  // 海面：BUILD 68.7.4 真 Gerstner 顶点波浪（y=-4.2 形成海崖落差；涌浪振幅 ×1.6）
   // 非均匀网格：近海（海湾/码头/两侧分支）约 1.5–3m 细分做真实 3D 翻涌，远海平滑降细分
   const SEA_Y = -4.2;
   const SEA_NX = opts.isMobile ? 88 : 148;
@@ -661,7 +661,7 @@ export async function buildAct1World(renderer, scene, opts = {}) {
   for (const [x, z, w, d] of [[7.5, 38.5, 4.2, 1.0], [-7.4, 43.5, 5.0, 1.0], [12.5, 46.5, 4.0, 1.0], [-14.5, 50.5, 4.4, 1.0], [2.5, 52.2, 4.4, 1.0]]) solidBox('wall', w, 1.1, d, x, 0, z, { tag: 'cp_barrier', mapKind: 'wall' });
   for (const [x, z] of [[-19, 28], [19.5, 42], [-21, 58], [21, 57.5]]) { solidBox('steelDark', 2.6, 1.25, 1.25, x, 0, z, { tag: 'cp_gen', mapKind: 'prop' }); addLamp(x, 2.6, z, 'cool', { intensity: 2.6, dist: 12, halo: 1.2 }); }
   addPuddle(-8, 37, 8.5, 4.2, 0.2); addPuddle(10.5, 44, 7.2, 3.6, -0.3); addPuddle(-1, 56, 9.0, 4.0, 0.1); addPuddle(17, 36, 5.5, 3.0);
-  // BUILD 68.7.3 runGraph 双门节点选择：检查站北门左右双门（画面左/世界+X → mod1 常规；画面右/世界-X → mod2 浓雾异常）
+  // BUILD 68.7.4 runGraph 双门节点选择：检查站北门左右双门（画面左/世界+X → mod1 常规；画面右/世界-X → mod2 浓雾异常）
   gateMake('gate_rg_node_L', 0.35, 4.0, 63.7, 64.2, { height: 4.1 });
   gateMake('gate_rg_node_R', -4.0, -0.35, 63.7, 64.2, { height: 4.1 });
   // 双门中柱：物理隔开门洞，防止玩家从中间缝隙穿过或误判左右门
@@ -861,7 +861,7 @@ export async function buildAct1World(renderer, scene, opts = {}) {
     { x: -4.52, z: 281.0 }, { x: -4.52, z: 288.2 }, { x: -4.52, z: 295.4 }, { x: -4.52, z: 303.2 },
   ], { benchZ: 284.6, crateZ: 309.2, deco: { benches: [278.3, 312.2], lockers: [276.2, 317.2], ropes: [305.3], toolboxes: [291.8] } });
 
-  // BUILD 68.7.3：修正左右门朝向 —— 玩家面向 +Z 前进时世界 -X 在屏幕右侧；分支几何统一镜像 X，使「左＝蚀锈号·搁浅游轮」「右＝废弃港务办公区」与玩家视觉一致。
+  // BUILD 68.7.4：修正左右门朝向 —— 玩家面向 +Z 前进时世界 -X 在屏幕右侧；分支几何统一镜像 X，使「左＝蚀锈号·搁浅游轮」「右＝废弃港务办公区」与玩家视觉一致。
   const RIGHT_CLIFF = { edgeX: -10.6, z0: 320, z1: 420, platform: { x0: -62, x1: -52, z0: 328, z1: 412, topY: 3.2 } };
   // 先在块外捕获未遮蔽的原始 helper，避免块内 const 声明触发 TDZ
   const _pushBox = pushBox, _solidBox = solidBox, _wallH = wallH, _wallV = wallV, _groundSlab = groundSlab, _addCol = addCol, _addCircleCol = addCircleCol, _addPuddle = addPuddle, _roofBox = roofBox, _addHalo = addHalo, _addLamp = addLamp, _gateMake = gateMake, _crate = crate, _barrier = barrier;
@@ -1345,12 +1345,12 @@ export async function buildAct1World(renderer, scene, opts = {}) {
   const encounters = [
     { id: 'enc_checkpoint', title: '南部检查站', trigger: { x0: -12.5, x1: 12.5, z0: 26.0, z1: 29.2 },
       walkableBounds: { x0: -25.5, x1: 25.5, z0: 24.6, z1: 63.4 },
-      // BUILD 68.7.3：刷怪点分散 —— 避开门口/触发线，左右侧翼 + 中后段三组区域拉开
+      // BUILD 68.7.4：刷怪点分散 —— 避开门口/触发线，左右侧翼 + 中后段三组区域拉开
       spawnZones: [{ x0: -21, x1: -7, z0: 37, z1: 59 }, { x0: 7, x1: 21, z0: 37, z1: 59 }, { x0: -11, x1: 11, z0: 50, z1: 61 }],
       waves: [W(['walker', 'walker', 'runner', 'walker', 'runner']), W(['walker', 'runner', 'hazmat', 'walker', 'spitter', 'runner'])], gateId: 'gate_rg_node_L', gateIds: ['gate_rg_node_L', 'gate_rg_node_R'], style: 'checkpoint-2w' },
     { id: 'enc_mod1', title: `${seg1.moduleId} · ${seg1.name}`, trigger: { x0: -26, x1: 26, z0: seg1.startZ + 2.0, z1: seg1.startZ + 4.2 },
       walkableBounds: { x0: -28.5, x1: 28.5, z0: seg1.startZ + 0.6, z1: seg1.endZ - 0.6 },
-      // BUILD 68.7.3：左右侧翼 + 后场，入口内侧 14m 内不生成
+      // BUILD 68.7.4：左右侧翼 + 后场，入口内侧 14m 内不生成
       spawnZones: [{ x0: -25, x1: -6, z0: seg1.startZ + 14, z1: seg1.endZ - 5 }, { x0: 6, x1: 25, z0: seg1.startZ + 14, z1: seg1.endZ - 5 }, { x0: -14, x1: 14, z0: seg1.startZ + 43, z1: seg1.endZ - 4 }],
       waves: modWaveDefs[seg1.moduleId], gateId: 'gate_mod1', gateIds: ['gate_mod1'], style: `module-${seg1.moduleId}-2w` },
     { id: 'enc_mod2', title: `${seg2.moduleId} · ${seg2.name}`, trigger: { x0: -26, x1: 26, z0: seg2.startZ + 2.0, z1: seg2.startZ + 4.2 },
@@ -1363,7 +1363,7 @@ export async function buildAct1World(renderer, scene, opts = {}) {
       waves: [W(['hazmat', 'runner', 'spitter', 'sentinel', 'walker', 'hazmat']), W(['panzer', 'sentinel', 'hazmat', 'runner', 'spitter', 'hazmat'])], gateId: 'gate_tide', gateIds: ['gate_tide_exit', 'gate_tide'], style: 'warehouse-2w-inside', requiresChest: true },
     { id: 'enc_branch_left', branchSide: 'left', title: '蚀锈号 · 搁浅游轮', trigger: { x0: 0.8, x1: 34, z0: 322.0, z1: 325.4 },
       walkableBounds: { x0: 1.2, x1: 33.3, z0: 320.7, z1: 419.4 },
-      // BUILD 68.7.3：码头步道分靠船侧/靠陆侧两条纵深走廊，入口后 15m 内不生成
+      // BUILD 68.7.4：码头步道分靠船侧/靠陆侧两条纵深走廊，入口后 15m 内不生成
       spawnZones: [{ x0: 7.0, x1: 10.4, z0: 341, z1: 414 }, { x0: 2.9, x1: 6.4, z0: 350, z1: 414 }],
       waves: [
         W([
@@ -1396,7 +1396,7 @@ export async function buildAct1World(renderer, scene, opts = {}) {
         { x0: -10.42, x1: -2.85, z0: 337.9, z1: 419.7 },  // 废弃港务办公区（单侧悬崖）
         { x0: -61.4, x1: -52.6, z0: 328.6, z1: 411.4 },   // 对岸狙击高台（y=3.2）
       ],
-      // BUILD 68.7.3：办公长廊中后段（入口后 28m 起），避免堵在门厅对撞
+      // BUILD 68.7.4：办公长廊中后段（入口后 28m 起），避免堵在门厅对撞
       spawnZones: [{ x0: -9.5, x1: -3.4, z0: 354, z1: 414 }],
       waves: rightSnipers.map(w => W(w)), gateId: 'gate_branch_exit_right', gateIds: ['gate_branch_exit_right'], style: 'rift-cliff-sniper-3w-18' },
     { id: 'enc_gatekeeper', title: '汇合口 · 精英守门员 [占位]', trigger: { x0: -7.5, x1: 7.5, z0: 424.0, z1: 427.6 },
@@ -1416,11 +1416,11 @@ export async function buildAct1World(renderer, scene, opts = {}) {
   const corridor1Meta = { x0: -4.65, x1: 4.65, z0: 0.3, z1: 23.7, length: 24, template: 'single-wall-seaside-shelter-v2', solidSide: 'W', openSeaSide: 'E' };
   const corridor2Meta = { x0: -4.65, x1: 4.65, z0: 274.3, z1: 319.7, length: 46, template: 'single-wall-seaside-shelter-v2', solidSide: 'W', openSeaSide: 'E' };
   const meta = {
-    mode: 'act1', title: 'BUILD 68.7.3 · 第一幕 潮蚀防线', seed: layout.seed, layout,
+    mode: 'act1', title: 'BUILD 68.7.4 · 第一幕 潮蚀防线', seed: layout.seed, layout,
     corridorTemplate: 'single-wall-seaside-shelter-v2',
     abyssRespawn: { x: 0, y: 0.05, z: 276.2, yaw: Math.PI },
     branchChoice: null, branchChosenAt: null, branchLengths: { left: 100, right: 100 },
-    runGraph: { prototype: 'run_graph_v1', version: '68.7.3', graphId: 'act1_nodegraph_v1_687', selectedDoor: null, selectedNode: null, currentNode: null, visitedNodes: [], skippedNodes: [], activeModifiers: [], fogActive: false, fogApplyCount: 0, fogTickCalls: 0, fogDisposeCount: 0, nodeTitles: { mod1: `${seg1.moduleId} · ${seg1.name}`, mod2: `${seg2.moduleId} · ${seg2.name}` }, edgeLabels: { left: 'mod1', right: 'mod2' } },
+    runGraph: { prototype: 'run_graph_v1', version: '68.7.4', graphId: 'act1_nodegraph_v1_687', selectedDoor: null, selectedNode: null, currentNode: null, visitedNodes: [], skippedNodes: [], activeModifiers: [], fogActive: false, fogApplyCount: 0, fogTickCalls: 0, fogDisposeCount: 0, nodeTitles: { mod1: `${seg1.moduleId} · ${seg1.name}`, mod2: `${seg2.moduleId} · ${seg2.name}` }, edgeLabels: { left: 'mod1', right: 'mod2' } },
     encounters, corridorResupplied: false, visitedVisits: {}, clearedEncounters: {},
     chest: { x: chestState.x, z: chestState.z, r: 1.9, opened: false, emberDrops: 4, grantedWeapon: 'vx47', rogueChoice: true,
       tempBuff: { id: 'tide_overcharge', name: '潮汐过载 [原型]', dmgMul: 1.18, duration: 45, label: '临时强化原型' } },
@@ -1511,7 +1511,7 @@ export async function buildAct1World(renderer, scene, opts = {}) {
     for (const w of enc.waves) for (const en of w.entries) if (en.at && Number.isFinite(en.at.x) && Number.isFinite(en.at.z)) addLP(en.at.x, en.at.z, en.at.y || 0);
     if (!lp.length) { const c = { x: +((enc.walkableBounds.x0 + enc.walkableBounds.x1) / 2).toFixed(2), z: +((enc.walkableBounds.z0 + enc.walkableBounds.z1) / 2).toFixed(2) }; lp.push(c); }
     enc.legalPoints = lp;
-    // BUILD 68.7.3：刷怪分散审计 —— 最近点离触发线门口的距离、X/Z 跨度、左右/中央分布
+    // BUILD 68.7.4：刷怪分散审计 —— 最近点离触发线门口的距离、X/Z 跨度、左右/中央分布
     {
       const cx = (enc.trigger.x0 + enc.trigger.x1) / 2, ez = enc.trigger.z1;
       let minD = Infinity, minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity, left = 0, right = 0, center = 0;

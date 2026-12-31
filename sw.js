@@ -36,20 +36,22 @@ self.addEventListener('fetch', (e) => {
   if (url.pathname.endsWith('/sw.js')) return;
 
   if (_isNavigation(req, url)) {
-    // 页面本身：network-first，在线拿到最新构建；断网/503 时回退上次缓存
+    // 页面本身：network-first，在线拿到最新构建；断网或 GitHub Pages 偶发 503 时回退上次缓存的 index
     e.respondWith((async () => {
+      const matchNav = async () => {
+        try { return (await caches.match(req)) || (await caches.match(req, { ignoreSearch: true })); } catch (x) { return null; }
+      };
       try {
         const res = await fetch(req);
         if (res && res.ok) {
           try { const c = await caches.open(CACHE_NAME); await c.put(req, res.clone()); } catch (x) { }
+          return res;
         }
+        if (res && res.status >= 500) { const hit = await matchNav(); if (hit) return hit; }
         return res;
       } catch (err) {
-        try {
-          const hit = await caches.match(req);
-          if (hit) return hit;
-        } catch (x) { }
-        return Response.error();
+        const hit = await matchNav();
+        return hit || Response.error();
       }
     })());
     return;

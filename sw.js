@@ -1,4 +1,4 @@
-// BUILD 68.7.4：《锈潮 RUSTTIDE》运行时缓存 Service Worker
+// BUILD 68.7.6：《锈潮 RUSTTIDE》运行时缓存 Service Worker
 // 目标：首次访问后，同版本再次打开时静态资源直接走 CacheStorage（GLB/贴图/音频共 ~24MB 不再每次重下）。
 // 策略：
 //  · 页面导航（index.html）：network-first（保证新版本 index.html 立即可见），失败时回退缓存；
@@ -19,6 +19,14 @@ self.addEventListener('activate', (e) => {
     try { await self.clients.claim(); } catch (x) { }
   })());
 });
+
+function _mirrorUrl(url) {
+  try {
+    var p = url.pathname.replace(/^\/blacksite-ashharbor\//, '/').replace(/^\//, '');
+    if (!p) return '';
+    return 'https://cdn.jsdelivr.net/gh/xinpg233/blacksite-ashharbor@main/' + p + (url.search || '');
+  } catch (x) { return ''; }
+}
 
 function _isNavigation(req, url) {
   if (req.mode === 'navigate') return true;
@@ -77,6 +85,23 @@ self.addEventListener('fetch', (e) => {
         continue;
       }
       break;
+    }
+    // BUILD 68.7.6 hotfix 5：GitHub Pages 边缘 503 持续时改走 jsDelivr 镜像（JS/GLB/贴图/音频），成功即写回缓存
+    const st2 = res ? res.status : 0;
+    if (st2 === 0 || st2 === 503 || st2 === 502 || st2 === 504 || st2 === 429) {
+      const m = _mirrorUrl(url);
+      if (m) {
+        for (let j = 0; j < 2; j++) {
+          try {
+            const mr = await fetch(m + (m.indexOf('?') >= 0 ? '&' : '?') + 'mirror=' + j, { mode: 'cors', credentials: 'omit' });
+            if (mr && mr.ok) {
+              try { const c = await caches.open(CACHE_NAME); await c.put(req, mr.clone()); } catch (x) { }
+              return mr;
+            }
+          } catch (x) { }
+          await new Promise(r => setTimeout(r, 300 * (j + 1)));
+        }
+      }
     }
     return res || Response.error();
   })());

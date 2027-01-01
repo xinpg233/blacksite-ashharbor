@@ -8,6 +8,9 @@ const V = '68.7.4';
 const FOG_COLOR = 0x748893;
 
 export async function buildAct1World(renderer, scene, opts = {}) {
+  const onProg = typeof opts.onProgress === 'function' ? opts.onProgress : () => {};
+  let _texDone = 0;
+  onProg({ stage: 'act1_textures', p: 0.04 });
   const layout = createLayout(opts.seed || '682026');
   const root = new THREE.Group(); root.name = 'ACT1_WORLD_ROOT'; scene.add(root);
   const resources = [];
@@ -26,7 +29,10 @@ export async function buildAct1World(renderer, scene, opts = {}) {
       t.wrapS = t.wrapT = THREE.RepeatWrapping;
       t.anisotropy = maxAniso; t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter; t.generateMipmaps = true;
       t.name = `act1:${name}:${kind}`;
-      reg('texture', t.name, t); resolve(t);
+      reg('texture', t.name, t);
+      _texDone++;
+      try { onProg({ stage: 'act1_textures', p: Math.min(0.60, 0.06 + _texDone * 0.017) }); } catch (e) { }
+      resolve(t);
     }, undefined, () => resolve(null));
   });
   const TEX = {};
@@ -44,6 +50,7 @@ export async function buildAct1World(renderer, scene, opts = {}) {
     const [d, n] = await Promise.all([loadTex(name, 'diff', true), norKind ? loadTex(name, norKind, false) : Promise.resolve(null)]);
     TEX[k] = { d, n };
   }));
+  onProg({ stage: 'act1_build', p: 0.64 });
 
   // ---------- 1. 共享材质（低饱和冷灰/锈铁/暗橄榄，全部复用旧贴图） ----------
   const materialDefs = {

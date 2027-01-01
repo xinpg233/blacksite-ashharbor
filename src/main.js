@@ -18,7 +18,7 @@ import { EnemySystem, ENEMY_TYPES, raycastWorld, raycastWorldHit, raySphere, col
 import { GameAudio } from 'app/audio';
 import { ACTIONS, TOUCH_ACT, TOUCH_HUD, DEFAULT_SETTINGS, DEFAULT_KEYS, ADS_WEAPONS, loadSettings, saveSettings, keyLabel, keyShort, bindAction, actionHasCode, adsModeFor, defaultTouchBtns, exportSettingsCode, exportSettingsJson, importSettingsText, getSettingsLoadInfo } from 'app/settings';
 import { WorldLifecycle } from './act1/world_lifecycle.js?v=68.7.4';
-import { buildAct1World } from './act1/act1_world.js?v=68.7.4';
+import { buildAct1World } from './act1/act1_world.js?v=68.7.6';
 import { applyEmberSeed } from './act1/ember_seed.js?v=68.7.4';
 import { pointInRect } from './act1/map_gen.js?v=68.7.4';
 import { createRunGraphRuntime, RUN_GRAPH_VERSION, RUN_MODIFIER_DEFS } from './act1/run_graph.js?v=68.7.4';
@@ -5434,7 +5434,7 @@ async function mountWorldMode(mode, opts = {}) {
     if (mode === 'legacy') built = await buildWorld(renderer, scene, buildOpts);
     else {
       act1SeedChoice = String(opts.seed || act1SeedChoice || '682026');
-      built = await buildAct1World(renderer, scene, { seed: act1SeedChoice, isMobile: IS_TOUCH, hdTex: settings.quality !== 'low' });
+      built = await buildAct1World(renderer, scene, { seed: act1SeedChoice, isMobile: IS_TOUCH, hdTex: settings.quality !== 'low', onProgress: buildOpts.onProgress });
     }
     return built;
   });
@@ -5456,8 +5456,43 @@ async function mountWorldMode(mode, opts = {}) {
   updateWorldModeUi();
   return world;
 }
+let _switchLoadingTick = 0, _switchLoadingT0 = 0, _switchStageText = '';
+function _switchLoadUpdate(p, text) {
+  try {
+    const bar = $('loadBar'), pctBig = $('loadPctBig'), txt = $('loadText');
+    const pct = Math.round(clamp(p, 0, 1) * 100);
+    if (bar) bar.style.width = pct + '%';
+    if (pctBig) pctBig.textContent = pct + '%';
+    if (text) _switchStageText = text;
+    if (txt) txt.textContent = _switchStageText + (window.__switchingWorld ? ` · ${((performance.now() - _switchLoadingT0) / 1000).toFixed(1)}s` : '');
+  } catch (e) { }
+}
+function _openSwitchLoading(target) {
+  window.__switchingWorld = true;
+  _switchLoadingT0 = performance.now();
+  try { finishOpening(); } catch (e) { }
+  const loadingEl = $('loading');
+  if (loadingEl) loadingEl.classList.remove('hidden');
+  const retryBtn = $('loadRetry'); if (retryBtn) retryBtn.style.display = 'none';
+  const pct = $('loadPct'); if (pct) pct.textContent = '';
+  _switchStageText = target === 'legacy' ? '正在切换至 67.9 旧港 · 风暴云层…' : '正在切换至第一幕 · 遗忘之港…';
+  _switchLoadUpdate(0.03, _switchStageText);
+  if (_switchLoadingTick) clearInterval(_switchLoadingTick);
+  _switchLoadingTick = setInterval(() => {
+    if (!window.__switchingWorld) return;
+    const txt = $('loadText');
+    if (txt) txt.textContent = _switchStageText + ` · ${((performance.now() - _switchLoadingT0) / 1000).toFixed(1)}s`;
+  }, 500);
+}
+function _closeSwitchLoading() {
+  window.__switchingWorld = false;
+  if (_switchLoadingTick) { clearInterval(_switchLoadingTick); _switchLoadingTick = 0; }
+  const loadingEl = $('loading'); if (loadingEl) loadingEl.classList.add('hidden');
+  const retryBtn = $('loadRetry'); if (retryBtn) retryBtn.style.display = 'none';
+}
 async function switchWorld(target) {
   if (target !== 'legacy' && target !== 'act1') return { ok: false, error: 'bad mode' };
+  if (window.__switchingWorld) return { ok: false, error: 'switching' };
   if (target === worldMode && world) return { ok: true, same: true, worldMode, stats: worldLifecycle.getStats() };
   const from = worldMode;
   if (gameState === 'playing' || gameState === 'paused' || gameState === 'dead' || gameState === 'levelup' || gameState === 'act1ui') {
@@ -5466,13 +5501,30 @@ async function switchWorld(target) {
   }
   const t0 = performance.now();
   resetShotColliderCache();
+  _openSwitchLoading(target);
+  const legacyStageNames = { sky: '正在载入风暴天空…', textures: '正在加载旧港地表与金属材质…', props: '正在部署旧港设施与植被…', props2: '正在生成检查站与收容设备…', map: '正在构建 67.9 旧港地形…' };
+  window.__switchProgressLog = [];
+  const onProg = (o) => {
+    const p = o && typeof o.p === 'number' ? o.p : 0;
+    try { window.__switchProgressLog.push({ ms: Math.round(performance.now() - t0), stage: o && o.stage, p: p }); } catch (e) { }
+    if (target === 'legacy') {
+      _switchLoadUpdate(0.04 + p * 0.90, legacyStageNames[o && o.stage] || '正在构建 67.9 旧港…');
+    } else {
+      _switchLoadUpdate(0.08 + Math.min(0.55, p * 0.55), '正在重建第一幕 · 遗忘之港…');
+    }
+  };
   try {
     if (world && act1Runtime) act1SeedChoice = String(act1Runtime.seed || act1SeedChoice);
     disposeAct1RunGraph('switchWorld'); resetRgPortal();
     if (worldLifecycle.active) worldLifecycle.disposeWorld();
     world = null; act1Runtime = null; window.__act1 = null; window.__act1Runtime = null; window.__act1Finished = false; window.__runGraphDebug = null; resetShotColliderCache();
     try { if (enemies) enemies.reset(); } catch (e) { }
-    await mountWorldMode(target, { seed: act1SeedChoice });
+    // 让加载页先绘制一帧再开始重构建，避免切换瞬间界面像卡死
+    await new Promise(r => requestAnimationFrame(() => setTimeout(r, 30)));
+    await mountWorldMode(target, { seed: act1SeedChoice, buildOpts: { isMobile: IS_TOUCH, hdTex: !IS_TOUCH || /[?&]hdtex=1/.test(location.search), onProgress: onProg } });
+    _switchLoadUpdate(1, target === 'legacy' ? '67.9 旧港已就绪' : '第一幕已就绪');
+    await new Promise(r => setTimeout(r, 120));
+    _closeSwitchLoading();
     const rec = { from, to: target, ok: true, ms: Math.round(performance.now() - t0), t: Date.now() };
     worldLifecycle.switches = worldLifecycle.switches || [];
     worldLifecycle.switches.push(rec);
@@ -5480,6 +5532,7 @@ async function switchWorld(target) {
     return { ok: true, ...rec, worldMode, stats: worldLifecycle.getStats() };
   } catch (e) {
     console.error('switchWorld failed', e);
+    _closeSwitchLoading();
     const rec = { from, to: target, ok: false, error: String(e && e.stack || e), ms: Math.round(performance.now() - t0), t: Date.now() };
     worldLifecycle.switches = worldLifecycle.switches || []; worldLifecycle.switches.push(rec); worldLifecycle._publish();
     updateWorldModeUi();
@@ -6283,7 +6336,7 @@ async function boot() {
         hdTex: !IS_TOUCH || /[?&]hdtex=1/.test(location.search),
         onProgress: (o) => {
           const p = o.p ?? 0;
-          const names = { sky: '正在渲染风暴云层…', textures: '正在加载地表与金属材质…', props: '正在部署港口设施…', props2: '正在构建检查站防线…', map: '正在生成封锁区地形…' };
+          const names = { sky: '正在渲染风暴云层…', textures: '正在加载地表与金属材质…', props: '正在部署港口设施…', props2: '正在构建检查站防线…', map: '正在生成封锁区地形…', act1_textures: '正在加载第一幕地表与金属材质…', act1_build: '正在生成第一幕街区与防线…' };
           setLoad(0.05 + p * 0.55, names[o.stage] || '正在构建场景…');
         },
       },

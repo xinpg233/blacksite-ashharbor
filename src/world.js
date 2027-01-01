@@ -254,56 +254,101 @@ function pushWetWaveUniforms(tex, rect) {
 const WET_FIELD_HALF = 104;
 function bakeWetField(wetTex, puddles) {
   if (!wetTex || !wetTex.image || !puddles || !puddles.length) return;
-  const S = wetTex.image.width, half = WET_FIELD_HALF, pxm = S / (half * 2);
-  const mk = () => { const c = document.createElement('canvas'); c.width = c.height = S; return c; };
+  const S = wetTex.image.width, half = WET_FIELD_HALF;
+  // BUILD 68.7.6 hotfix 5：遮罩改在 256² 低分辨率画布上模糊（Skia CPU 对 1024² 大路径 blur 极慢，旧港切换会卡 10s+），
+  // 再在 1024² 烘培循环里做双线性采样；视觉过渡等价，初始化耗时大幅下降。
+  const M = Math.min(S, 256), pxm = M / (half * 2);
+  const mk = () => { const c = document.createElement('canvas'); c.width = c.height = M; return c; };
   const coreCv = mk(), haloCv = mk();
   const cg = coreCv.getContext('2d'), hg = haloCv.getContext('2d');
-  cg.fillStyle = '#000'; cg.fillRect(0, 0, S, S); hg.fillStyle = '#000'; hg.fillRect(0, 0, S, S);
-  // 所有水坑合成单条 Path2D 一次性填充（nonzero 取并集），模糊滤镜只跑一次，启动开销远低于逐坑绘制
-  const corePath = new Path2D(), haloPath = new Path2D();
+  cg.fillStyle = '#000'; cg.fillRect(0, 0, M, M); hg.fillStyle = '#000'; hg.fillRect(0, 0, M, M);
+  // 所有水坑合成单条 Path2D 一次性填充（nonzero 取并集）。BUILD 68.7.6 hotfix 5c：
+  // 不再逐点塞 47k 个多边形顶点（Skia 软件栅格对超大 Path2D 取像素要 3~13s），改用 849 个旋转椭圆近似水坑轮廓，
+  // 配合多层 FBM 破边已经足够；256² 掩码取像素从数秒降到 ~0.15s。
+  const corePath = new Path2D(), haloPath = corePath;
   for (const p of puddles) {
-    const n = p.pts.length / 2;
-    for (let i = 0; i < n; i++) {
-      const u = p.pts[i * 2], v = p.pts[i * 2 + 1];
-      const wx = p.x + u * p.c - v * p.s, wz = p.z + u * p.s + v * p.c;
-      const px = (wx + half) * pxm, py = (wz + half) * pxm;
-      if (i === 0) { corePath.moveTo(px, py); haloPath.moveTo(px, py); } else { corePath.lineTo(px, py); haloPath.lineTo(px, py); }
-    }
-    corePath.closePath(); haloPath.closePath();
+    if (!isFinite(p.x) || !isFinite(p.z) || !isFinite(p.c) || !isFinite(p.s)) continue;
+    const px = (p.x + half) * pxm, py = (p.z + half) * pxm;
+    const rx = Math.max(0.6, p.w * 0.5 * pxm), ry = Math.max(0.6, p.d * 0.5 * pxm);
+    const rot = Math.atan2(p.s, p.c);
+    corePath.moveTo(px + rx * Math.cos(rot), py + rx * Math.sin(rot));
+    corePath.ellipse(px, py, rx, ry, rot, 0, 6.2831853);
+    corePath.closePath();
   }
-  cg.save(); cg.filter = `blur(${Math.max(0.8, pxm * 0.22)}px)`; cg.fillStyle = '#ffffff'; cg.fill(corePath); cg.restore();
-  hg.save(); hg.filter = `blur(${Math.max(2.4, pxm * 0.85)}px)`; hg.fillStyle = '#e8e8e8'; hg.fill(haloPath); hg.restore();
-  const core = cg.getImageData(0, 0, S, S).data, halo = hg.getImageData(0, 0, S, S).data;
-  const data = wetTex.image.data, T = Math.PI * 2;
-  for (let j = 0; j < S; j++) for (let i = 0; i < S; i++) {
-    const x = -half + (i + 0.5) / S * half * 2, z = -half + (j + 0.5) / S * half * 2;
-    const k = (j * S + i) * 4;
-    // 各向同性多层 FBM（不同频率旋转叠加，绝不单轴拉长）
-    const iso = (fx, fz, rot, oct, seed) => {
-      const cr = Math.cos(rot), sr = Math.sin(rot); let acc = 0, amp = 0.55, f = 1, nrm = 0;
-      for (let o = 0; o < oct; o++) {
-        const px = (x * cr - z * sr) * fx * f + seed + o * 7.3, pz = (x * sr + z * cr) * fz * f + seed * 1.7 - o * 4.1;
-        const ix = Math.floor(px), iz = Math.floor(pz), ux = px - ix, uz = pz - iz; const sx = ux * ux * (3 - 2 * ux), sz = uz * uz * (3 - 2 * uz);
-        const hh = (a, b) => { let h = Math.imul(a, 374761393) + Math.imul(b, 668265263) + Math.imul((seed * 131 + o * 17) | 0, 1442695041); h = Math.imul(h ^ (h >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; };
-        const a = hh(ix, iz), b = hh(ix + 1, iz), c = hh(ix, iz + 1), d = hh(ix + 1, iz + 1);
-        acc += (a + (b - a) * sx + (c - a) * sz + (a - b - c + d) * sx * sz) * amp; nrm += amp; amp *= 0.5; f *= 2.07;
+  cg.fillStyle = '#ffffff'; cg.fill(corePath);
+  hg.fillStyle = '#e8e8e8'; hg.fill(haloPath);
+  const coreRaw = cg.getImageData(0, 0, M, M).data, haloRaw = hg.getImageData(0, 0, M, M).data;
+  const _chan = (d) => { const a = new Float32Array(M * M); for (let i = 0; i < a.length; i++) a[i] = d[i * 4] / 255; return a; };
+  // 分两趟就地盒式模糊（先水平写入临时数组，再垂直写回）
+  function blurMask(arr, r, passes) {
+    if (r <= 0) return arr;
+    let tmp = new Float32Array(M * M); const win = r * 2 + 1;
+    for (let p = 0; p < passes; p++) {
+      for (let y = 0; y < M; y++) {
+        const row = y * M; let sum = 0;
+        for (let x = -r; x <= r; x++) sum += arr[row + Math.min(M - 1, Math.max(0, x))];
+        for (let x = 0; x < M; x++) {
+          tmp[row + x] = sum / win;
+          sum += arr[row + Math.min(M - 1, x + r + 1)] - arr[row + Math.max(0, x - r)];
+        }
       }
-      return acc / nrm;
-    };
-    const n1 = iso(0.030, 0.030, 0.35, 4, 3.1);
-    const n2 = iso(0.085, 0.085, 1.15, 3, 9.7);
-    const n3 = iso(0.230, 0.230, 2.05, 2, 17.3);
-    const isoN = n1 * 0.55 + n2 * 0.31 + n3 * 0.14;
-    const base = data[k] / 255;
-    const cMask = core[k] / 255, hMask = halo[k] / 255;
-    // 三层：底噪干/微潮；halo 二级薄水膜（宽过渡带）；core 主积水（各向同性噪声破边）
-    const edgeBreak = 0.90 + (isoN - 0.5) * 0.34;
-    let v = Math.max(base * 0.54, hMask * 0.68 * (0.84 + 0.24 * n2), cMask * edgeBreak);
-    v += (isoN - 0.5) * 0.07 + (n3 - 0.5) * 0.025;
-    v = Math.max(0, Math.min(1, v));
-    data[k] = Math.round(v * 255);
-    data[k + 1] = Math.round(Math.max(0, Math.min(1, n3)) * 255);
-    data[k + 2] = Math.round(Math.max(0, Math.min(1, n2)) * 255);
+      for (let x = 0; x < M; x++) {
+        let sum = 0;
+        for (let y = -r; y <= r; y++) sum += tmp[Math.min(M - 1, Math.max(0, y)) * M + x];
+        for (let y = 0; y < M; y++) {
+          arr[y * M + x] = sum / win;
+          sum += tmp[Math.min(M - 1, y + r + 1) * M + x] - tmp[Math.max(0, y - r) * M + x];
+        }
+      }
+    }
+    return arr;
+  }
+  const core = blurMask(_chan(coreRaw), 1, 1);
+  const halo = blurMask(_chan(haloRaw), 2, 2);
+  const data = wetTex.image.data;
+  const ms = M / S;
+  for (let j = 0; j < S; j++) {
+    const fy = (j + 0.5) * ms - 0.5;
+    let y0 = Math.floor(fy); const ty = fy - y0; if (y0 < 0) y0 = 0; else if (y0 > M - 1) y0 = M - 1;
+    const y1 = y0 < M - 1 ? y0 + 1 : y0;
+    const row0 = y0 * M, row1 = y1 * M;
+    for (let i = 0; i < S; i++) {
+      const fx = (i + 0.5) * ms - 0.5;
+      let x0 = Math.floor(fx); const tx = fx - x0; if (x0 < 0) x0 = 0; else if (x0 > M - 1) x0 = M - 1;
+      const x1 = x0 < M - 1 ? x0 + 1 : x0;
+      const k00 = row0 + x0, k10 = row0 + x1, k01 = row1 + x0, k11 = row1 + x1;
+      const cx = core[k00] + (core[k10] - core[k00]) * tx;
+      const cMask = cx + ((core[k01] + (core[k11] - core[k01]) * tx) - cx) * ty;
+      const hx = halo[k00] + (halo[k10] - halo[k00]) * tx;
+      const hMask = hx + ((halo[k01] + (halo[k11] - halo[k01]) * tx) - hx) * ty;
+      const x = -half + (i + 0.5) / S * half * 2, z = -half + (j + 0.5) / S * half * 2;
+      const k = (j * S + i) * 4;
+      // 各向同性多层 FBM（不同频率旋转叠加，绝不单轴拉长）
+      const iso = (fx2, fz2, rot, oct, seed) => {
+        const cr = Math.cos(rot), sr = Math.sin(rot); let acc = 0, amp = 0.55, f = 1, nrm = 0;
+        for (let o = 0; o < oct; o++) {
+          const px = (x * cr - z * sr) * fx2 * f + seed + o * 7.3, pz = (x * sr + z * cr) * fz2 * f + seed * 1.7 - o * 4.1;
+          const ix = Math.floor(px), iz = Math.floor(pz), ux = px - ix, uz = pz - iz; const sx = ux * ux * (3 - 2 * ux), sz = uz * uz * (3 - 2 * uz);
+          const hh = (a, b) => { let h = Math.imul(a, 374761393) + Math.imul(b, 668265263) + Math.imul((seed * 131 + o * 17) | 0, 1442695041); h = Math.imul(h ^ (h >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; };
+          const a = hh(ix, iz), b = hh(ix + 1, iz), c = hh(ix, iz + 1), d = hh(ix + 1, iz + 1);
+          acc += (a + (b - a) * sx + (c - a) * sz + (a - b - c + d) * sx * sz) * amp; nrm += amp; amp *= 0.5; f *= 2.07;
+        }
+        return acc / nrm;
+      };
+      const n1 = iso(0.030, 0.030, 0.35, 4, 3.1);
+      const n2 = iso(0.085, 0.085, 1.15, 3, 9.7);
+      const n3 = iso(0.230, 0.230, 2.05, 2, 17.3);
+      const isoN = n1 * 0.55 + n2 * 0.31 + n3 * 0.14;
+      const base = data[k] / 255;
+      // 三层：底噪干/微潮；halo 二级薄水膜（宽过渡带）；core 主积水（各向同性噪声破边）
+      const edgeBreak = 0.90 + (isoN - 0.5) * 0.34;
+      let v = Math.max(base * 0.54, hMask * 0.68 * (0.84 + 0.24 * n2), cMask * edgeBreak);
+      v += (isoN - 0.5) * 0.07 + (n3 - 0.5) * 0.025;
+      v = Math.max(0, Math.min(1, v));
+      data[k] = Math.round(v * 255);
+      data[k + 1] = Math.round(Math.max(0, Math.min(1, n3)) * 255);
+      data[k + 2] = Math.round(Math.max(0, Math.min(1, n2)) * 255);
+    }
   }
   wetTex.needsUpdate = true;
   try { wetTex.userData.baked = (wetTex.userData.baked || 0) + 1; wetTex.userData.puddles = puddles.length; } catch (e) {}
@@ -478,17 +523,18 @@ function injectWetGround(mat, wetTex) {
 function bakeIndoorMask(wetTex, roofs) {
   if (!wetTex || !wetTex.image || !wetTex.image.data) return;
   const S = wetTex.image.width, half = WET_FIELD_HALF, data = wetTex.image.data;
-  const c = document.createElement('canvas'); c.width = c.height = S; const g = c.getContext('2d');
-  g.fillStyle = '#ffffff'; g.fillRect(0, 0, S, S); g.fillStyle = '#000000';
+  // BUILD 68.7.6 hotfix 5：直接栅格化矩形到字节掩码，省掉 1024² canvas 填充 + getImageData
+  const mask = new Uint8Array(S * S); mask.fill(255);
   for (const r of (roofs || [])) {
     const x0 = Math.max(-half, r.x0), x1 = Math.min(half, r.x1), z0 = Math.max(-half, r.z0), z1 = Math.min(half, r.z1);
     if (x1 <= x0 || z1 <= z0) continue;
     const px0 = (x0 + half) / (half * 2) * S, px1 = (x1 + half) / (half * 2) * S;
     const pz0 = (z0 + half) / (half * 2) * S, pz1 = (z1 + half) / (half * 2) * S;
-    g.fillRect(Math.floor(px0), Math.floor(pz0), Math.ceil(px1 - px0), Math.ceil(pz1 - pz0));
+    const ix0 = Math.max(0, Math.floor(px0)), ix1 = Math.min(S, Math.ceil(px1));
+    const iz0 = Math.max(0, Math.floor(pz0)), iz1 = Math.min(S, Math.ceil(pz1));
+    for (let y = iz0; y < iz1; y++) { const row = y * S; for (let x = ix0; x < ix1; x++) mask[row + x] = 0; }
   }
-  const src = g.getImageData(0, 0, S, S).data;
-  for (let i = 0; i < S * S; i++) data[i * 4 + 2] = src[i * 4];
+  for (let i = 0; i < S * S; i++) data[i * 4 + 2] = mask[i];
   wetTex.needsUpdate = true;
   try { wetTex.userData.indoorMask = (roofs || []).length; } catch (e) {}
 }

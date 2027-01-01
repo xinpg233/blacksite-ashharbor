@@ -1066,6 +1066,58 @@ body.touch #act1BossName{font-size:11px;letter-spacing:1.2px} body.touch #act1Bo
   };
 })();
 </script>
+<script>
+// BUILD 68.7.6 hotfix 2：GitHub Pages 偶发 503/卡住时，THREE.TextureLoader 创建的 <img> 自动带缓存破坏重试 3 次，避免卡死在 2% 场景贴图加载
+(function(){
+  try {
+    if (document.__rtImgRetry) return; document.__rtImgRetry = 1;
+    var orig = document.createElementNS ? document.createElementNS.bind(document) : null; if (!orig) return;
+    var proto = Object.getOwnPropertyDescriptor(HTMLImageElement.prototype, 'src'); if (!proto || !proto.set) return;
+    document.createElementNS = function(ns, name){
+      var el = orig(ns, name);
+      try {
+        if (String(name || '').toLowerCase() !== 'img') return el;
+        var st = { tries: 0, timer: null, last: '', busy: false };
+        function clear(){ if (st.timer) { clearTimeout(st.timer); st.timer = null; } }
+        function arm(){
+          clear();
+          if (!st.last || st.tries >= 3) return;
+          st.timer = setTimeout(function(){
+            // 超时仍没加载完：中止旧请求并换 URL 重试
+            if (!el.complete || (!el.naturalWidth && st.last.indexOf('data:') !== 0)) { st.busy = false; retry(); }
+          }, 9000);
+        }
+        function retry(){
+          clear();
+          if (st.busy) return; st.busy = true;
+          if (st.tries >= 3) {
+            // 重试用尽：让 three 的 error 回调走降级（贴图置空）而不是永远挂起
+            try { proto.set.call(el, 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw=='); } catch(e){}
+            return;
+          }
+          st.tries++;
+          var base = st.last.replace(/([?&])rtimg=\d+/g, '').replace(/[?&]$/, '');
+          var u = (base + (base.indexOf('?') >= 0 ? '&' : '?') + 'rtimg=' + st.tries + '_' + Date.now());
+          arm();
+          try { proto.set.call(el, u); } catch(e){}
+        }
+        el.addEventListener('error', function(ev){
+          if (st.busy) return;
+          if (st.tries < 3) { ev.stopImmediatePropagation(); ev.preventDefault(); st.tries++; var base = st.last.replace(/([?&])rtimg=\d+/g, '').replace(/[?&]$/, ''); var u = base + (base.indexOf('?') >= 0 ? '&' : '?') + 'rtimg=' + st.tries + '_' + Date.now(); arm(); try { proto.set.call(el, u); } catch(e){} }
+          else clear();
+        }, true);
+        el.addEventListener('load', function(){ if (st.last && el.naturalWidth > 0) { st.tries = 99; clear(); } }, true);
+        Object.defineProperty(el, 'src', {
+          configurable: true, enumerable: false,
+          get: function(){ return proto.get.call(el); },
+          set: function(v){ st.last = String(v); st.tries = 0; st.busy = false; st.timer && clearTimeout(st.timer); st.timer = null; arm(); proto.set.call(el, v); }
+        });
+      } catch(e) {}
+      return el;
+    };
+  } catch(e) {}
+})();
+</script>
 <script type="importmap">{"imports":{"three":"./vendor/three.module.js?v=68.7.4","three/addons/":"./vendor/jsm/","three/addons/loaders/GLTFLoader.js":"./vendor/jsm/loaders/GLTFLoader.js?v=68.7.4","three/addons/loaders/RGBELoader.js":"./vendor/jsm/loaders/RGBELoader.js?v=68.7.4","three/addons/postprocessing/EffectComposer.js":"./vendor/jsm/postprocessing/EffectComposer.js?v=68.7.4","three/addons/postprocessing/RenderPass.js":"./vendor/jsm/postprocessing/RenderPass.js?v=68.7.4","three/addons/postprocessing/UnrealBloomPass.js":"./vendor/jsm/postprocessing/UnrealBloomPass.js?v=68.7.4","three/addons/postprocessing/OutputPass.js":"./vendor/jsm/postprocessing/OutputPass.js?v=68.7.4","app/world":"./src/world.js?v=68.7.4","app/weapons":"./src/weapons.js?v=68.7.5","app/player":"./src/player.js?v=68.7.5","app/enemies":"./src/enemies.js?v=68.7.4","app/audio":"./src/audio.js?v=68.7.4","app/settings":"./src/settings.js?v=68.7.4","addons/postprocessing/MaskPass.js":"./vendor/jsm/postprocessing/MaskPass.js?v=68.7.4","addons/postprocessing/Pass.js":"./vendor/jsm/postprocessing/Pass.js?v=68.7.4","addons/postprocessing/ShaderPass.js":"./vendor/jsm/postprocessing/ShaderPass.js?v=68.7.4","addons/shaders/CopyShader.js":"./vendor/jsm/shaders/CopyShader.js?v=68.7.4","addons/shaders/LuminosityHighPassShader.js":"./vendor/jsm/shaders/LuminosityHighPassShader.js?v=68.7.4","addons/shaders/OutputShader.js":"./vendor/jsm/shaders/OutputShader.js?v=68.7.4","addons/utils/BufferGeometryUtils.js":"./vendor/jsm/utils/BufferGeometryUtils.js?v=68.7.4","addons/utils/SkeletonUtils.js":"./vendor/jsm/utils/SkeletonUtils.js?v=68.7.4","three/addons/postprocessing/ShaderPass.js":"./vendor/jsm/postprocessing/ShaderPass.js?v=68.7.4","three/addons/postprocessing/MaskPass.js":"./vendor/jsm/postprocessing/MaskPass.js?v=68.7.4","three/addons/postprocessing/Pass.js":"./vendor/jsm/postprocessing/Pass.js?v=68.7.4","three/addons/shaders/CopyShader.js":"./vendor/jsm/shaders/CopyShader.js?v=68.7.4","three/addons/shaders/LuminosityHighPassShader.js":"./vendor/jsm/shaders/LuminosityHighPassShader.js?v=68.7.4","three/addons/shaders/OutputShader.js":"./vendor/jsm/shaders/OutputShader.js?v=68.7.4","three/addons/utils/BufferGeometryUtils.js":"./vendor/jsm/utils/BufferGeometryUtils.js?v=68.7.4","three/addons/utils/SkeletonUtils.js":"./vendor/jsm/utils/SkeletonUtils.js?v=68.7.4"}}</script>
 <!-- BUILD 68.7.6 hotfix: keep main.js query on already-warmed 68.7.5 URL so returning players hit local SW/HTTP cache instead of cold-fetching a new URL on GitHub Pages -->
 </head>

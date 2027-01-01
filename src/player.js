@@ -486,7 +486,7 @@ export class PlayerModel {
     const gl = new GLTFLoader();
     // BUILD 68.7.4：优先消费 boot() 并行预取的 GLB ArrayBuffer，避免逐文件串行下载；预取失败自动回退 loadAsync
     const _loadGLBFile = async (file) => {
-      const url = './assets/models/weapons/' + file + '?v=68.7.4';
+      const url = './assets/models/weapons/' + file + '?v=68.7.5';
       const pf = prefetch && prefetch.get ? prefetch.get(url) : null;
       if (pf) {
         try { const buf = await pf; if (buf) return await gl.parseAsync(buf.slice(0), './assets/models/weapons/'); }

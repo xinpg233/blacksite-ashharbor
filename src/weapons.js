@@ -774,7 +774,7 @@ export class WeaponView {
     // BUILD 68.7.4：boot() 已在加载一开始并行 fetch 所有枪模/瞄具 GLB；这里直接 parseAsync 已到手的 ArrayBuffer，
     // 避免 7 个 GLB 依 WEAPON_ORDER 串行等网络；预取失败/未命中自动回退 GLTFLoader.loadAsync
     const _loadGLBFile = async (file) => {
-      const url = './assets/models/weapons/' + file + '?v=68.7.4';
+      const url = './assets/models/weapons/' + file + '?v=68.7.5';
       const pf = prefetch && prefetch.get ? prefetch.get(url) : null;
       if (pf) {
         try { const buf = await pf; if (buf) return await gl.parseAsync(buf.slice(0), './assets/models/weapons/'); }

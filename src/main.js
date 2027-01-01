@@ -1708,7 +1708,7 @@ function currentStats() { return moddedStats(combat.weaponId); }
 function currentAmmo() { return combat.ammo[combat.weaponId]; }
 
 // ============================================================
-//  BUILD 68.7.4 · 枪械负重与配装底座
+//  BUILD 68.7.5 · 枪械负重与配装底座
 //  · K-50：固定随身手枪，0 负重 / Act1 无限备弹 / 不可卸下（loadout 始终包含 k50）
 //  · 其余武器共用 15 点负重上限；整备/军械柜显示 X / 15，超重拦截并提示
 //  · 仅在 Act1 启用配装背包；?mode=legacy 维持旧逻辑（owned 全可用）
@@ -1802,7 +1802,7 @@ function publishLoadoutDebug() {
     current: combat.weaponId === id, fixedSidearm: id === FIXED_SIDEARM_ID, removable: id !== FIXED_SIDEARM_ID,
   }));
   window.__loadoutDebug = {
-    version: '68.7.4', rule: 'K-50 fixed sidearm: 0 weight / Act1 infinite reserve / cannot unequip; others share 15 cap',
+    version: '68.7.5', rule: 'K-50 fixed sidearm: 0 weight / Act1 infinite reserve / cannot unequip; others share 15 cap',
     active: enabled, limit: LOADOUT_WEIGHT_LIMIT, weight, display: `${weight} / ${LOADOUT_WEIGHT_LIMIT}`, overweight: weight > LOADOUT_WEIGHT_LIMIT,
     carried: ids, entries,
     k50: { weight: 0, fixed: true, removable: false, alwaysCarried: ids.includes(FIXED_SIDEARM_ID), infiniteReserve: enabled ? kInf : false, reserve: kAmmo ? (kAmmo.reserve === Infinity ? 'inf' : kAmmo.reserve) : null, mag: kAmmo ? kAmmo.mag : null, inLoadout: ids.includes(FIXED_SIDEARM_ID) },
@@ -3179,7 +3179,7 @@ function killEntity(e, isHead = false, opts = {}) {
   if (gameState === 'playing') showKillEmblem(streak, !!isHead);
   // v46：每波最后一个敌人被击倒 → 官方 5th/6th 五杀确认音（降半八度，kill_5，与连杀数无关）；
   // 非清波的 1~4 杀 → 原版 1~4 杀确认音（降半八度）；非清波的 5 连杀及以后 → kill_5_hi（与 4 杀同配器，整体高一个半音）。
-  // BUILD 68.7.4：Act1 每波/遭遇区最后一个敌人也触发清场五杀音（此前只判断 legacy waveState==='active'，导致 Act1 清场无声）
+  // BUILD 68.7.5：Act1 每波/遭遇区最后一个敌人也触发清场五杀音（此前只判断 legacy waveState==='active'，导致 Act1 清场无声）
   let waveLast = false, act1ClearKey = null;
   if (gameState === 'playing') {
     if (combat.waveState === 'active') {
@@ -4340,7 +4340,7 @@ window.addEventListener('keydown', (e) => {
 // 在 actionPressed 处理中触发：放在 updatePlaying 里
 function checkArmoryKey() { if (actionPressed('armory') && gameState === 'playing') { if (!editingLayout) tryOpenArmory('action'); } if (actionPressed('pause') && gameState === 'playing') { openPause(); } }
 
-// BUILD 68.7.4：竖屏提醒 —— 开场前（加载/菜单/开场播片）及竖屏游戏时均可用；紧凑横幅不铺满、不拦截底层操作，可点「知道了」关闭
+// BUILD 68.7.5：竖屏提醒 —— 开场前（加载/菜单/开场播片）及竖屏游戏时均可用；紧凑横幅不铺满、不拦截底层操作，可点「知道了」关闭
 let rotateHintDismissed = false;
 function checkRotateHint() {
   const hint = $('rotateHint'); if (!hint) return;
@@ -4389,7 +4389,7 @@ function resetRun() {
     combat.weaponId = 'mp9';
     combat.owned = { k50: true, mp9: true, m890: false, vx47: false, ax338: false, aa12: false };
     combat.levels = { k50: 1, mp9: 1, m890: 1, vx47: 1, ax338: 1, aa12: 1 };
-    // BUILD 68.7.4：K-50 固定随身（0 负重）+ MP-9 初始主武器（3 / 15）；其余武器靠局内解锁并受 15 点负重上限约束
+    // BUILD 68.7.5：K-50 固定随身（0 负重）+ MP-9 初始主武器（3 / 15）；其余武器靠局内解锁并受 15 点负重上限约束
     combat.loadout = [FIXED_SIDEARM_ID, 'mp9'];
   } else {
     combat.weaponId = saved.weaponId || 'k50';
@@ -4628,7 +4628,7 @@ function _setAct1Modal(kind, title, sub, html, closable) {
   const box = $('act1Modal'), body = $('act1ModalBody'), tt = $('act1ModalTitle'), ss = $('act1ModalSub'), kk = $('act1ModalKicker'), cl = $('act1ModalClose');
   if (!box || !body) return false;
   if (act1Runtime) act1Runtime.modal = Object.assign(act1Runtime.modal || {}, { kind, closable: !!closable });
-  if (kk) kk.textContent = 'BUILD 68.7.4 // ' + (kind === 'rogue' ? 'ROGUE PERK' : 'FIELD STATION');
+  if (kk) kk.textContent = 'BUILD 68.7.5 // ' + (kind === 'rogue' ? 'ROGUE PERK' : 'FIELD STATION');
   if (tt) tt.textContent = title || '';
   if (ss) ss.textContent = sub || '';
   body.innerHTML = html || '';
@@ -4906,7 +4906,7 @@ function chooseRunGraphDoor(side, via = 'gate') {
   return true;
 }
 // BUILD 68.5：双门选择严格贴合各自门前区域（中线 ±0.95m 为缓冲带，绝不跨区误锁右门）
-// BUILD 68.7.4：玩家面向 +Z 时屏幕左＝世界 +X（蚀锈号·搁浅游轮），屏幕右＝世界 -X（废弃港务办公区）
+// BUILD 68.7.5：玩家面向 +Z 时屏幕左＝世界 +X（蚀锈号·搁浅游轮），屏幕右＝世界 -X（废弃港务办公区）
 function act1DoorSideAt(x, z, forInteract = false) {
   const z0 = forInteract ? 315.6 : 317.3, z1 = forInteract ? 321.9 : 321.2;
   if (z < z0 || z > z1) return null;
@@ -4994,7 +4994,7 @@ function updateAct1(dt) {
     // BUILD 68.5：清完大遭遇，重置连杀音效计数/音高与连杀徽章
     combat.roundKills = 0; hideKillEmblem();
     if (enc.state === 'cleared') return;
-    // BUILD 68.7.4：清场/五杀音补回兜底 —— 若最后一杀未经 killEntity 置位（或异常中断），清场时补播一次；已播过则不重复
+    // BUILD 68.7.5：清场/五杀音补回兜底 —— 若最后一杀未经 killEntity 置位（或异常中断），清场时补播一次；已播过则不重复
     {
       const finalKey = 'enc:' + enc.id + ':' + enc.waveIndex;
       if (enc.waveIndex === enc.waveCount - 1 && combat.act1WaveClearCue !== finalKey) {
@@ -5047,7 +5047,7 @@ function updateAct1(dt) {
       let sx, sz;
       if (entry.at && Number.isFinite(entry.at.x) && Number.isFinite(entry.at.z)) { sx = entry.at.x; sz = entry.at.z; }
       else {
-        // BUILD 68.7.4：刷怪分散选择 —— 确定性采样一批候选，优先远离玩家且与同波已选点位拉开间距（不扎堆门口/同一侧）
+        // BUILD 68.7.5：刷怪分散选择 —— 确定性采样一批候选，优先远离玩家且与同波已选点位拉开间距（不扎堆门口/同一侧）
         let p = null;
         const nPts = pts.length;
         if (nPts > 0) {
@@ -5099,7 +5099,7 @@ function updateAct1(dt) {
       enc.enemyList.push(e); enc.waveList.push(e);
     }
     enc.spawned += entries.length; enc.remainingToSpawn = 0; enc.state = 'active';
-    // BUILD 68.7.4：记录本波实际落点分布 / 对象池饱和跳过数，供精简自检
+    // BUILD 68.7.5：记录本波实际落点分布 / 对象池饱和跳过数，供精简自检
     {
       const posList = enc.waveList.map(e => ({ x: +e.x.toFixed(2), z: +e.z.toFixed(2), type: e.type }));
       let minPair = Infinity;
@@ -5188,7 +5188,7 @@ function updateAct1(dt) {
   if (meta.clearedEncounters['enc_boss'] && world.isGateOpen('gate_north')) {
     if (pointInRect(player.x, player.z, meta.finish, 0) && !rt.finished) {
       rt.finished = true; rt.finishedAt = +combat.clock.toFixed(2); window.__act1Finished = true;
-      showBanner('第一幕主链完成 · <em>遗忘之港</em>', '北部外闸门码头 · BUILD 68.7.4', 3.4);
+      showBanner('第一幕主链完成 · <em>遗忘之港</em>', '北部外闸门码头 · BUILD 68.7.5', 3.4);
       audio.mech('level'); addKillFeed('第一幕主链已打通 · <b>北部外闸门码头</b>', '');
     }
   }
@@ -5562,7 +5562,7 @@ function stepGame(dt, now) {
   updateFpsHud(dt);
   try { updateAct1Prompt(); } catch (e) { }
   // 渲染
-  // BUILD 68.7.4：加载页 / 主菜单 / 开场字幕均被不透明 DOM 覆盖，背后 3D 画面不可见；
+  // BUILD 68.7.5：加载页 / 主菜单 / 开场字幕均被不透明 DOM 覆盖，背后 3D 画面不可见；
   // 这两类状态跳过 3D 渲染，把 GPU/主线程让给加载与菜单期的后台管线预热（prewarmPipeline + 延迟预热）。
   if (!window.__skipRender && gameState !== 'loading' && gameState !== 'menu') render(now || performance.now());
   updateHUD(dt);
@@ -5787,7 +5787,7 @@ function startOpening() {
 //  · 避免首次切枪、首次开无人机、首次 8× 开镜现场编译 shader / 首建材质
 // ============================================================
 async function prewarmPipeline(setLoad, audioReady, _opts = {}) {
-  // BUILD 68.7.4：加载页只做「首把随身枪 K-50 + 无人机池 + 必需渲染状态」的关键预热；
+  // BUILD 68.7.5：加载页只做「首把随身枪 K-50 + 无人机池 + 必需渲染状态」的关键预热；
   // 其余 5 把枪 / 场景广角扫视 / 狙击镜通道 交给菜单/开场期间的后台延迟预热（runDeferredPrewarm），
   // 把原来 30s+ 的阻塞预热移出加载页。_opts 可传 { guns, sweep, scope } 控制本阶段范围。
   const _pwOpts = _opts || {};
@@ -5852,7 +5852,7 @@ async function prewarmPipeline(setLoad, audioReady, _opts = {}) {
   const renderPaths = () => {
     const full = _prewarmFirstGun; _prewarmFirstGun = false;
     if (full) {
-      // BUILD 68.7.4：移除全场景 renderer.compile（会强制编译所有隐藏/视锥外材质，耗时数秒）；由实际 render + 后台预热覆盖
+      // BUILD 68.7.5：移除全场景 renderer.compile（会强制编译所有隐藏/视锥外材质，耗时数秒）；由实际 render + 后台预热覆盖
       _pm('beforeFullRender'); try { render(performance.now()); } catch (e) { console.warn('prewarm render fail', e); } _pm('afterFullRender');
     }
     // 直出屏幕路径（低画质/开镜叠加用的 null render target 编码+色调映射变体）；其余枪仅此一遍即可上传 VBO/贴图/材质程序
@@ -5909,7 +5909,7 @@ async function prewarmPipeline(setLoad, audioReady, _opts = {}) {
         }
         if (_dm) {
           const _wasFirst = _prewarmFirstGun; _prewarmFirstGun = false;
-          // BUILD 68.7.4：同上，首枪完整 render() 会按可见对象懒编译必需程序
+          // BUILD 68.7.5：同上，首枪完整 render() 会按可见对象懒编译必需程序
           try { render(performance.now()); } catch (e) { console.warn('prewarm mag render fail', id, e); }
           _prewarmMags.rendered.push(id); playerModel.prewarmDroppedMagsHide(id);
         } else {
@@ -5998,7 +5998,7 @@ async function prewarmPipeline(setLoad, audioReady, _opts = {}) {
 }
 
 // ============================================================
-//  BUILD 68.7.4：后台延迟预热（菜单 / 开场字幕期间）
+//  BUILD 68.7.5：后台延迟预热（菜单 / 开场字幕期间）
 //  每个步骤都是「独立的同步块」：进入前游戏处于干净 menu 状态，块内临时改相机/枪/分辨率，
 //  块尾在让出主线程前完整还原（隐藏全部枪/手臂/无人机、恢复像素比/相机/player/gameState）。
 //  这样用户中途点「开始部署」时，下一块入口检测到 gameState !== 'menu' 直接停止，不会污染对局状态。
@@ -6052,7 +6052,7 @@ function _deferredWarmGun(id) {
     camera.layers.enable(2);
     try { playerModel.root.traverse(o => { if (o.isMesh) { restoreCull.push([o, o.frustumCulled]); o.frustumCulled = false; } }); } catch (e) { }
     if (_isFirst) {
-      // BUILD 68.7.4：首把枪（K-50）的完整 render() 是唯一一次全场景+后处理管线编译；
+      // BUILD 68.7.5：首把枪（K-50）的完整 render() 是唯一一次全场景+后处理管线编译；
       // 与旧加载页预热一致，先把 3 架无人机/探照灯、粒子池、植被单元与分划板画布摆到镜头前，确保这些状态一并编译，
       // 用完在本块 finally 里全部还原，不污染菜单/对局。
       for (const d of dronePool) {
@@ -6212,7 +6212,7 @@ function runDeferredPrewarm() {
 }
 
 // ============================================================
-//  BUILD 68.7.4：加载提速 —— GLB 并行预取表
+//  BUILD 68.7.5：加载提速 —— GLB 并行预取表
 //  boot() 一开始就把本局首屏需要的枪模/瞄具/手臂/敌人 GLB 全部并发 fetch 成 ArrayBuffer，
 //  与 mountWorldMode（地形/材质/道具构建）重叠；后续 GLTFLoader.parseAsync 直接解析内存数据，不再串行等网络。
 // ============================================================
@@ -6229,14 +6229,16 @@ function prefetchGLB(url) {
 function startGLBPrefetch() {
   try {
     const urls = [];
-    const v = '68.7.4';
+    // BUILD 68.7.5：枪模/瞄具/手臂 GLB 已做共享贴图去重（URL 必须换新版本号）；敌人 GLB 未改，继续用 68.7.4 命中旧缓存
+    const vWeapon = '68.7.5';
+    const vEnemy = '68.7.4';
     for (const id of WEAPON_ORDER) {
       const d = WEAPONS[id]; if (!d) continue;
-      if (d.file) urls.push('./assets/models/weapons/' + d.file + '?v=' + v);
-      if (d.optic) urls.push('./assets/models/weapons/' + d.optic + '?v=' + v);
+      if (d.file) urls.push('./assets/models/weapons/' + d.file + '?v=' + vWeapon);
+      if (d.optic) urls.push('./assets/models/weapons/' + d.optic + '?v=' + vWeapon);
     }
-    urls.push('./assets/models/weapons/fp_arms.glb?v=' + v);
-    for (const t of Object.keys(ENEMY_TYPES)) { const d = ENEMY_TYPES[t]; if (d && d.file) urls.push('./assets/models/enemies/' + d.file + '?v=' + v); }
+    urls.push('./assets/models/weapons/fp_arms.glb?v=' + vWeapon);
+    for (const t of Object.keys(ENEMY_TYPES)) { const d = ENEMY_TYPES[t]; if (d && d.file) urls.push('./assets/models/enemies/' + d.file + '?v=' + vEnemy); }
     for (const u of new Set(urls)) prefetchGLB(u);
   } catch (e) { console.warn('glb prefetch init failed', e); }
 }
@@ -6259,7 +6261,7 @@ async function boot() {
     // BUILD 67.9：音频加载链 = 4 路限流 fetch（5 次退避重试）→ AudioContext 建链 → 全量解码完成（枪声优先/3 次解码重试/枪声补抓）；加载页必须等它完成
     // 这样无论用户是否在加载中提前点屏，都不会出现「首次打开只有合成回退音、刷新一次才正常」的 ctx/buffers 竞态
     const audioReady = audio.load().then(async () => { try { await audio.unlock(); } catch (e) { } }).catch(() => { });
-    // BUILD 68.7.4：GLB 并行预取（枪模/瞄具/第一人称手臂/敌人），与场景构建 & 音频解码重叠下载
+    // BUILD 68.7.5：GLB 并行预取（枪模/瞄具/第一人称手臂/敌人），与场景构建 & 音频解码重叠下载
     startGLBPrefetch();
     // 世界（BUILD 68：默认第一幕；?mode=legacy 或主菜单开关可切回 BUILD 67.9 旧港，互斥驻留）
     await mountWorldMode(INITIAL_WORLD_MODE, {
@@ -6275,6 +6277,8 @@ async function boot() {
     });
     if (worldMode === 'act1') setLoad(0.60, '第一幕 · 遗忘之港场景就绪…');
     setLoad(0.64, '装配武器视图模型…');
+    // BUILD 68.7.5：枪模共享贴图（tex_shared）在 9 个 GLB 间复用 → 开启 Three 图片缓存，每张共享贴图只 fetch/解码一次
+    try { THREE.Cache.enabled = true; } catch (e) { }
     await weapons.load((p) => setLoad(0.64 + p * 0.13, '装配写实武器与瞄具…'), _GLB_PREFETCH);
     weapons.setEnvironment(scene.environment);
     setLoad(0.78, '部署第一人称手臂与写实枪械装配…');
@@ -6302,7 +6306,7 @@ async function boot() {
       setLoad(0.95, '快速启动模式 · 跳过重复预热…');
       window.__bootDegraded = 'retry-fastboot';
     } else {
-      // BUILD 68.7.4：加载页只做音效/无人机池等轻量关键准备，不再阻塞等待全枪管线渲染；
+      // BUILD 68.7.5：加载页只做音效/无人机池等轻量关键准备，不再阻塞等待全枪管线渲染；
       // 所有枪（含首把 K-50）、广角扫视、狙击镜通道都在菜单/开场期间后台完成（runDeferredPrewarm）
       try { await prewarmPipeline(setLoad, audioReady, { guns: [], sweep: false, scope: false, lowRes: false }); }
       catch (e) {
@@ -6327,13 +6331,13 @@ async function boot() {
     gotoMenu();
     if (params.get('autostart') === '1') { try { audio.unlock(); } catch (e) { } startGame(); }
     else if (params.get('skipintro') !== '1') { startOpening(); }
-    // BUILD 68.7.4：菜单/开场字幕（不透明 DOM）覆盖期间后台预热剩余 5 把枪 / 广角扫视 / 狙击镜通道；已直接进入对局则不启动
+    // BUILD 68.7.5：菜单/开场字幕（不透明 DOM）覆盖期间后台预热剩余 5 把枪 / 广角扫视 / 狙击镜通道；已直接进入对局则不启动
     if (gameState === 'menu' && !BOOT_RETRY) { try { runDeferredPrewarm(); } catch (e) { console.warn('deferred prewarm start fail', e); } }
     if (FREEZE) { try { stepGame(0.016, performance.now()); } catch (e) { console.error(e); } }
-    window.__build = 'BUILD 68.7.4'; window.__renderDebug = { ...(window.__renderDebug || {}), viewmodelLayer: 2, worldLayer: 0, depthClearBetween: true, viewmodelPostProcessed: false, viewmodelPostProcessedNote: 'viewmodel overlay after DoF/SSAO/SSR/grade (always sharp, never clips on walls)', build67: true, build675: true, build6775: true, build678: true, build679: true, build68: true, build681: true, build682: true, build683: true, build684: true, build685: true, build686: true, build687: true, build68Stage: '8.7.4 load-fast: glb-prefetch + skip-hidden-soldier + deferred-prewarm', orientationHint: 'portrait -> compact top banner, pointer-events:none, dismissible, shown from loading/menu/opening through play', gunAudioVer: 68, gyroInvertY: true, settingsSidebar: true, reloadScale: 1.15, reloadSnappier: true, gunClarity: 'presence-air-snap-v1' };
+    window.__build = 'BUILD 68.7.5'; window.__renderDebug = { ...(window.__renderDebug || {}), viewmodelLayer: 2, worldLayer: 0, depthClearBetween: true, viewmodelPostProcessed: false, viewmodelPostProcessedNote: 'viewmodel overlay after DoF/SSAO/SSR/grade (always sharp, never clips on walls)', build67: true, build675: true, build6775: true, build678: true, build679: true, build68: true, build681: true, build682: true, build683: true, build684: true, build685: true, build686: true, build687: true, build68Stage: '8.7.5 load-fast: glb-prefetch + skip-hidden-soldier + deferred-prewarm + shared-gun-textures', orientationHint: 'portrait -> compact top banner, pointer-events:none, dismissible, shown from loading/menu/opening through play', gunAudioVer: 68, gyroInvertY: true, settingsSidebar: true, reloadScale: 1.15, reloadSnappier: true, gunClarity: 'presence-air-snap-v1' };
     window.__audioProbe = () => audio.getProbeLevel();
     window.__ready = true;
-    // BUILD 68.7.4：首屏就绪 3.5s 后，把本次已加载同源资源列表交给 Service Worker 写入 CacheStorage
+    // BUILD 68.7.5：首屏就绪 3.5s 后，把本次已加载同源资源列表交给 Service Worker 写入 CacheStorage
     // （此时浏览器 HTTP 缓存仍在 max-age 内，force-cache 不会再走流量）；同版本下次打开全部直接命中缓存。
     try {
       setTimeout(() => {
@@ -6344,8 +6348,8 @@ async function boot() {
           if (!urls.length) return;
           window.__swWarmUrls = urls.length;
           navigator.serviceWorker.ready.then(reg => {
-            if (reg && reg.active) { reg.active.postMessage({ type: 'cache-urls', urls, version: '68.7.4' }); window.__swCacheMsg = 'sent:' + urls.length; }
-            else if (navigator.serviceWorker.controller) { navigator.serviceWorker.controller.postMessage({ type: 'cache-urls', urls, version: '68.7.4' }); window.__swCacheMsg = 'sent-controller:' + urls.length; }
+            if (reg && reg.active) { reg.active.postMessage({ type: 'cache-urls', urls, version: '68.7.5' }); window.__swCacheMsg = 'sent:' + urls.length; }
+            else if (navigator.serviceWorker.controller) { navigator.serviceWorker.controller.postMessage({ type: 'cache-urls', urls, version: '68.7.5' }); window.__swCacheMsg = 'sent-controller:' + urls.length; }
           }).catch(e => { window.__swCacheMsg = 'ready-error:' + (e && e.message || e); });
         } catch (e) { }
       }, 3500);

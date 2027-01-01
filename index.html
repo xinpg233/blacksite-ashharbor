@@ -1566,16 +1566,36 @@ body.touch #act1BossName{font-size:11px;letter-spacing:1.2px} body.touch #act1Bo
     var h = location.hostname;
     if (!(location.protocol === 'https:' || h === '127.0.0.1' || h === 'localhost')) return;
     window.__swState = 'registering';
-    navigator.serviceWorker.register('./sw.js', { scope: './' }).then(function (reg) {
-      window.__swState = 'registered';
-      window.__swReg = reg;
-    }).catch(function (e) {
-      window.__swState = 'error:' + (e && e.message || e);
-    });
+    (function regSw(n){
+      navigator.serviceWorker.register('./sw.js', { scope: './' }).then(function (reg) {
+        window.__swState = 'registered';
+        window.__swReg = reg;
+      }).catch(function (e) {
+        window.__swState = 'error:' + (e && e.message || e);
+        if (n < 3) setTimeout(function(){ regSw(n + 1); }, 400 * (n + 1));
+      });
+    })(0);
   } catch (e) { window.__swState = 'unsupported'; }
 })();
 </script>
-<script type="module" src="./src/main.js?v=68.7.6" onerror="(function(){try{var k='rt_mod_retry',a=JSON.parse(sessionStorage.getItem(k)||'[]').filter(function(t){return Date.now()-t<60000});if(a.length<2){a.push(Date.now());sessionStorage.setItem(k,JSON.stringify(a));setTimeout(function(){location.reload()},250);return}var t=document.getElementById('loadText');if(t)t.textContent='网络波动，请刷新页面重试'}catch(e){}})()"></script>
+<script type="module">
+// BUILD 68.7.6 hotfix 5：等 Service Worker 接管后再动态 import 入口，首次访问遇到 GitHub Pages 503 也能由 SW 重试/jsDelivr 镜像兜底
+(async function(){
+  function fail(){
+    try { var k='rt_mod_retry', a=JSON.parse(sessionStorage.getItem(k)||'[]').filter(function(t){return Date.now()-t<60000}); if(a.length<2){ a.push(Date.now()); sessionStorage.setItem(k,JSON.stringify(a)); setTimeout(function(){location.reload()},250); return; } } catch(e){}
+    try { var t=document.getElementById('loadText'); if(t){ t.textContent='网络波动，请刷新页面重试'; t.style.color='#ff8a6a'; t.style.cursor='pointer'; t.onclick=function(){ location.reload(); }; } } catch(e){}
+  }
+  try {
+    if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === '127.0.0.1' || location.hostname === 'localhost')) {
+      try { await Promise.race([navigator.serviceWorker.ready, new Promise(function(r){ setTimeout(r, 2400); })]); } catch(e){}
+    }
+  } catch(e){}
+  try { await import('./src/main.js?v=68.7.6'); return; } catch(e1){}
+  try { await import('./src/main.js?v=68.7.6&r=' + Date.now()); return; } catch(e2){}
+  try { await import('https://cdn.jsdelivr.net/gh/xinpg233/blacksite-ashharbor@main/src/main.js?v=68.7.6'); return; } catch(e3){}
+  fail();
+})();
+</script>
   <!-- ================= 开发者模式 ================= -->
   <div id="devPanel" class="overlay hidden" style="z-index:60">
     <div class="ov-box dev-box">

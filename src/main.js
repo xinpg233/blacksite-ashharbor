@@ -1802,7 +1802,7 @@ function publishLoadoutDebug() {
     current: combat.weaponId === id, fixedSidearm: id === FIXED_SIDEARM_ID, removable: id !== FIXED_SIDEARM_ID,
   }));
   window.__loadoutDebug = {
-    version: '68.7.5', rule: 'K-50 fixed sidearm: 0 weight / Act1 infinite reserve / cannot unequip; others share 15 cap',
+    version: '68.7.6', rule: 'K-50 fixed sidearm: 0 weight / Act1 infinite reserve / cannot unequip; others share 15 cap',
     active: enabled, limit: LOADOUT_WEIGHT_LIMIT, weight, display: `${weight} / ${LOADOUT_WEIGHT_LIMIT}`, overweight: weight > LOADOUT_WEIGHT_LIMIT,
     carried: ids, entries,
     k50: { weight: 0, fixed: true, removable: false, alwaysCarried: ids.includes(FIXED_SIDEARM_ID), infiniteReserve: enabled ? kInf : false, reserve: kAmmo ? (kAmmo.reserve === Infinity ? 'inf' : kAmmo.reserve) : null, mag: kAmmo ? kAmmo.mag : null, inLoadout: ids.includes(FIXED_SIDEARM_ID) },
@@ -5907,13 +5907,22 @@ async function prewarmPipeline(setLoad, audioReady, _opts = {}) {
           _dm = !!(playerModel.prewarmDroppedMags && playerModel.prewarmDroppedMags(id));
           if (_dm) _prewarmMags.built.push(id);
         }
-        if (_dm) {
-          const _wasFirst = _prewarmFirstGun; _prewarmFirstGun = false;
-          // BUILD 68.7.5：同上，首枪完整 render() 会按可见对象懒编译必需程序
-          try { render(performance.now()); } catch (e) { console.warn('prewarm mag render fail', id, e); }
-          _prewarmMags.rendered.push(id); playerModel.prewarmDroppedMagsHide(id);
-        } else {
-          renderPaths();
+        // BUILD 68.7.6：AX-338 的黄铜抛壳（BoltEjectCasing）含 2 个独立材质且常驻隐藏；
+        // 预热时临时显示一次，确保首次拉栓/换弹抛壳时不在现场新编译着色器程序。
+        let _casing = null;
+        try {
+          if (id === 'ax338') { const _ec = playerModel.guns && playerModel.guns.ax338 && playerModel.guns.ax338.ejectCasing; if (_ec) { _casing = _ec; _ec.visible = true; } }
+          if (_dm) {
+            const _wasFirst = _prewarmFirstGun; _prewarmFirstGun = false;
+            // BUILD 68.7.5：同上，首枪完整 render() 会按可见对象懒编译必需程序
+            try { render(performance.now()); } catch (e) { console.warn('prewarm mag render fail', id, e); }
+            _prewarmMags.rendered.push(id); playerModel.prewarmDroppedMagsHide(id);
+          } else {
+            renderPaths();
+          }
+          if (id === 'ax338') window.__prewarmCasing = true;
+        } finally {
+          if (_casing) { try { _casing.visible = false; } catch (e) { } }
         }
       } catch (e) { if (_dm) _prewarmMags.failed.push(id); console.warn('gun prewarm fail', id, e); if (playerModel.prewarmDroppedMagsHide) { try { playerModel.prewarmDroppedMagsHide(id); } catch (x) { } } }
       // 真实进度：逐把枪刷新并让出主线程，进度条/耗时可见且页面不假死
@@ -6040,7 +6049,7 @@ function _deferredEndWarm(sv) {
 function _deferredWarmGun(id) {
   if (!weapons || !weapons.rigs || !weapons.rigs[id] || !playerModel || !playerModel.guns || !playerModel.guns[id]) return;
   const sv = _deferredBeginWarm();
-  let _dm = false; const restoreCull = []; const restoreFx = [];
+  let _dm = false; let _casing = null; const restoreCull = []; const restoreFx = [];
   const _firstWarmId = (world && world.mode === 'act1') ? 'mp9' : 'k50';
   const _isFirst = id === _firstWarmId;
   const _dt0 = performance.now(); const _dd = {};
@@ -6089,6 +6098,8 @@ function _deferredWarmGun(id) {
       _dm = !!(playerModel.prewarmDroppedMags && playerModel.prewarmDroppedMags(id));
       if (_dm && window.__prewarmMags) window.__prewarmMags.built.push(id);
     }
+    // BUILD 68.7.6：AX-338 隐藏抛壳也参与预热（2 个独立材质），避免首次拉栓/换弹抛壳现场编译
+    if (id === 'ax338') { const _ec = playerModel.guns && playerModel.guns.ax338 && playerModel.guns.ax338.ejectCasing; if (_ec) { _casing = _ec; _ec.visible = true; } }
     _dd.beforeRender = Math.round(performance.now() - _dt0);
     if (_dm) {
       try { render(performance.now()); } catch (e) { console.warn('deferred mag render fail', id, e); }
@@ -6101,11 +6112,13 @@ function _deferredWarmGun(id) {
       renderer.setRenderTarget(null); renderer.autoClear = true; renderer.clear();
       renderer.render(scene, camera);
     }
+    if (id === 'ax338') window.__prewarmCasing = true;
   } catch (e) {
     console.warn('deferred gun prewarm fail', id, e);
     if (_dm && playerModel && playerModel.prewarmDroppedMagsHide) { try { playerModel.prewarmDroppedMagsHide(id); } catch (x) { } }
     if (window.__prewarmMags && _dm) window.__prewarmMags.failed.push(id);
   } finally {
+    if (_casing) { try { _casing.visible = false; } catch (e) { } }
     for (const [o, v, vv] of restoreCull) { try { o.frustumCulled = v; if (vv !== undefined) o.visible = vv; } catch (e) { } }
     for (const fn of restoreFx) { try { fn(); } catch (e) { } }
     if (_isFirst) {
@@ -6334,7 +6347,7 @@ async function boot() {
     // BUILD 68.7.5：菜单/开场字幕（不透明 DOM）覆盖期间后台预热剩余 5 把枪 / 广角扫视 / 狙击镜通道；已直接进入对局则不启动
     if (gameState === 'menu' && !BOOT_RETRY) { try { runDeferredPrewarm(); } catch (e) { console.warn('deferred prewarm start fail', e); } }
     if (FREEZE) { try { stepGame(0.016, performance.now()); } catch (e) { console.error(e); } }
-    window.__build = 'BUILD 68.7.5'; window.__renderDebug = { ...(window.__renderDebug || {}), viewmodelLayer: 2, worldLayer: 0, depthClearBetween: true, viewmodelPostProcessed: false, viewmodelPostProcessedNote: 'viewmodel overlay after DoF/SSAO/SSR/grade (always sharp, never clips on walls)', build67: true, build675: true, build6775: true, build678: true, build679: true, build68: true, build681: true, build682: true, build683: true, build684: true, build685: true, build686: true, build687: true, build68Stage: '8.7.5 load-fast: glb-prefetch + skip-hidden-soldier + deferred-prewarm + shared-gun-textures', orientationHint: 'portrait -> compact top banner, pointer-events:none, dismissible, shown from loading/menu/opening through play', gunAudioVer: 68, gyroInvertY: true, settingsSidebar: true, reloadScale: 1.15, reloadSnappier: true, gunClarity: 'presence-air-snap-v1' };
+    window.__build = 'BUILD 68.7.6'; window.__renderDebug = { ...(window.__renderDebug || {}), viewmodelLayer: 2, worldLayer: 0, depthClearBetween: true, viewmodelPostProcessed: false, viewmodelPostProcessedNote: 'viewmodel overlay after DoF/SSAO/SSR/grade (always sharp, never clips on walls)', build67: true, build675: true, build6775: true, build678: true, build679: true, build68: true, build681: true, build682: true, build683: true, build684: true, build685: true, build686: true, build687: true, build68Stage: '8.7.6 load-fast: glb-prefetch + skip-hidden-soldier + deferred-prewarm + shared-gun-textures + ax338-casing-prewarm', orientationHint: 'portrait -> compact top banner, pointer-events:none, dismissible, shown from loading/menu/opening through play', gunAudioVer: 68, gyroInvertY: true, settingsSidebar: true, reloadScale: 1.15, reloadSnappier: true, gunClarity: 'presence-air-snap-v1' };
     window.__audioProbe = () => audio.getProbeLevel();
     window.__ready = true;
     // BUILD 68.7.5：首屏就绪 3.5s 后，把本次已加载同源资源列表交给 Service Worker 写入 CacheStorage
@@ -6348,8 +6361,8 @@ async function boot() {
           if (!urls.length) return;
           window.__swWarmUrls = urls.length;
           navigator.serviceWorker.ready.then(reg => {
-            if (reg && reg.active) { reg.active.postMessage({ type: 'cache-urls', urls, version: '68.7.5' }); window.__swCacheMsg = 'sent:' + urls.length; }
-            else if (navigator.serviceWorker.controller) { navigator.serviceWorker.controller.postMessage({ type: 'cache-urls', urls, version: '68.7.5' }); window.__swCacheMsg = 'sent-controller:' + urls.length; }
+            if (reg && reg.active) { reg.active.postMessage({ type: 'cache-urls', urls, version: '68.7.6' }); window.__swCacheMsg = 'sent:' + urls.length; }
+            else if (navigator.serviceWorker.controller) { navigator.serviceWorker.controller.postMessage({ type: 'cache-urls', urls, version: '68.7.6' }); window.__swCacheMsg = 'sent-controller:' + urls.length; }
           }).catch(e => { window.__swCacheMsg = 'ready-error:' + (e && e.message || e); });
         } catch (e) { }
       }, 3500);

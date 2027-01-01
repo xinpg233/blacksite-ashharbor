@@ -42,7 +42,8 @@ self.addEventListener('fetch', (e) => {
         try { return (await caches.match(req)) || (await caches.match(req, { ignoreSearch: true })); } catch (x) { return null; }
       };
       try {
-        const res = await fetch(req);
+        // BUILD 68.7.6 hotfix 3：导航强制绕过 HTTP 缓存（GitHub Pages HTML 有 max-age=600，normal reload 会拿到旧 index）
+        const res = await fetch(req.url, { cache: 'no-store', credentials: 'same-origin' });
         if (res && res.ok) {
           try { const c = await caches.open(CACHE_NAME); await c.put(req, res.clone()); } catch (x) { }
           return res;
@@ -57,17 +58,27 @@ self.addEventListener('fetch', (e) => {
     return;
   }
 
-  // 静态资源：cache-first
+  // 静态资源：cache-first；未命中时遇到 GitHub Pages 偶发 503/504 短退避重试 3 次
   e.respondWith((async () => {
     try {
       const hit = await caches.match(req);
       if (hit) return hit;
     } catch (x) { }
-    const res = await fetch(req);
-    if (res && res.ok) {
-      try { const c = await caches.open(CACHE_NAME); await c.put(req, res.clone()); } catch (x) { }
+    let res = null;
+    for (let i = 0; i < 4; i++) {
+      try { res = await fetch(req); } catch (x) { res = null; }
+      if (res && res.ok) {
+        try { const c = await caches.open(CACHE_NAME); await c.put(req, res.clone()); } catch (x) { }
+        return res;
+      }
+      const st = res ? res.status : 0;
+      if (i < 3 && (st === 503 || st === 502 || st === 504 || st === 429 || st === 0)) {
+        await new Promise(r => setTimeout(r, 240 * (i + 1)));
+        continue;
+      }
+      break;
     }
-    return res;
+    return res || Response.error();
   })());
 });
 

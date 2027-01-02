@@ -1283,7 +1283,11 @@ export class EnemySystem {
     if (spec.laser) { const L = this.lasers.find(l => !l.used); if (L) { L.used = true; laserLine = L; L.line.material.color.setHex(spec.laserColor || 0xff2a20); L.line.material.opacity = 0.8; L.line.visible = false; } }
     const hpMul = 1 + (wave - 1) * 0.09;
     const maxHp = Math.round(spec.hp * (spec.boss ? 1 + (wave - 1) * 0.12 : hpMul));
+    // BUILD 68.7.7：对象池复用代数 —— 供无人机索敌记忆校验，避免旧目标死亡后池复用误锁新敌人
+    this._spawnSeq = (this._spawnSeq || 0) + 1;
+    const spawnSeq = this._spawnSeq;
     Object.assign(e, {
+      spawnSeq,
       type, spec, root, model, parts, bar, fill: e.fill, ao, halo: e.halo, laserLine,
       x, z, y: baseY + (spec.floatY || 0), baseY, holdRect: (opts && opts.holdRect) ? { ...opts.holdRect } : null,
       yaw: 0, hp: maxHp, maxHp, radius: spec.radius, height: spec.height, alive: true, active: true,

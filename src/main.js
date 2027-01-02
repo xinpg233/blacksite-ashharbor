@@ -1802,7 +1802,7 @@ function publishLoadoutDebug() {
     current: combat.weaponId === id, fixedSidearm: id === FIXED_SIDEARM_ID, removable: id !== FIXED_SIDEARM_ID,
   }));
   window.__loadoutDebug = {
-    version: '68.7.6', rule: 'K-50 fixed sidearm: 0 weight / Act1 infinite reserve / cannot unequip; others share 15 cap',
+    version: '68.7.7', rule: 'K-50 fixed sidearm: 0 weight / Act1 infinite reserve / cannot unequip; others share 15 cap',
     active: enabled, limit: LOADOUT_WEIGHT_LIMIT, weight, display: `${weight} / ${LOADOUT_WEIGHT_LIMIT}`, overweight: weight > LOADOUT_WEIGHT_LIMIT,
     carried: ids, entries,
     k50: { weight: 0, fixed: true, removable: false, alwaysCarried: ids.includes(FIXED_SIDEARM_ID), infiniteReserve: enabled ? kInf : false, reserve: kAmmo ? (kAmmo.reserve === Infinity ? 'inf' : kAmmo.reserve) : null, mag: kAmmo ? kAmmo.mag : null, inLoadout: ids.includes(FIXED_SIDEARM_ID) },
@@ -2237,6 +2237,11 @@ function fireWeaponShot(def) {
     if (!killed) spawnDmgText(e.x, e.root.position.y + (e.spec.flying ? 0.4 : e.spec.height * 0.78), e.z, Math.round(h.dmg), h.head ? 'head' : (h.crit ? 'crit' : ''));
     if (killed) { killedAny = true; if (h.head) headAny = true; }
   }
+  // BUILD 68.7.7：玩家枪械命中的敌人成为浮游炮事件目标（优先主命中；主命中被击杀则顺延到下一名仍存活的穿透命中者）
+  {
+    const _hitEvent = Array.from(hits.keys()).find(e => e && e.alive);
+    if (_hitEvent) noteDroneEvent(_hitEvent, 'player_attack');
+  }
   // BUILD 68.5 肉鸽词条：爆裂弹（小范围溅射） / 连锁电弧（附近敌人跳跃）
   if (world && world.mode === 'act1' && (_rogueSplash > 0 || _rogueChain > 0) && _primaryHits.length) {
     for (const { e: srcE, dmg: baseDmg } of _primaryHits) {
@@ -2246,6 +2251,7 @@ function fireWeaponShot(def) {
           const dd = Math.hypot(e2.x - srcE.x, e2.z - srcE.z);
           if (dd > 2.6 + (e2.radius || 0.4)) continue;
           const sd = baseDmg * 0.35 * _rogueSplash;
+          noteDroneEvent(e2, 'player_attack'); // 玩家子弹溅射到的敌人也视为玩家攻击目标
           killCtx = { weaponId: combat.weaponId, weaponName: '爆裂弹', special: true };
           const k2 = enemies.damageEnemy(e2, sd, 'body', (e2.x - srcE.x) / (dd || 1), (e2.z - srcE.z) / (dd || 1), 0.06);
           killCtx = null; splashHits++;
@@ -2260,6 +2266,7 @@ function fireWeaponShot(def) {
         for (const { e2 } of cands.slice(0, 2 * _rogueChain)) {
           if (!e2.alive) continue;
           const cd = baseDmg * 0.45 * _rogueChain;
+          noteDroneEvent(e2, 'player_attack'); // 玩家子弹连锁到的敌人也视为玩家攻击目标
           killCtx = { weaponId: combat.weaponId, weaponName: '连锁电弧', special: true };
           const k2 = enemies.damageEnemy(e2, cd, 'body', (e2.x - srcE.x) / 3.0, (e2.z - srcE.z) / 3.0, 0.04);
           killCtx = null; chainHits++;
@@ -2402,16 +2409,22 @@ function useSkill(k) {
     const baseR = d.radius[lv - 1] * (1 + 0.15 * combat.perks.skillDmg), baseD = d.dmg[lv - 1] * (1 + 0.15 * combat.perks.skillDmg), stun = d.stun[lv - 1];
     combat.cds.pulse = skillCd('pulse'); audio.mech('pulse'); shake = Math.min(0.7, shake + 0.45);
     triggerPulseFx(baseR);
+    const _pulseHitList = [];
     for (let i = enemies.enemies.length - 1; i >= 0; i--) {
       const e = enemies.enemies[i]; if (!e.alive) continue;
       const dd = Math.hypot(e.x - player.x, e.z - player.z);
       if (dd <= baseR + e.radius) {
+        _pulseHitList.push({ e, dd });
         killCtx = { weaponId: 'knife', weaponName: '脉冲震爆', special: true };
         const killed = enemies.damageEnemy(e, baseD * (e.spec.boss ? 0.7 : 1), 'body', (e.x - player.x) / (dd || 1), (e.z - player.z) / (dd || 1), e.spec.boss ? 0.2 : 2.4);
         killCtx = null;
         if (!killed) { e.stunT = stun; spawnDmgText(e.x, e.root.position.y + e.spec.height * 0.7, e.z, Math.round(baseD), 'crit'); }
       }
     }
+    // BUILD 68.7.7：脉冲震爆命中多个敌人时，取其中最近的存活者作为浮游炮事件目标
+    _pulseHitList.sort((a, b) => a.dd - b.dd);
+    const _pulseEv = _pulseHitList.find(x => x.e && x.e.alive);
+    if (_pulseEv) noteDroneEvent(_pulseEv.e, 'player_attack');
   } else if (k === 'focus') {
     combat.focusT = d.dur[lv - 1]; combat.cds.focus = skillCd('focus'); audio.mech('focus');
   } else if (k === 'overload') {
@@ -2604,6 +2617,25 @@ function ensureDrones() {
   }
   drones.length = 0; for (let i = 0; i < want; i++) drones.push(dronePool[i]);
 }
+// BUILD 68.7.7：浮游炮索敌削弱（类《我的世界》驯服狼逻辑）
+// 仅攻击：① 最近打中玩家本体的敌人 ② 玩家最近攻击过的敌人 ③ 离玩家足够近且位于玩家视野锥内的敌人
+const DRONE_CLOSE_RANGE = 10;       // ③ 贴近玩家 10m 内
+const DRONE_EVENT_RANGE = 30;       // ①② 事件目标最大交战距离（从玩家量起）
+const DRONE_EVENT_MEMORY = 10;      // ①② 事件目标记忆 10 秒（期间重复受击/命中会刷新）
+const DRONE_MAX_RANGE = 34;         // 浮游炮自身射程上限（保留旧值）
+let droneEventTarget = null;        // { e, seq, until, kind }
+function resetDroneTargeting() {
+  droneEventTarget = null;
+  window.__droneTargetingDebug = { reset: true, clock: +(combat.clock || 0).toFixed(2), event: null, closeCount: 0, closeSeqs: [], drones: [] };
+}
+function noteDroneEvent(e, kind) {
+  if (!e || !e.alive || typeof e.spawnSeq !== 'number') return;
+  const now = combat.clock || 0;
+  droneEventTarget = { e, seq: e.spawnSeq, until: now + DRONE_EVENT_MEMORY, kind, at: now };
+  if (window.__droneTargetingDebug) {
+    window.__droneTargetingDebug.event = { kind, seq: e.spawnSeq, at: +now.toFixed(2), until: +(now + DRONE_EVENT_MEMORY).toFixed(2), alive: !!e.alive };
+  }
+}
 function updateDrones(dt) {
   if (!drones.length) return;
   const lvl = combat.drone.lvl;
@@ -2611,6 +2643,37 @@ function updateDrones(dt) {
   const dmgBase = DRONE_DMG[lvl - 1] * (1 + 0.20 * combat.perks.drone + 0.06 * combat.perks.dmg) * (1 + 1.0 * _db);
   const interval = DRONE_INT[lvl - 1] / (1 + 0.25 * _db);
   const n = drones.length, t = combat.clock;
+  // —— 玩家视野锥（按当前相机 FOV/宽高比换算水平半角，开镜时随实际视野收窄）——
+  const _pyaw = player.yaw || 0;
+  const _pfx = -Math.sin(_pyaw), _pfz = -Math.cos(_pyaw);
+  const _vfov = ((camera && camera.fov) || 75) * Math.PI / 180;
+  const _aspect = (camera && camera.aspect) || 1.6;
+  const _halfH = Math.atan(Math.tan(_vfov * 0.5) * _aspect);
+  const _viewHalf = Math.max(0.1, Math.min(Math.PI * 0.48, _halfH));
+  const _viewCos = Math.cos(_viewHalf);
+  // 事件目标校验：存活 + 池复用代数一致 + 未过期 + 距玩家不超过 30m
+  let evTarget = null;
+  if (droneEventTarget) {
+    const ev = droneEventTarget, ee = ev.e;
+    const okBase = !!(ee && ee.alive && ee.active !== false && ee.spawnSeq === ev.seq && t <= ev.until);
+    const edx = okBase ? ee.x - player.x : 0, edz = okBase ? ee.z - player.z : 0;
+    if (okBase && Math.hypot(edx, edz) <= DRONE_EVENT_RANGE) evTarget = ee;
+    else droneEventTarget = null;
+  }
+  // ③ 近距 + 玩家视野锥内的候选敌人
+  const closeTargets = [];
+  for (const e of enemies.enemies) {
+    if (!e.alive || e.active === false) continue;
+    const dx = e.x - player.x, dz = e.z - player.z;
+    const dp = Math.hypot(dx, dz);
+    if (dp > DRONE_CLOSE_RANGE) continue;
+    if (dp > 0.05) {
+      const dot = (dx * _pfx + dz * _pfz) / dp;
+      if (dot < _viewCos) continue;
+    }
+    closeTargets.push(e);
+  }
+  const _dbgDrones = [];
   for (let i = 0; i < n; i++) {
     const d = drones[i], m = d.mesh, ud = m.userData;
     // —— 宽范围随机游走编队：位于玩家前方左右 5~7m、高度 2.6~3.6m，不再头顶贴脸绕圈 ——
@@ -2656,18 +2719,30 @@ function updateDrones(dt) {
     for (const r of ud.rotors) { r.prop.rotation.y += dt * 46 * r.dir; r.blur.material.opacity = 0.12 + 0.05 * Math.sin(t * 7 + d.seed); }
     ud.barrels.rotation.z += dt * (d.firing > 0 ? 30 : 0);
     if (ud.eyeMat) ud.eyeMat.emissiveIntensity = 2.6 + Math.sin(t * 6 + d.seed) * 0.7 + (d.firing > 0 ? 1.6 : 0);
-    // —— 索敌：前方 30m 内无遮挡的最近敌人 ——
-    let best = null, bestD = 34;
+    // —— BUILD 68.7.7 索敌：仅事件目标（受击来源/玩家攻击）或 10m 内且玩家视野内的最近无遮挡敌人 ——
+    let best = null, bestD = DRONE_MAX_RANGE, bestReason = '';
     const px = m.position.x, py = m.position.y, pz = m.position.z;
-    for (const e of enemies.enemies) {
-      if (!e.alive) continue;
+    const _cols = (world && world.colliders) || [];
+    const tryDroneTarget = (e) => {
+      if (!e || !e.alive) return 0;
       const ey = e.root.position.y + (e.spec.flying ? 0 : e.height * 0.6);
       const dx = e.x - px, dy = ey - py, dz = e.z - pz; const dist = Math.hypot(dx, dy, dz);
-      if (dist > bestD) continue;
-      const wallT = raycastWorld(world.colliders, px, py - 0.2, pz, dx / dist, (ey - (py - 0.2)) / dist, dz / dist, dist);
-      if (wallT < dist - 0.5) continue;
-      best = e; bestD = dist;
+      if (dist < 0.05 || dist > DRONE_MAX_RANGE) return 0;
+      const wallT = raycastWorld(_cols, px, py - 0.2, pz, dx / dist, (ey - (py - 0.2)) / dist, dz / dist, dist);
+      if (wallT < dist - 0.5) return 0;
+      return dist;
+    };
+    if (evTarget) {
+      const d0 = tryDroneTarget(evTarget);
+      if (d0 > 0) { best = evTarget; bestD = d0; bestReason = 'event'; }
     }
+    if (!best) {
+      for (const e of closeTargets) {
+        const d0 = tryDroneTarget(e);
+        if (d0 > 0 && d0 < bestD) { best = e; bestD = d0; bestReason = 'close_view'; }
+      }
+    }
+    _dbgDrones.push({ i, targetSeq: best ? best.spawnSeq : null, reason: bestReason || null, dist: best ? +bestD.toFixed(2) : null });
     let yawT = Math.atan2(-(player.x - px), -(player.z - pz)) + d.angTarget * 0.24;
     if (best) {
       const bp = best.root.position, ey = bp.y + (best.spec.flying ? 0 : best.spec.height * 0.6);
@@ -2704,6 +2779,12 @@ function updateDrones(dt) {
       audio._tone && audio._tone(1480, 0.035, 0.05, 'sine', -500);
     }
   }
+  window.__droneTargetingDebug = {
+    at: +performance.now().toFixed(1), clock: +t.toFixed(2),
+    params: { closeRange: DRONE_CLOSE_RANGE, eventRange: DRONE_EVENT_RANGE, eventMemory: DRONE_EVENT_MEMORY, maxRange: DRONE_MAX_RANGE, viewHalfDeg: +(_viewHalf * 180 / Math.PI).toFixed(1), viewCos: +_viewCos.toFixed(3) },
+    event: droneEventTarget ? { kind: droneEventTarget.kind, seq: droneEventTarget.seq, until: +droneEventTarget.until.toFixed(2), valid: !!evTarget, alive: !!droneEventTarget.e.alive } : null,
+    closeCount: closeTargets.length, closeSeqs: closeTargets.map(e => e.spawnSeq), drones: _dbgDrones
+  };
 }
 
 // ============================================================
@@ -4328,10 +4409,71 @@ function openDevPanel() {
   $('devPanel').classList.remove('hidden');
 }
 function closeDevPanel() { $('devPanel').classList.add('hidden'); }
-window.__toggleDevPanel = () => { const p = $('devPanel'); if (!p.classList.contains('hidden')) closeDevPanel(); else { if (gameState === 'playing') openPause(); openDevPanel(); } };
-$('navDev').addEventListener('click', () => { openDevPanel(); audio.mech('ui'); });
-$('devOpenBtn').addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); if (gameState === 'playing') openPause(); openDevPanel(); });
-// F9 随时开关开发者模式（桌面端指针锁定时也可用）
+// BUILD 68.7.7：首次进入开发者模式需输入密码 325799；解锁后写入本机 localStorage，本机后续永久免密
+const DEV_PASSWORD = '325799';
+const DEV_UNLOCK_KEY = 'rusttide_dev_unlocked_v1';
+let devGateMemoryUnlocked = false;
+function devIsUnlocked() {
+  if (devGateMemoryUnlocked) return true;
+  try { if (localStorage.getItem(DEV_UNLOCK_KEY) === '1') { devGateMemoryUnlocked = true; return true; } } catch (e) { }
+  return false;
+}
+function devPersistUnlock() {
+  devGateMemoryUnlocked = true;
+  try { localStorage.setItem(DEV_UNLOCK_KEY, '1'); } catch (e) { }
+}
+function closeDevGate() { const g = $('devGate'); if (g) g.classList.add('hidden'); }
+function openDevGate() {
+  const g = $('devGate'), inp = $('devGateInput'), err = $('devGateErr');
+  if (!g || !inp) return;
+  inp.value = '';
+  if (err) { err.style.display = 'none'; err.textContent = ''; }
+  g.classList.remove('hidden');
+  setTimeout(() => { try { inp.focus(); } catch (e) { } }, 30);
+}
+function submitDevGate() {
+  const inp = $('devGateInput'), err = $('devGateErr');
+  if (!inp) return;
+  const val = String(inp.value || '').trim();
+  if (val === DEV_PASSWORD) {
+    devPersistUnlock();
+    closeDevGate();
+    inp.value = '';
+    openDevPanel();
+    showToast('开发者模式已解锁 · 本机后续免密', 1600);
+    audio.mech('ui');
+    return;
+  }
+  if (err) { err.textContent = '密码错误，请重新输入'; err.style.display = 'block'; }
+  inp.value = '';
+  try { inp.focus(); } catch (e) { }
+}
+function requestOpenDevPanel() {
+  if (devIsUnlocked()) openDevPanel(); else openDevGate();
+}
+window.__toggleDevPanel = () => {
+  const p = $('devPanel'), g = $('devGate');
+  if (!p.classList.contains('hidden')) { closeDevPanel(); return; }
+  if (g && !g.classList.contains('hidden')) { closeDevGate(); return; }
+  if (gameState === 'playing') openPause();
+  requestOpenDevPanel();
+};
+$('navDev').addEventListener('click', () => { requestOpenDevPanel(); audio.mech('ui'); });
+$('devOpenBtn').addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); if (gameState === 'playing') openPause(); requestOpenDevPanel(); });
+{
+  const gate = $('devGate'), inp = $('devGateInput'), ok = $('devGateOk'), cancel = $('devGateCancel');
+  if (ok) ok.addEventListener('click', submitDevGate);
+  if (cancel) cancel.addEventListener('click', closeDevGate);
+  if (inp) {
+    inp.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); submitDevGate(); }
+      else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closeDevGate(); }
+    });
+    inp.addEventListener('input', () => { const err = $('devGateErr'); if (err) { err.style.display = 'none'; err.textContent = ''; } });
+  }
+  if (gate) gate.addEventListener('pointerdown', (e) => { if (e.target === gate) { e.preventDefault(); closeDevGate(); } });
+}
+// F9 随时开关开发者模式（桌面端指针锁定时也可用；首次仍需密码验证）
 window.addEventListener('keydown', (e) => {
   if (e.code === 'F9' && !e.repeat) { e.preventDefault(); window.__toggleDevPanel(); }
 });
@@ -4424,6 +4566,7 @@ function resetRun() {
     for (const d of dronePool) { d.active = false; d.mesh.visible = false; if (d.spot) d.spot.intensity = 0; }
   }
   drones.length = 0;
+  resetDroneTargeting();
   if (isAct1) {
     try { world.resetState(); } catch (e) { console.warn('act1 resetState fail', e); }
     act1Runtime = makeAct1Runtime(world);
@@ -4521,6 +4664,7 @@ function damagePlayer(dmg, src) {
   const reduce = 1 - Math.min(0.6, 0.09 * combat.perks.armor);
   const real = dmg * reduce;
   player.hp -= real; dmgFlash = Math.min(1, dmgFlash + 0.55 + real * 0.02); shake = Math.min(0.8, shake + 0.12 + real * 0.008);
+  if (src && src.alive && typeof src.spawnSeq === 'number') noteDroneEvent(src, 'player_hurt'); // BUILD 68.7.7：受击来源记入浮游炮事件目标
   if (src && typeof src.x === 'number') {
     const ddx = src.x - player.x, ddz = src.z - player.z;
     const fwdX = -Math.sin(player.yaw), fwdZ = -Math.cos(player.yaw), rgtX = Math.cos(player.yaw), rgtZ = -Math.sin(player.yaw);
@@ -6400,7 +6544,7 @@ async function boot() {
     // BUILD 68.7.5：菜单/开场字幕（不透明 DOM）覆盖期间后台预热剩余 5 把枪 / 广角扫视 / 狙击镜通道；已直接进入对局则不启动
     if (gameState === 'menu' && !BOOT_RETRY) { try { runDeferredPrewarm(); } catch (e) { console.warn('deferred prewarm start fail', e); } }
     if (FREEZE) { try { stepGame(0.016, performance.now()); } catch (e) { console.error(e); } }
-    window.__build = 'BUILD 68.7.6'; window.__renderDebug = { ...(window.__renderDebug || {}), viewmodelLayer: 2, worldLayer: 0, depthClearBetween: true, viewmodelPostProcessed: false, viewmodelPostProcessedNote: 'viewmodel overlay after DoF/SSAO/SSR/grade (always sharp, never clips on walls)', build67: true, build675: true, build6775: true, build678: true, build679: true, build68: true, build681: true, build682: true, build683: true, build684: true, build685: true, build686: true, build687: true, build68Stage: '8.7.6 load-fast: glb-prefetch + skip-hidden-soldier + deferred-prewarm + shared-gun-textures + ax338-casing-prewarm', orientationHint: 'portrait -> compact top banner, pointer-events:none, dismissible, shown from loading/menu/opening through play', gunAudioVer: 68, gyroInvertY: true, settingsSidebar: true, reloadScale: 1.15, reloadSnappier: true, gunClarity: 'presence-air-snap-v1' };
+    window.__build = 'BUILD 68.7.7'; window.__renderDebug = { ...(window.__renderDebug || {}), viewmodelLayer: 2, worldLayer: 0, depthClearBetween: true, viewmodelPostProcessed: false, viewmodelPostProcessedNote: 'viewmodel overlay after DoF/SSAO/SSR/grade (always sharp, never clips on walls)', build67: true, build675: true, build6775: true, build678: true, build679: true, build68: true, build681: true, build682: true, build683: true, build684: true, build685: true, build686: true, build687: true, build68Stage: '8.7.6 load-fast: glb-prefetch + skip-hidden-soldier + deferred-prewarm + shared-gun-textures + ax338-casing-prewarm', orientationHint: 'portrait -> compact top banner, pointer-events:none, dismissible, shown from loading/menu/opening through play', gunAudioVer: 68, gyroInvertY: true, settingsSidebar: true, reloadScale: 1.15, reloadSnappier: true, gunClarity: 'presence-air-snap-v1' };
     window.__audioProbe = () => audio.getProbeLevel();
     window.__ready = true;
     // BUILD 68.7.5：首屏就绪 3.5s 后，把本次已加载同源资源列表交给 Service Worker 写入 CacheStorage
@@ -6414,8 +6558,8 @@ async function boot() {
           if (!urls.length) return;
           window.__swWarmUrls = urls.length;
           navigator.serviceWorker.ready.then(reg => {
-            if (reg && reg.active) { reg.active.postMessage({ type: 'cache-urls', urls, version: '68.7.6' }); window.__swCacheMsg = 'sent:' + urls.length; }
-            else if (navigator.serviceWorker.controller) { navigator.serviceWorker.controller.postMessage({ type: 'cache-urls', urls, version: '68.7.6' }); window.__swCacheMsg = 'sent-controller:' + urls.length; }
+            if (reg && reg.active) { reg.active.postMessage({ type: 'cache-urls', urls, version: '68.7.7' }); window.__swCacheMsg = 'sent:' + urls.length; }
+            else if (navigator.serviceWorker.controller) { navigator.serviceWorker.controller.postMessage({ type: 'cache-urls', urls, version: '68.7.7' }); window.__swCacheMsg = 'sent-controller:' + urls.length; }
           }).catch(e => { window.__swCacheMsg = 'ready-error:' + (e && e.message || e); });
         } catch (e) { }
       }, 3500);
